@@ -31,4 +31,4 @@ The button at the far right of the header controls the overall sync between the 
 
 With the default audio routing, audio playback is performed on the master, so if you wanted the media to keep playing on the nodes, while you load new media on the master, this will work with the video/image file, but not with the audio.
 
-Also, media visibility is the only property not affected by this state. It is always synced, no matter what.
+Media visibility and the node windows' **Always on Top** setting continue to sync while this switch is off.

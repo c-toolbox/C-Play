@@ -667,7 +667,7 @@ public:
         bool loopTimeEnabled;
         double loopTimeA;
         double loopTimeB;
-        bool windowOnTop;
+        std::atomic_bool windowOnTop;
         float windowOpacity;
         bool windowOpacityContentBased;
         // Nodes fade their content to black and hide their windows instead of using

@@ -26,6 +26,15 @@ You can also make this active at startup with **Node windows always on top at st
 
 When this is enabled, you can keep another application running behind C-Play while C-Play remains the visible projection surface. For example, a browser or PowerPoint can sit behind the node window, and C-Play can show mapped media, foreground images, or presentation layers above it.
 
+### OpenSpace on Windows with NVIDIA
+
+Use this setup to keep C-Play visible above a full-display OpenSpace window while OpenSpace has keyboard focus. A symptom of the NVIDIA presentation issue is that C-Play appears only after opening the Windows Start menu or moving focus away from OpenSpace. [OpenGL borderless overlay behavior](https://github.com/libsdl-org/SDL/issues/12791)
+
+1. In both SGCT configs, set the projector window to `"fullscreen": false` and `"border": false`. Set `pos` to the projector display's origin and `size` to its full desktop dimensions. Use `res` for the fixed render target. For example, a 3840×2160 display can use a 3840×2160 window with a 4096×4096 render target. A native 4096×4096 display uses a 4096×4096 window. Update the copies used by the master and display nodes. [OpenSpace projector window configuration](https://docs.openspaceproject.com/latest/using-openspace/installers/dual-monitor.html)
+2. On each NVIDIA display node running both apps, open **NVIDIA Control Panel → Manage 3D settings → Program Settings**. Select the `OpenSpace.exe` used by your launcher, set **Vulkan/OpenGL present method** to **Prefer layered on DXGI Swapchain**, and click **Apply**. Apply this setting only to OpenSpace. Use **Auto** or **Prefer native** for C-Play to preserve window transparency. [NVIDIA program settings](https://www.nvidia.com/content/Control-Panel-Help/vLatest/en-us/mergedProjects/nv3d/to_configure_uniques_3D_settings_for_my_applications_and_gamess.htm) · [OpenGL transparency behavior](https://github.com/libsdl-org/SDL/issues/15751)
+3. On the C-Play master, enable **Node windows always on top at startup** in **Window & UI**, or use the **window on-top** action after launch. Restart OpenSpace so it loads the driver profile and SGCT config. If you use C-Troll, select the corresponding OpenSpace and C-Play presets on the same cluster. [Window & UI settings](/settings/window_and_ui#node-window-behavior)
+4. Leave OpenSpace focused on the display node with the Start menu closed, then start C-Play. Check that C-Play appears above OpenSpace while OpenSpace keeps focus. Fade C-Play down to reveal OpenSpace, then fade it up again.
+
 ---
 
 ## Reveal the application behind C-Play
@@ -54,7 +63,7 @@ If you only need to switch between C-Play and the application, check **Hide node
 
 * **The node window has the keyboard focus.** Graphics drivers show a focused window that covers its monitor directly, outside desktop composition, so transparency and fades stop until another window is activated. C-Play prevents this for windowed node windows that cover their monitor (see [Window & UI settings](/settings/window_and_ui#node-window-behavior)). If another program activates the node window anyway, the node log reports it.
 * **The node window is fullscreen.** Use windowed node windows; fullscreen windows have no desktop behind them.
-* **NVIDIA "Vulkan/OpenGL present method".** Keep it at *Auto* or *Prefer native*. *Prefer layered on DXGI Swapchain* is reported to make transparent OpenGL windows opaque, as are systems where one GPU renders and another drives the display.
+* **NVIDIA presentation settings.** Check the C-Play application profile. Opacity can also be affected when one GPU renders and another drives the display. [NVIDIA profile settings for this setup](#openspace-on-windows-with-nvidia)
 * **Locked session or display turned off.** Nothing is composed then; unlock the session and wake the display.
 
 To test a node machine, build and run the transparency probe in the C-Play repository's `tools/transparency-probe` folder. It reports which of these cases apply. If transparency cannot be made reliable on a system, use **Hide node windows instead of fading their transparency**, which does not depend on any of them.

@@ -1232,7 +1232,7 @@ void PlayerController::setRewindMediaOnEOF(bool value) {
 }
 
 bool PlayerController::nodeWindowsOnTop() {
-    return SyncHelper::instance().variables.windowOnTop;
+    return SyncHelper::instance().variables.windowOnTop.load();
 }
 
 void PlayerController::setNodeWindowsOnTop(bool value) {
@@ -1246,7 +1246,7 @@ void PlayerController::setNodeWindowsOnTop(bool value) {
         value = false;
     }
 
-    SyncHelper::instance().variables.windowOnTop = value;
+    SyncHelper::instance().variables.windowOnTop.store(value);
     SyncHelper::instance().variables.playerControllerNeedSync = true;
 
     Q_EMIT nodeWindowOnTopChanged();

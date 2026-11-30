@@ -304,6 +304,7 @@ static std::vector<std::byte> encode() {
         mpvConfFolderNeedSync = false;
     }
 
+    const bool windowOnTop = SyncHelper::instance().variables.windowOnTop.load();
     if (SyncHelper::instance().variables.syncOn) {
         // Always sync time-related variables
         serializeObject(data, SyncHelper::instance().variables.timePosition);
@@ -427,7 +428,7 @@ static std::vector<std::byte> encode() {
             if (SyncHelper::instance().variables.masterNdiOnNodes > 0) {
                 serializeObject(data, SyncHelper::instance().variables.masterNdiName);
             }
-            serializeObject(data, SyncHelper::instance().variables.windowOnTop);
+            serializeObject(data, windowOnTop);
             serializeObject(data, SyncHelper::instance().variables.windowOpacity);
             serializeObject(data, SyncHelper::instance().variables.windowOpacityContentBased);
             serializeObject(data, SyncHelper::instance().variables.windowHideInsteadOfFade);
@@ -624,6 +625,9 @@ static std::vector<std::byte> encode() {
         }
     }
 
+    // Send the current window policy to newly connected nodes on their first frame,
+    // including while playback sync is paused. Keep the original field for older nodes.
+    data.push_back(windowOnTop ? std::byte{1} : std::byte{0});
     return data;
 }
 
@@ -819,7 +823,9 @@ static void decode(const std::vector<std::byte> &data) {
                 if (!safeToRead()) return;
                 deserializeObject(data, pos, SyncHelper::instance().variables.masterNdiName);
             }
-            deserializeObject(data, pos, SyncHelper::instance().variables.windowOnTop);
+            bool windowOnTop = false;
+            deserializeObject(data, pos, windowOnTop);
+            SyncHelper::instance().variables.windowOnTop.store(windowOnTop);
             deserializeObject(data, pos, SyncHelper::instance().variables.windowOpacity);
             deserializeObject(data, pos, SyncHelper::instance().variables.windowOpacityContentBased);
             deserializeObject(data, pos, SyncHelper::instance().variables.windowHideInsteadOfFade);
@@ -966,6 +972,14 @@ static void decode(const std::vector<std::byte> &data) {
             pendingLayerPacketsAvailable = true;
         }
     }
+
+    // Older masters end the frame at pos and update on-top through the original field.
+    if (data.size() == pos + 1) {
+        const std::byte windowOnTop = data[pos];
+        if (windowOnTop == std::byte{0} || windowOnTop == std::byte{1}) {
+            SyncHelper::instance().variables.windowOnTop.store(windowOnTop == std::byte{1});
+        }
+    }
 }
 
 // Applies the synced window features (opacity and on-top) to all node windows.
@@ -973,7 +987,7 @@ static void decode(const std::vector<std::byte> &data) {
 // are applied even when no media is playing, in NDI mode, or another app has focus.
 static void syncNodeWindowFeatures() {
     const float targetOpacity = SyncHelper::instance().variables.windowOpacity;
-    const int newWinOnTop = (SyncHelper::instance().variables.windowOnTop ? 1 : 0);
+    const bool onTop = SyncHelper::instance().variables.windowOnTop.load();
 
     const bool requestedContentBased =
         SyncHelper::instance().variables.windowOpacityContentBased;
@@ -1020,37 +1034,43 @@ static void syncNodeWindowFeatures() {
             }
         }
 
+        // Apply the current on-top setting before a fade can show the window again.
+        const bool floating = glfwGetWindowAttrib(handle, GLFW_FLOATING) == GLFW_TRUE;
+        if (onTop != floating) {
+            glfwSetWindowAttrib(handle, GLFW_FLOATING, onTop ? GLFW_TRUE : GLFW_FALSE);
+        }
+
         // GLFW cannot hide fullscreen windows: those fade to black and stay black.
         FadeHiddenWindow& state = fadeHiddenWindows[i];
         const bool hide = hideInsteadOfFade && targetOpacity <= 0.f && !glfwGetWindowMonitor(handle);
-        if (hide && !state.hidden && win.isVisible()) {
-            // Keep rendering and swapping while hidden, so frame pacing, video timing and
-            // swap groups stay the same as when the window is shown.
-            state.hidden = true;
-            state.renderWhileHidden = win.isRenderingWhileHidden();
-            win.setRenderWhileHidden(true);
-            win.setVisible(false);
-        }
-        else if (!hide && state.hidden) {
-            state.hidden = false;
-            // Shown without taking the focus: node windows are created with
-            // GLFW_FOCUS_ON_SHOW off (see preWindow).
-            win.setVisible(true);
-            win.setRenderWhileHidden(state.renderWhileHidden);
+        if (hide != state.hidden && (state.hidden || win.isVisible())) {
 #ifdef WIN32
-            // Back in front of the windows activated while it was hidden, within the
-            // always-on-top band when on-top is enabled.
-            SetWindowPos(glfwGetWin32Window(handle),
-                         glfwGetWindowAttrib(handle, GLFW_FLOATING) ? HWND_TOPMOST : HWND_TOP,
-                         0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            // GLFW can raise a window when showing it, even without taking focus.
+            // Change native visibility while SGCT continues rendering and swapping.
+            const bool raise = !hide && onTop;
+            const UINT flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE |
+                               (hide ? SWP_HIDEWINDOW : SWP_SHOWWINDOW) |
+                               (raise ? 0 : SWP_NOZORDER);
+            if (SetWindowPos(glfwGetWin32Window(handle), raise ? HWND_TOPMOST : nullptr,
+                             0, 0, 0, 0, flags)) {
+                state.hidden = hide;
+            }
+#else
+            // Keep rendering and swapping while hidden, so frame pacing and video timing
+            // stay the same as when the window is shown.
+            if (hide) {
+                state.renderWhileHidden = win.isRenderingWhileHidden();
+                win.setRenderWhileHidden(true);
+                win.setVisible(false);
+            } else {
+                win.setVisible(true);
+                win.setRenderWhileHidden(state.renderWhileHidden);
+            }
+            state.hidden = hide;
 #endif // WIN32
         }
-        anyVisible = anyVisible || win.isVisible();
+        anyVisible = anyVisible || (win.isVisible() && !state.hidden);
         anyHiddenByFade = anyHiddenByFade || state.hidden;
-
-        if (newWinOnTop != glfwGetWindowAttrib(handle, GLFW_FLOATING)) {
-            glfwSetWindowAttrib(handle, GLFW_FLOATING, newWinOnTop);
-        }
     }
     nodeWindowsAllHidden = anyHiddenByFade && !anyVisible;
 }
@@ -1132,11 +1152,14 @@ static bool nodeWindowNeedsRaise(HWND handle) {
 
 static void assertNodeWindowsTopmost() {
     static DWORD lastAssertTime = 0;
+    static HWND lastForeground = nullptr;
     const DWORD now = GetTickCount();
+    const HWND foreground = GetForegroundWindow();
 
-    // Throttle: no need to walk the Z-order more than a few times per second.
-    if (now - lastAssertTime < 500u)
+    // Recheck when another app takes focus, and poll for windows shown without activation.
+    if (foreground == lastForeground && now - lastAssertTime < 500u)
         return;
+    lastForeground = foreground;
     lastAssertTime = now;
 
     for (const std::unique_ptr<Window>& win : Engine::instance().thisNode().windows()) {
@@ -1389,8 +1412,8 @@ static void postSyncPreDraw() {
         syncNodeWindowFeatures();
 
 #ifdef WIN32
-        assertNodeWindowsTopmost();
         keepNodeWindowsComposed(false);
+        assertNodeWindowsTopmost();
 #endif // WIN32
 
         if (!backgroundImageLayer || !foregroundImageLayer || !overlayImageLayer
