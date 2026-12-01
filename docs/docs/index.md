@@ -10,7 +10,7 @@ import Link from '@docusaurus/Link';
 
 C-Play is a video/media player developed for cluster environments where you need multiple computers and/or displays to run your content on. The displays could be flat or curved in any setup that is supported by our underlying toolkit [SGCT](https://sgct.github.io/) (see [cluster configuration](/setup/sgct)) and any media format supported by [MPV](https://mpv.io/).
 
-## Latest Version: [2.4 (Beta)](/versions/v_2_4)
+## Latest Version: [2.4](/versions/v_2_4)
 
 <DemoVideo />
 
