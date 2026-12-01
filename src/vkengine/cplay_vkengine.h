@@ -46,14 +46,20 @@ extern "C" {
 #endif
 
 /* Bumped on any incompatible change of the functions or structs below. */
-#define CPVK_ABI_VERSION 2
+#define CPVK_ABI_VERSION 3
 
 /* Output pixel formats. Frames are packed, 4 channels, rows bottom-up (OpenGL texture order). */
 enum cpvk_pixel_format {
-    CPVK_FMT_AUTO = 0,    /* RGBA16 up to 4096x4096 output pixels, RGBA8 above (bandwidth) */
+    /* RGB10A2 for sources of up to 10 bits without alpha (when the GPU supports it). Otherwise
+     * RGBA16 with interop; without it RGBA16 up to 4096x4096 output pixels and 4 bytes per pixel
+     * above (bandwidth): RGB10A2, or RGBA8 for sources with alpha. */
+    CPVK_FMT_AUTO = 0,
     CPVK_FMT_RGBA8 = 1,   /* GL_RGBA8,   GL_RGBA / GL_UNSIGNED_BYTE   */
     CPVK_FMT_RGBA16 = 2,  /* GL_RGBA16,  GL_RGBA / GL_UNSIGNED_SHORT  */
-    CPVK_FMT_RGBAF16 = 3  /* GL_RGBA16F, GL_RGBA / GL_HALF_FLOAT (HDR / extended range) */
+    CPVK_FMT_RGBAF16 = 3, /* GL_RGBA16F, GL_RGBA / GL_HALF_FLOAT (HDR / extended range) */
+    /* GL_RGB10_A2, GL_RGBA / GL_UNSIGNED_INT_2_10_10_10_REV: 10 bit colour in 4 bytes per pixel
+     * (the bandwidth of RGBA8). R in the low bits; alpha is always opaque (3). */
+    CPVK_FMT_RGB10A2 = 4
 };
 
 /* Same values as C-Play's eofMode. */

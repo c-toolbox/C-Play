@@ -81,7 +81,7 @@ set_target_properties(cplay_vkengine PROPERTIES FOLDER "VulkanEngine" AUTOMOC OF
     ARCHIVE_OUTPUT_DIRECTORY "${_cpvk_outdir}")
 
 # Small console player for testing the engine without C-Play:
-#   cplay_vkengine_test <file> [seconds] [rgba8|rgba16|rgbaf16] [maxW maxH]
+#   cplay_vkengine_test <file> [seconds] [rgba8|rgba16|rgbaf16|rgb10a2] [maxW maxH]
 # Environment: CPVK_EXTERNAL=1 caller owned output buffers, CPVK_DUMP=<file.ppm> first frame.
 if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     set(_cpvk_tests_default ON)

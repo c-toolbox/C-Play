@@ -102,6 +102,7 @@ void readConfig() {
     c.pixelFormat = format == "rgba8" ? CPVK_FMT_RGBA8
                     : format == "rgba16" ? CPVK_FMT_RGBA16
                     : format == "rgbaf16" ? CPVK_FMT_RGBAF16
+                    : format == "rgb10a2" ? CPVK_FMT_RGB10A2
                                           : CPVK_FMT_AUTO;
     c.maxWidth = std::max(0, o.value(QStringLiteral("max_width")).toInt(0));
     c.maxHeight = std::max(0, o.value(QStringLiteral("max_height")).toInt(0));

@@ -33,9 +33,16 @@ GLFormat glFormatFor(int pixelFormat) {
         return {GL_RGBA16, GL_UNSIGNED_SHORT};
     case CPVK_FMT_RGBAF16:
         return {GL_RGBA16F, GL_HALF_FLOAT};
+    case CPVK_FMT_RGB10A2:
+        return {GL_RGB10_A2, GL_UNSIGNED_INT_2_10_10_10_REV};
     default:
         return {GL_RGBA8, GL_UNSIGNED_BYTE};
     }
+}
+
+// The 2 alpha bits of RGB10A2 frames are opaque padding: sampled as 1 in any case.
+void setVideoSwizzle(int pixelFormat) {
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_A, pixelFormat == CPVK_FMT_RGB10A2 ? GL_ONE : GL_ALPHA);
 }
 
 constexpr unsigned int kReadLayout = gli::LAYOUT_SHADER_READ_ONLY;
@@ -77,6 +84,7 @@ bool VulkanVideoLayer::telemetryEngineSample(TelemetryEngineSample &sample) cons
     case CPVK_FMT_RGBA8: sample.outputFormat = "rgba8"; break;
     case CPVK_FMT_RGBA16: sample.outputFormat = "rgba16"; break;
     case CPVK_FMT_RGBAF16: sample.outputFormat = "rgbaf16"; break;
+    case CPVK_FMT_RGB10A2: sample.outputFormat = "rgb10a2"; break;
     default: break;
     }
     {
@@ -815,6 +823,7 @@ bool VulkanVideoLayer::ensureInteropResources(const cpvk_status &status) {
             glBindTexture(GL_TEXTURE_2D, m_textures[static_cast<size_t>(i)]);
             glTexParameteri(GL_TEXTURE_2D, gli::TEXTURE_TILING, gli::OPTIMAL_TILING);
             m_gl.texStorageMem2D(GL_TEXTURE_2D, 1, glFormat.internalFormat, w, h, im.memory, 0);
+            setVideoSwizzle(format);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -951,6 +960,7 @@ bool VulkanVideoLayer::ensureHostResources(const cpvk_status &status) {
         for (unsigned int tex : m_textures) {
             glBindTexture(GL_TEXTURE_2D, tex);
             glTexImage2D(GL_TEXTURE_2D, 0, format.internalFormat, status.width, status.height, 0, GL_RGBA, format.type, nullptr);
+            setVideoSwizzle(status.pixel_format);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
             glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);

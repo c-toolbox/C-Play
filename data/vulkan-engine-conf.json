@@ -14,7 +14,7 @@
 	"gpu_interop": true,
 	"_audio_comment": "The Vulkan engine plays video; mpv plays the audio next to it: a separate audio file, or audio files in the video folder. embedded_audio: also the audio inside the video file (mpv reads the file a second time).",
 	"embedded_audio": false,
-	"_format_comment": "auto (16 bit up to 4096x4096, 8 bit above, for 8K bandwidth), rgba8, rgba16, rgbaf16 (HDR, use with e.g. color_trc=linear in libplacebo_options).",
+	"_format_comment": "auto (rgb10a2 for sources up to 10 bit without alpha, e.g. APV; otherwise 16 bit with interop, and without it 16 bit up to 4096x4096, 4 bytes per pixel above), rgba8, rgba16, rgbaf16 (HDR, use with e.g. color_trc=linear in libplacebo_options), rgb10a2 (10 bit RGB at the bandwidth of rgba8, no alpha).",
 	"pixel_format": "auto",
 	"_size_comment": "0 = source size. Otherwise libplacebo scales the output to fit inside max_width x max_height.",
 	"max_width": 0,

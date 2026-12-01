@@ -200,13 +200,32 @@ AVPixelFormat avFormatFor(int format) {
         return AV_PIX_FMT_RGBA64LE;
     case CPVK_FMT_RGBAF16:
         return AV_PIX_FMT_RGBAF16LE;
+    case CPVK_FMT_RGB10A2:
+        // (msb) 2X 10B 10G 10R (lsb): GL_UNSIGNED_INT_2_10_10_10_REV. libplacebo writes the
+        // padding bits as opaque alpha (it has no alpha component to write).
+        return AV_PIX_FMT_X2BGR10LE;
     default:
         return AV_PIX_FMT_RGBA;
     }
 }
 
 int bytesPerPixel(int format) {
-    return format == CPVK_FMT_RGBA8 ? 4 : 8;
+    return format == CPVK_FMT_RGBA8 || format == CPVK_FMT_RGB10A2 ? 4 : 8;
+}
+
+const char *formatName(int format) {
+    switch (format) {
+    case CPVK_FMT_RGBA8:
+        return "rgba8";
+    case CPVK_FMT_RGBA16:
+        return "rgba16";
+    case CPVK_FMT_RGBAF16:
+        return "rgbaf16";
+    case CPVK_FMT_RGB10A2:
+        return "rgb10a2";
+    default:
+        return "auto";
+    }
 }
 
 double secondsNow() {
@@ -853,6 +872,7 @@ struct cpvk_player {
     bool interopActive = false;
     bool interopFailed = false;   // unavailable: host memory frames from now on
     uint32_t interopGeneration = 0;
+    int rgb10a2Supported = -1;    // the device renders CPVK_FMT_RGB10A2, -1 = not checked yet
 
     std::thread worker;
     std::mutex m;
@@ -1009,14 +1029,40 @@ struct cpvk_player {
             scale = std::min(scale, static_cast<double>(maxHeight) / h);
         int ow = std::max(2, static_cast<int>(std::lround(w * scale)) & ~1);
         int oh = std::max(2, static_cast<int>(std::lround(h * scale)) & ~1);
-        int format = pixelFormat;
-        // Interop keeps frames in video memory, so 16 bit costs no PCIe bandwidth even at 8K.
-        if (format == CPVK_FMT_AUTO && gpuInterop && !interopFailed)
-            format = CPVK_FMT_RGBA16;
-        if (gpuInterop && !interopFailed)
+
+        if (rgb10a2Supported < 0) {
+            rgb10a2Supported = cpvk::outputFormatSupported(vkDevice, CPVK_FMT_RGB10A2) ? 1 : 0;
+            if (!rgb10a2Supported)
+                logMessage(CPVK_LOG_INFO, "The Vulkan device cannot render rgb10a2 output (A2B10G10R10 storage/blit)");
+        }
+        int requested = pixelFormat;
+        if (requested == CPVK_FMT_RGB10A2 && !rgb10a2Supported) {
+            logMessage(CPVK_LOG_WARNING, "pixel_format rgb10a2 is not supported by the Vulkan device, using auto");
+            requested = CPVK_FMT_AUTO;
+        }
+        // The source's sample format from the stream header (no frame decoded yet).
+        const AVPixFmtDescriptor *src = av_pix_fmt_desc_get(static_cast<AVPixelFormat>(st->codecpar->format));
+        const bool noAlpha = src && !(src->flags & AV_PIX_FMT_FLAG_ALPHA);
+        const bool upTo10Bits = src && src->nb_components > 0 && src->comp[0].depth <= 10;
+        auto autoFormat = [&](bool interop) {
+            // 10 bit sources (APV/ProRes 422) lose nothing in 10 bit RGB, at half the memory,
+            // copy and sampling bandwidth of 16 bit.
+            if (rgb10a2Supported && noAlpha && upTo10Bits)
+                return CPVK_FMT_RGB10A2;
+            // Interop keeps frames in video memory, so 16 bit costs no PCIe bandwidth even at 8K.
+            if (interop || static_cast<int64_t>(ow) * oh <= 4096LL * 4096LL)
+                return CPVK_FMT_RGBA16;
+            return rgb10a2Supported && noAlpha ? CPVK_FMT_RGB10A2 : CPVK_FMT_RGBA8;
+        };
+        int format = requested != CPVK_FMT_AUTO ? requested : autoFormat(gpuInterop && !interopFailed);
+        if (gpuInterop && !interopFailed) {
             setupInterop(ow, oh, format);
-        if (format == CPVK_FMT_AUTO || (pixelFormat == CPVK_FMT_AUTO && interopFailed))
-            format = static_cast<int64_t>(ow) * oh <= 4096LL * 4096LL ? CPVK_FMT_RGBA16 : CPVK_FMT_RGBA8;
+            if (interopFailed && requested == CPVK_FMT_AUTO)
+                format = autoFormat(false); // host memory frames: PCIe bandwidth counts
+        }
+        if (pixelFormat == CPVK_FMT_AUTO || format != pixelFormat)
+            logMessage(CPVK_LOG_INFO, "Output format %s (requested %s, source %s)", formatName(format),
+                       formatName(pixelFormat), src ? src->name : "unknown");
 
         std::lock_guard<std::mutex> lock(m);
         outWidth = ow;
@@ -1602,7 +1648,7 @@ CPVK_API cpvk_player *CPVK_CALL cpvk_create(const cpvk_config *config) {
     if (config) {
         p->device = config->vulkan_device ? config->vulkan_device : "";
         p->hwDecode = config->hw_decode != 0;
-        p->pixelFormat = std::clamp(config->pixel_format, 0, 3);
+        p->pixelFormat = std::clamp(config->pixel_format, 0, static_cast<int>(CPVK_FMT_RGB10A2));
         p->maxWidth = std::max(0, config->max_width);
         p->maxHeight = std::max(0, config->max_height);
         p->placeboOptions = config->placebo_options ? config->placebo_options : "";

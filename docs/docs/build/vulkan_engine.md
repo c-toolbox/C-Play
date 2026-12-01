@@ -97,7 +97,7 @@ The test player checks realtime playback, pause, seek, loop, A-B loop and end of
 | `hw_decode` | `true` | `false` decodes on the CPU; libplacebo still runs on Vulkan. |
 | `gpu_interop` | `true` | Share frames with OpenGL in video memory. `false` always uses host memory. |
 | `embedded_audio` | `false` | mpv also plays the audio embedded in files on the engine. |
-| `pixel_format` | `auto` | `auto`: 16 bit with interop; without it, 16 bit up to 4096x4096 and 8 bit above. Or `rgba8`, `rgba16`, `rgbaf16`. |
+| `pixel_format` | `auto` | `auto`: `rgb10a2` for sources of up to 10 bits without alpha (APV, ProRes 422, 10-bit HEVC). Other sources: 16 bit with interop; without it, 16 bit up to 4096x4096 and 4 bytes per pixel above (`rgb10a2`, or `rgba8` with alpha). Or `rgba8`, `rgba16`, `rgbaf16`, `rgb10a2`. `rgb10a2` is 10-bit RGB in 4 bytes per pixel, the memory and bandwidth of `rgba8` and half of `rgba16`, with no alpha. It needs a GPU that can use A2B10G10R10 as a storage image; otherwise `auto` skips it and an explicit `rgb10a2` falls back to `auto`. |
 | `max_width`, `max_height` | `0` | Fit the output inside this size (libplacebo scales). |
 | `libplacebo_options` | `""` | Extra [libplacebo filter](https://ffmpeg.org/ffmpeg-filters.html#libplacebo) options, `key=value` separated by `:`, e.g. `tonemapping=bt.2390:upscaler=ewa_lanczossharp:deband=1`. They override the defaults `color_primaries=bt709:color_trc=bt709`. |
 | `pre_filters` | `""` | FFmpeg Vulkan filters before libplacebo, e.g. `bwdif_vulkan`. |
@@ -119,6 +119,7 @@ These figures are from an RTX 5080, with test clips in real time against a 60 Hz
 | APV 4:2:2 10-bit 3840x2160 30 fps | RGBA16 | realtime | realtime |
 | ProRes 422 HQ 7680x4320 25 fps | RGBA16 | realtime | ~20 fps (265 MB per frame over PCIe) |
 | ProRes 422 HQ 7680x4320 25 fps | RGBA8 | realtime | realtime |
+| APV 4:2:2 10-bit 4096x4320 30 fps | RGB10A2 | realtime | realtime |
 
 ## Limitations
 

@@ -41,6 +41,10 @@ namespace cpvk {
 // FFmpeg enumerates them), or -1.
 int findVulkanDeviceIndex(const uint8_t uuid[16]);
 
+// The Vulkan device (AV_HWDEVICE_TYPE_VULKAN) can produce output frames in pixelFormat (enum
+// cpvk_pixel_format): libplacebo renders it, and it can be blitted and downloaded.
+bool outputFormatSupported(AVBufferRef *device, int pixelFormat);
+
 class Interop {
 public:
     struct Image {

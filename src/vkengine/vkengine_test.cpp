@@ -7,7 +7,7 @@
 
 // Console test of cplay_vkengine: plays a file against a simulated 60 Hz render loop and checks
 // the clock, pause, seek and loop behaviour.
-//   cplay_vkengine_test <file> [seconds] [rgba8|rgba16|rgbaf16] [maxW maxH]
+//   cplay_vkengine_test <file> [seconds] [rgba8|rgba16|rgbaf16|rgb10a2] [maxW maxH]
 
 #include "cplay_vkengine.h"
 #include "glinterop.h"
@@ -44,6 +44,13 @@ cpvk_status status(cpvk_player *p) {
     return s;
 }
 
+int failures = 0;
+void check(bool ok, const char *what) {
+    std::printf("%s %s\n", ok ? "  PASS" : "  FAIL", what);
+    if (!ok)
+        ++failures;
+}
+
 struct RunStats {
     int frames = 0;
     double firstPts = -1.0;
@@ -64,6 +71,16 @@ RunStats renderFor(cpvk_player *p, double seconds) {
                 sink = sink + bytes[i];
             if (stats.firstPts < 0) {
                 stats.firstPts = f.pts;
+                if (f.pixel_format == CPVK_FMT_RGB10A2) {
+                    // The padding bits are opaque alpha (frames copied with glCopyImageSubData keep them).
+                    size_t transparent = 0;
+                    for (int y = 0; y < f.height; y += 7) {
+                        const uint8_t *row = bytes + static_cast<size_t>(y) * f.stride;
+                        for (int x = 0; x < f.width; x += 7)
+                            transparent += (row[x * 4 + 3] >> 6) != 3 ? 1 : 0;
+                    }
+                    check(transparent == 0, "rgb10a2 host frame alpha bits are opaque");
+                }
                 // CPVK_DUMP=<file.ppm>: the first frame as a top-down 8-bit PPM (orientation/colour check).
                 static bool dumped = false;
                 const char *dump = std::getenv("CPVK_DUMP");
@@ -72,11 +89,18 @@ RunStats renderFor(cpvk_player *p, double seconds) {
                     if (FILE *file = std::fopen(dump, "wb")) {
                         std::fprintf(file, "P6\n%d %d\n255\n", f.width, f.height);
                         const bool wide = f.pixel_format == CPVK_FMT_RGBA16;
+                        const bool packed10 = f.pixel_format == CPVK_FMT_RGB10A2;
                         for (int y = f.height - 1; y >= 0; --y) {
                             const uint8_t *row = bytes + static_cast<size_t>(y) * f.stride;
                             for (int x = 0; x < f.width; ++x) {
+                                uint32_t px = 0;
+                                if (packed10)
+                                    std::memcpy(&px, row + x * 4, 4);
                                 for (int c = 0; c < 3; ++c)
-                                    std::fputc(wide ? row[x * 8 + c * 2 + 1] : row[x * 4 + c], file);
+                                    std::fputc(packed10 ? static_cast<int>((px >> (c * 10 + 2)) & 0xFF)
+                                               : wide   ? row[x * 8 + c * 2 + 1]
+                                                        : row[x * 4 + c],
+                                               file);
                             }
                         }
                         std::fclose(file);
@@ -110,16 +134,9 @@ bool waitOpened(cpvk_player *p, double timeout) {
     return false;
 }
 
-int failures = 0;
-void check(bool ok, const char *what) {
-    std::printf("%s %s\n", ok ? "  PASS" : "  FAIL", what);
-    if (!ok)
-        ++failures;
-}
-
 #ifdef _WIN32
 // CPVK_GLTEST=1: the OpenGL interop path, as C-Play uses it, in a hidden WGL context.
-int runGlInteropTest(const char *path, double seconds) {
+int runGlInteropTest(const char *path, double seconds, int pixelFormat) {
     WNDCLASSA wc{};
     wc.lpfnWndProc = DefWindowProcA;
     wc.hInstance = GetModuleHandleA(nullptr);
@@ -145,6 +162,7 @@ int runGlInteropTest(const char *path, double seconds) {
     config.hw_decode = 1;
     config.queue_frames = 4;
     config.gpu_interop = 1;
+    config.pixel_format = pixelFormat;
     gl.deviceUuid(config.device_uuid);
 
     cpvk_player *p = cpvk_create(&config);
@@ -173,8 +191,11 @@ int runGlInteropTest(const char *path, double seconds) {
         unsigned int done = 0;
     };
     std::vector<Imported> imported(static_cast<size_t>(count));
-    const GLenum internalFormat = format == CPVK_FMT_RGBA8 ? 0x8058 /*GL_RGBA8*/
-                                  : format == CPVK_FMT_RGBAF16 ? 0x881A /*GL_RGBA16F*/ : 0x805B /*GL_RGBA16*/;
+    const GLenum internalFormat = format == CPVK_FMT_RGBA8     ? 0x8058 /*GL_RGBA8*/
+                                  : format == CPVK_FMT_RGBAF16 ? 0x881A /*GL_RGBA16F*/
+                                  : format == CPVK_FMT_RGB10A2 ? 0x8059 /*GL_RGB10_A2*/
+                                                               : 0x805B /*GL_RGBA16*/;
+    std::printf("interop format %d\n", format);
     for (int i = 0; i < count; ++i) {
         Imported &im = imported[static_cast<size_t>(i)];
         gl.createMemoryObjects(1, &im.memory);
@@ -219,8 +240,13 @@ int runGlInteropTest(const char *path, double seconds) {
             glBindTexture(GL_TEXTURE_2D, im.tex);
             glGetTexImage(GL_TEXTURE_2D, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
             size_t nonBlack = 0;
-            for (size_t i = 0; i < pixels.size(); i += 4)
+            size_t transparent = 0;
+            for (size_t i = 0; i < pixels.size(); i += 4) {
                 nonBlack += (pixels[i] | pixels[i + 1] | pixels[i + 2]) ? 1 : 0;
+                transparent += pixels[i + 3] != 255 ? 1 : 0;
+            }
+            // No alpha swizzle here: the stored alpha itself must be opaque.
+            check(transparent == 0, "texture alpha is opaque (read back)");
             // Mostly black content (dome grids) is fine: an empty texture has no pixel at all.
             check(nonBlack > pixels.size() / 4 / 1000, "texture holds the decoded picture (read back)");
             if (const char *dump = std::getenv("CPVK_DUMP")) {
@@ -327,7 +353,7 @@ int runGlInteropTest(const char *path, double seconds) {
 int main(int argc, char **argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     if (argc < 2) {
-        std::printf("usage: %s <file> [seconds] [rgba8|rgba16|rgbaf16] [maxW maxH]\n", argv[0]);
+        std::printf("usage: %s <file> [seconds] [rgba8|rgba16|rgbaf16|rgb10a2] [maxW maxH]\n", argv[0]);
         return 2;
     }
     const char *path = argv[1];
@@ -340,13 +366,15 @@ int main(int argc, char **argv) {
             format = CPVK_FMT_RGBA16;
         else if (!std::strcmp(argv[3], "rgbaf16"))
             format = CPVK_FMT_RGBAF16;
+        else if (!std::strcmp(argv[3], "rgb10a2"))
+            format = CPVK_FMT_RGB10A2;
     }
 
     std::printf("ABI %d, %s\n", cpvk_abi_version(), cpvk_version_string());
     cpvk_set_log_callback(&logCallback, nullptr, CPVK_LOG_INFO);
 #ifdef _WIN32
     if (std::getenv("CPVK_GLTEST"))
-        return runGlInteropTest(path, seconds);
+        return runGlInteropTest(path, seconds, format);
 #endif
 
     cpvk_media_info info{};

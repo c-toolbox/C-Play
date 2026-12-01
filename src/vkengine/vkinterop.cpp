@@ -31,6 +31,9 @@ VkFormat vkFormatFor(int pixelFormat) {
         return VK_FORMAT_R16G16B16A16_UNORM;
     case CPVK_FMT_RGBAF16:
         return VK_FORMAT_R16G16B16A16_SFLOAT;
+    case CPVK_FMT_RGB10A2:
+        // AV_PIX_FMT_X2BGR10LE in FFmpeg, GL_RGB10_A2 in OpenGL (EXT_external_objects).
+        return VK_FORMAT_A2B10G10R10_UNORM_PACK32;
     default:
         return VK_FORMAT_R8G8B8A8_UNORM;
     }
@@ -45,6 +48,25 @@ bool uuidSet(const uint8_t uuid[16]) {
 }
 
 } // namespace
+
+bool outputFormatSupported(AVBufferRef *device, int pixelFormat) {
+    if (!device)
+        return false;
+    const auto *ctx = reinterpret_cast<const AVHWDeviceContext *>(device->data);
+    const auto *vk = static_cast<const AVVulkanDeviceContext *>(ctx->hwctx);
+    auto getFormatProperties = reinterpret_cast<PFN_vkGetPhysicalDeviceFormatProperties>(
+        vk->get_proc_addr(vk->inst, "vkGetPhysicalDeviceFormatProperties"));
+    if (!getFormatProperties)
+        return false;
+    VkFormatProperties props{};
+    getFormatProperties(vk->phys_dev, vkFormatFor(pixelFormat), &props);
+    // FFmpeg allocates libplacebo's output frames as storage images; the interop blit reads them
+    // and writes the exported images; libplacebo downloads host frames with transfers.
+    constexpr VkFormatFeatureFlags needed = VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT | VK_FORMAT_FEATURE_SAMPLED_IMAGE_BIT
+                                            | VK_FORMAT_FEATURE_BLIT_SRC_BIT | VK_FORMAT_FEATURE_BLIT_DST_BIT
+                                            | VK_FORMAT_FEATURE_TRANSFER_SRC_BIT | VK_FORMAT_FEATURE_TRANSFER_DST_BIT;
+    return (props.optimalTilingFeatures & needed) == needed;
+}
 
 int findVulkanDeviceIndex(const uint8_t uuid[16]) {
     if (!uuid || !uuidSet(uuid))
