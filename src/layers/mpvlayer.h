@@ -80,7 +80,7 @@ public:
         // Select the audio track by the file it comes from instead of by audioId (node media
         // folders): the track from audioTrackFile (a file name, no folder), else the track from
         // audioFiles[0]. Read by the mpv event thread; guarded by audioSelectMutex.
-        std::mutex audioSelectMutex;
+        mutable std::mutex audioSelectMutex;
         bool selectAudioByFile = false;
         std::string audioTrackFile;
         // Optional per-layer mpv options identifier (base name of <id>_<suffix>.json in data/mpv-conf)
@@ -287,6 +287,10 @@ public:
     virtual bool telemetryEngineSample(TelemetryEngineSample &) const { return false; }
 
 protected:
+    // Per-file options of the loadfile command for filePath ("key=value"). Default: the
+    // separate audio file (audio-file=). VulkanVideoLayer uses it for its audio-only mpv.
+    virtual std::vector<std::string> loadFileOptions(const std::string &filePath) const;
+
     mpvData m_data;
     gl_adress_func_v1 m_openglProcAdr;
     FrameSyncController m_frameSyncController;

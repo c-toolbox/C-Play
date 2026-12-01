@@ -33,6 +33,9 @@
 #if defined(MDK_SUPPORT) && defined(VIDEO_LAYER)
 #include <layers/adaptivevideolayer.h>
 #endif
+#if defined(VULKAN_ENGINE_SUPPORT) && defined(VIDEO_LAYER)
+#include <layers/vulkanvideolayer.h>
+#endif
 #if defined(NDI_LAYER)
 #include <ndi/ndilayer.h>
 #endif
@@ -225,7 +228,13 @@ BaseLayer *BaseLayer::createLayer(bool isMaster, int layerType, FUNC_V1, FUNC_V2
 #endif
 #ifdef VIDEO_LAYER
     case static_cast<int>(BaseLayer::LayerType::VIDEO): {
-#ifdef MDK_SUPPORT
+#if defined(VULKAN_ENGINE_SUPPORT)
+        // mpv for the consumer codecs, the Vulkan/libplacebo engine for the mezzanine codecs
+        // (per file, see data/vulkan-engine-conf.json). Still an MpvLayer for the rest of C-Play.
+        // The main video layer (main.cpp) always uses MPV directly.
+        VulkanVideoLayer* newVideo = new VulkanVideoLayer(opa1);
+        newLayer = newVideo;
+#elif defined(MDK_SUPPORT)
         // AdaptiveVideoLayer is used for slide layers on both master and nodes.
         // The main video layer (main.cpp) always uses MPV directly.
         AdaptiveVideoLayer* newVideo = new AdaptiveVideoLayer(opa1, opa2);

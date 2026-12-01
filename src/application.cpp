@@ -32,6 +32,12 @@
 #ifdef JACK_SUPPORT
 #include <jack/jack.h>
 #endif
+#include <QLayout>
+#include <QScreen>
+#include <algorithm>
+#ifdef VULKAN_ENGINE_SUPPORT
+#include <vkengine/vkengineloader.h>
+#endif
 #ifdef MDK_SUPPORT
 #include <mdk/global.h>
 #endif
@@ -1343,7 +1349,26 @@ void Application::updateAboutOtherText(const QString &mpvVersion, const QString 
 #else
     otherText += QStringLiteral(" for media playback.\n");
 #endif
-    
+#ifdef VULKAN_ENGINE_SUPPORT
+    if (const cplay::vkengine::Api *vkApi = cplay::vkengine::api()) {
+        QStringList codecs;
+        for (const std::string &codec : cplay::vkengine::config().codecs)
+            codecs << QString::fromStdString(codec);
+        const QString routed = cplay::vkengine::config().routing == "all"
+                                   ? QStringLiteral("all local video files")
+                                   : codecs.join(QStringLiteral(", "));
+        // "FFmpeg n9.1-dev-2787-g72eb8909e, libplacebo, Vulkan" -> "9.1"
+        QString vkFFmpegVersion = QString::fromUtf8(vkApi->version_string()).section(QLatin1Char(','), 0, 0);
+        vkFFmpegVersion = vkFFmpegVersion.section(QLatin1Char(' '), 1, 1).section(QLatin1Char('-'), 0, 0);
+        vkFFmpegVersion.removeIf([](QChar c) { return c.isLetter(); });
+        otherText += QStringLiteral("FFmpeg ") + vkFFmpegVersion + QStringLiteral(" + libplacebo for Vulkan playback of ")
+                     + routed + QStringLiteral(".\n");
+    } else {
+        otherText += QStringLiteral("Vulkan engine (libplacebo) not in use: ")
+                     + QString::fromStdString(cplay::vkengine::unavailableReason()) + QStringLiteral(".\n");
+    }
+#endif
+
 #ifdef MDK_SUPPORT
     otherText += QStringLiteral("MDK ") + QString::number(MDK_MAJOR) + QStringLiteral(".") + QString::number(MDK_MINOR) + QStringLiteral(".") + QString::number(MDK_MICRO) + QStringLiteral(" for extra GPU-powered playback for some codecs.\n");
 #endif
@@ -1432,6 +1457,16 @@ void Application::aboutApplication() {
     if (!dialog) {
         dialog = new KAboutApplicationDialog(KAboutData::applicationData(), KAboutApplicationDialog::Option::HideLibraries);
         dialog->setAttribute(Qt::WA_DeleteOnClose);
+        dialog->adjustSize();
+        const int width = std::max(dialog->width(), 640);
+        int height = dialog->height();
+        // Word-wrapped labels need their height recomputed for the final width.
+        if (QLayout *layout = dialog->layout(); layout && layout->hasHeightForWidth())
+            height = std::max(height, layout->totalHeightForWidth(width));
+        height += dialog->fontMetrics().lineSpacing() * 2;
+        if (const QScreen *screen = dialog->screen())
+            height = std::min(height, screen->availableGeometry().height() * 9 / 10);
+        dialog->resize(width, height);
     }
     dialog->show();
 }

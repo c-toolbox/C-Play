@@ -8,6 +8,9 @@
 #include "multivideohandler.h"
 #include <layers/videolayer.h>
 #include <layers/audiolayer.h>
+#ifdef VULKAN_ENGINE_SUPPORT
+#include <layers/vulkanvideolayer.h>
+#endif
 #include "locationsettings.h"
 #include "pathutils.h"
 #include <sgct/sgct.h>
@@ -88,7 +91,12 @@ void MultiVideoHandler::setConfig(const MultiVideoConfig& config,
             continue;
         }
 
+#ifdef VULKAN_ENGINE_SUPPORT
+        // Per-node files in ProRes/ProRes RAW/APV play on the Vulkan engine, others on mpv.
+        auto sub = std::make_shared<VulkanVideoLayer>(opa, allowDirectRendering, loggingOn, logLevel);
+#else
         auto sub = std::make_shared<VideoLayer>(opa, allowDirectRendering, loggingOn, logLevel);
+#endif
         sub->setIsMaster(false);
 
         // Apply master parameters as base defaults first (if master file is specified)

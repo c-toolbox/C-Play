@@ -1151,37 +1151,8 @@ void MpvLayer::loadFile(std::string filePath, bool reload) {
 
         // Build command options list (mirrors MpvObject::loadItem behavior)
         QStringList optionsList;
-
-        std::vector<std::string> audioFiles;
-        {
-            const std::lock_guard<std::mutex> lock(m_data.audioSelectMutex);
-            audioFiles = m_data.audioFiles;
-        }
-        if (!audioFiles.empty()) {
-            // Node media folder: exactly these audio files (minus the opened file itself, for an
-            // audio-only node), and no automatic loading of other audio files from the folder.
-            // %<bytes>% quotes the value, as paths can contain commas.
-            QStringList extraFiles;
-            for (const auto &f : audioFiles) {
-                if (f != filePath)
-                    extraFiles << QString::fromStdString(f);
-            }
-            optionsList << QStringLiteral("audio-file-auto=no");
-            if (!extraFiles.isEmpty()) {
-#ifdef WIN32
-                const QString value = extraFiles.join(QLatin1Char(';'));
-#else
-                const QString value = extraFiles.join(QLatin1Char(':'));
-#endif
-                optionsList << QStringLiteral("audio-files=%%1%").arg(value.toUtf8().size()) + value;
-            }
-        }
-        // Apply optional separate audio file via loadfile command
-        else if (!m_data.audioFile.empty()) {
-            optionsList << QStringLiteral("audio-file=") + QString::fromStdString(m_data.audioFile);
-        }
-        if (m_data.videoDisabled) {
-            optionsList << QStringLiteral("vid=no");
+        for (const std::string &option : loadFileOptions(filePath)) {
+            optionsList << QString::fromStdString(option);
         }
 
         QString options = optionsList.join(QStringLiteral(","));
@@ -1196,6 +1167,44 @@ void MpvLayer::loadFile(std::string filePath, bool reload) {
         }
         mpv::qt::command_async(m_data.handle, newCommand);
     }
+}
+
+std::vector<std::string> MpvLayer::loadFileOptions(const std::string &filePath) const {
+    std::vector<std::string> options;
+
+    std::vector<std::string> audioFiles;
+    {
+        const std::lock_guard<std::mutex> lock(m_data.audioSelectMutex);
+        audioFiles = m_data.audioFiles;
+    }
+    if (!audioFiles.empty()) {
+        // Node media folder: exactly these audio files (minus the opened file itself, for an
+        // audio-only node), and no automatic loading of other audio files from the folder.
+        // %<bytes>% quotes the value, as paths can contain commas.
+        std::string value;
+        for (const auto &f : audioFiles) {
+            if (f == filePath)
+                continue;
+            if (!value.empty()) {
+#ifdef WIN32
+                value += ';';
+#else
+                value += ':';
+#endif
+            }
+            value += f;
+        }
+        options.push_back("audio-file-auto=no");
+        if (!value.empty())
+            options.push_back(std::format("audio-files=%{}%{}", value.size(), value));
+    }
+    // Apply optional separate audio file via loadfile command
+    else if (!m_data.audioFile.empty()) {
+        options.push_back("audio-file=" + m_data.audioFile);
+    }
+    if (m_data.videoDisabled)
+        options.push_back("vid=no");
+    return options;
 }
 
 std::string MpvLayer::loadedFile() {

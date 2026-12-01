@@ -337,6 +337,16 @@ if(BUILD_CPLAY_WITH_WEBRTC)
     endif()
 endif()
 
+# Secondary playback engine for video layers: Vulkan compute decoding + libplacebo, built as
+# cplay_vkengine.dll against its own FFmpeg tree (CPLAY_VULKAN_FFMPEG_ROOT, Vulkan as the only
+# hwaccel). Files with the codecs listed in data/vulkan-engine-conf.json (ProRes, ProRes RAW,
+# APV) play on it; everything else stays on mpv, which is not changed by this option.
+option(BUILD_CPLAY_WITH_VULKAN_ENGINE "Global On/Off for the Vulkan/libplacebo playback engine (ProRes, ProRes RAW, APV) next to mpv" OFF)
+if(BUILD_CPLAY_WITH_VULKAN_ENGINE AND NOT WIN32)
+    message(WARNING "BUILD_CPLAY_WITH_VULKAN_ENGINE is only supported on Windows - disabling it")
+    set(BUILD_CPLAY_WITH_VULKAN_ENGINE OFF)
+endif()
+
 # GPU block-compressed (BC1/BC3/BC7) layer textures sent from master to nodes over UDP multicast.
 # Uses raw sockets and OpenGL compute shaders; LZ4 is vendored in src/nodestream/lz4.
 option(BUILD_CPLAY_WITH_NODE_STREAM "Global On/Off for layer streaming to nodes over UDP multicast" ON)

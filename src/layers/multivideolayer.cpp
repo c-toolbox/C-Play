@@ -17,7 +17,7 @@ MultiVideoLayer::MultiVideoLayer(gl_adress_func_v1 opa,
                                    bool loggingOn,
                                    std::string logLevel,
                                    MpvLayer::onFileLoadedCallback flc)
-    : VideoLayer(opa, allowDirectRendering, loggingOn, logLevel, flc)
+    : MultiVideoBaseLayer(opa, allowDirectRendering, loggingOn, logLevel, flc)
     , m_allowDirectRendering(allowDirectRendering)
     , m_loggingOn(loggingOn)
     , m_logLevel(logLevel)
@@ -185,7 +185,7 @@ void MultiVideoLayer::setStereoMode(uint8_t stereoMode) {
 
 void MultiVideoLayer::setTimePosition(double timePos, bool updateTime) {
     // Always forward to base (master reference playback)
-    MpvLayer::setTimePosition(timePos, updateTime);
+    MultiVideoBaseLayer::setTimePosition(timePos, updateTime);
     // Also forward to all sub-players on nodes
     if (m_handler && m_handler->isActive()) {
         m_handler->applyTime(timePos, updateTime);
@@ -193,7 +193,7 @@ void MultiVideoLayer::setTimePosition(double timePos, bool updateTime) {
 }
 
 void MultiVideoLayer::setTimePause(bool paused, bool updateTime) {
-    MpvLayer::setTimePause(paused, updateTime);
+    MultiVideoBaseLayer::setTimePause(paused, updateTime);
     if (m_handler && m_handler->isActive()) {
         m_handler->applyPause(paused);
     }
@@ -201,7 +201,7 @@ void MultiVideoLayer::setTimePause(bool paused, bool updateTime) {
 
 void MultiVideoLayer::setEOFMode(int eofMode) {
     // Apply to base (parent) mpv instance for the master preview playback...
-    MpvLayer::setEOFMode(eofMode);
+    MultiVideoBaseLayer::setEOFMode(eofMode);
     // ...and forward to all sub-players on nodes so they share the same loop/eof
     // behaviour. Forwarded unconditionally (not gated by a value change) so that
     // sub-players created after the last change still receive the current eofMode.
@@ -211,14 +211,14 @@ void MultiVideoLayer::setEOFMode(int eofMode) {
 }
 
 void MultiVideoLayer::setLoopTime(double A, double B, bool enabled) {
-    MpvLayer::setLoopTime(A, B, enabled);
+    MultiVideoBaseLayer::setLoopTime(A, B, enabled);
     if (m_handler && m_handler->isActive()) {
         m_handler->applyLoopTime(A, B, enabled);
     }
 }
 
 void MultiVideoLayer::setVolume(int v, bool storeLevel) {
-    MpvLayer::setVolume(v, storeLevel);
+    MultiVideoBaseLayer::setVolume(v, storeLevel);
     m_subVolume = v;
     // Called every frame on nodes; the sub-players ignore unchanged values.
     if (m_handler && m_handler->isActive()) {
@@ -227,7 +227,7 @@ void MultiVideoLayer::setVolume(int v, bool storeLevel) {
 }
 
 void MultiVideoLayer::setVolumeMute(bool v) {
-    MpvLayer::setVolumeMute(v);
+    MultiVideoBaseLayer::setVolumeMute(v);
     m_subMute = v;
     if (m_handler && m_handler->isActive()) {
         m_handler->applyMute(v);
@@ -235,7 +235,7 @@ void MultiVideoLayer::setVolumeMute(bool v) {
 }
 
 void MultiVideoLayer::setValue(std::string param, int val) {
-    MpvLayer::setValue(param, val);
+    MultiVideoBaseLayer::setValue(param, val);
     if (m_handler && m_handler->isActive()) {
         m_handler->applyValue(param, val);
     }
@@ -293,7 +293,7 @@ void MultiVideoLayer::update(bool updateRendering) {
     }
 
     // No sub-players: behave like a normal VideoLayer (master reference).
-    VideoLayer::update(updateRendering);
+    MultiVideoBaseLayer::update(updateRendering);
 }
 
 void MultiVideoLayer::updateFrame() {
@@ -303,7 +303,7 @@ void MultiVideoLayer::updateFrame() {
         return;
     }
     // No sub-players: behave like a normal VideoLayer (master reference playback).
-    VideoLayer::updateFrame();
+    MultiVideoBaseLayer::updateFrame();
 }
 
 bool MultiVideoLayer::renderingIsOn() const {
@@ -312,7 +312,7 @@ bool MultiVideoLayer::renderingIsOn() const {
         // so postSyncPreDraw considers this layer for adding to the render list.
         return true;
     }
-    return VideoLayer::renderingIsOn();
+    return MultiVideoBaseLayer::renderingIsOn();
 }
 
 bool MultiVideoLayer::ready() const {
@@ -320,7 +320,7 @@ bool MultiVideoLayer::ready() const {
         // Consider the layer ready when sub-players exist (they manage own readiness).
         return true;
     }
-    return VideoLayer::ready();
+    return MultiVideoBaseLayer::ready();
 }
 
 // ─── Serialization ───────────────────────────────────────────────────────────

@@ -6,9 +6,9 @@
 set(TARGET_NAME C-Play)
 set(CPLAY_VERSION_MAJOR 2)
 set(CPLAY_VERSION_MINOR 4)
-set(CPLAY_VERSION_PATCH 0)
-#set(CPLAY_VERSION_PR_NAME "Beta")
-#set(CPLAY_VERSION_PR_VERS 74)
+set(CPLAY_VERSION_PATCH 1)
+set(CPLAY_VERSION_PR_NAME "Beta")
+set(CPLAY_VERSION_PR_VERS 1)
 
 qt_add_executable(${TARGET_NAME})
 set_compile_options(${TARGET_NAME})
@@ -302,6 +302,21 @@ if(BUILD_CPLAY_WITH_WEBRTC)
     list(APPEND SOURCE_FILES vdoninjaroommodel.cpp)
     list(APPEND SOURCE_FILES vdoninjaroommodel.h)
     target_include_directories(${TARGET_NAME} PRIVATE webrtc)
+endif()
+
+if(BUILD_CPLAY_WITH_VULKAN_ENGINE)
+    # The engine DLL is a separate target that sees only the Vulkan/libplacebo FFmpeg tree.
+    # C-Play itself includes no FFmpeg header of that tree: it loads the DLL at runtime.
+    add_subdirectory(vkengine)
+    list(APPEND SOURCE_FILES layers/vulkanvideolayer.cpp)
+    list(APPEND SOURCE_FILES layers/vulkanvideolayer.h)
+    list(APPEND SOURCE_FILES vkengine/vkengineloader.cpp)
+    list(APPEND SOURCE_FILES vkengine/vkengineloader.h)
+    list(APPEND SOURCE_FILES vkengine/cplay_vkengine.h)
+    list(APPEND SOURCE_FILES vkengine/glinterop.h)
+    if(BUILD_CPLAY_WITH_MDK)
+        message(WARNING "BUILD_CPLAY_WITH_VULKAN_ENGINE: slide video layers use the Vulkan/mpv routing instead of the MDK adaptive layer")
+    endif()
 endif()
 
 if(BUILD_CPLAY_WITH_MEDIA_MTX)
@@ -713,6 +728,18 @@ if(BUILD_CPLAY_WITH_WEBRTC)
     # DLL's functions still resolve through its import library, so linking is
     # unaffected and all STL symbols stay local.
     target_compile_definitions(${TARGET_NAME} PUBLIC RTC_STATIC)
+endif()
+
+if(BUILD_CPLAY_WITH_VULKAN_ENGINE)
+    target_compile_definitions(${TARGET_NAME} PUBLIC VULKAN_ENGINE_SUPPORT)
+    add_dependencies(${TARGET_NAME} cplay_vkengine)
+    # <bin>/vkengine/: the engine and its FFmpeg DLLs, apart from mpv's FFmpeg in <bin>.
+    add_custom_command(TARGET ${TARGET_NAME} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${TARGET_NAME}>/vkengine"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:cplay_vkengine>" ${CPLAY_VULKAN_FFMPEG_DLLS}
+                "$<TARGET_FILE_DIR:${TARGET_NAME}>/vkengine"
+        COMMAND_EXPAND_LISTS)
+    install(FILES "$<TARGET_FILE:cplay_vkengine>" ${CPLAY_VULKAN_FFMPEG_DLLS} DESTINATION "${CMAKE_INSTALL_PREFIX}/bin/vkengine")
 endif()
 
 if(BUILD_CPLAY_WITH_MEDIA_MTX)

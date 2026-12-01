@@ -22,6 +22,9 @@
 #include <layers/baselayer.h>
 #include <layers/imagelayer.h>
 #include <layers/videolayer.h>
+#ifdef VULKAN_ENGINE_SUPPORT
+#include <layers/vulkanvideolayer.h>
+#endif
 #include <layers/textlayer.h>
 #ifdef DIRECTSHOW_LAYER
 #include <layers/directshowlayer.h>
@@ -130,6 +133,9 @@ std::shared_ptr<ImageLayer> foregroundImageLayer;
 std::shared_ptr<ImageLayer> overlayImageLayer;
 #ifdef MULTI_VIDEO_LAYER
 std::shared_ptr<MultiVideoLayer> mainVideoLayer;
+#elif defined(VULKAN_ENGINE_SUPPORT)
+// Nodes: ProRes/ProRes RAW/APV on the Vulkan engine (the master UI keeps mpv).
+std::shared_ptr<VulkanVideoLayer> mainVideoLayer;
 #else
 std::shared_ptr<VideoLayer> mainVideoLayer;
 #endif
@@ -246,6 +252,8 @@ static void initOGL(GLFWwindow *) {
 
 #ifdef MULTI_VIDEO_LAYER
     mainVideoLayer = std::make_shared<MultiVideoLayer>(get_proc_address_glfw_v1, allowDirectRendering, !logFilePath.empty() || !logLevel.empty(), logLevel);
+#elif defined(VULKAN_ENGINE_SUPPORT)
+    mainVideoLayer = std::make_shared<VulkanVideoLayer>(get_proc_address_glfw_v1, allowDirectRendering, !logFilePath.empty() || !logLevel.empty(), logLevel);
 #else
     mainVideoLayer = std::make_shared<VideoLayer>(get_proc_address_glfw_v1, allowDirectRendering, !logFilePath.empty() || !logLevel.empty(), logLevel);
 #endif

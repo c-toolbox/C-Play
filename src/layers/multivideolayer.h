@@ -14,6 +14,14 @@
 #include <utils/nodeidentityconfig.h>
 #include <utils/multivideohandler.h>
 
+#ifdef VULKAN_ENGINE_SUPPORT
+// The node's main video plays ProRes/ProRes RAW/APV on the Vulkan engine, everything else on mpv.
+#include <layers/vulkanvideolayer.h>
+using MultiVideoBaseLayer = VulkanVideoLayer;
+#else
+using MultiVideoBaseLayer = VideoLayer;
+#endif
+
 // MultiVideoLayer plays multiple videos simultaneously on cluster nodes,
 // one per configured entry, all time-synced to a single master reference.
 //
@@ -32,7 +40,7 @@
 //   - setTimePosition / setTimePause / setEOFMode / setLoopTime / setValue
 //     are forwarded to every sub-player via MultiVideoHandler.
 //
-class MultiVideoLayer : public VideoLayer {
+class MultiVideoLayer : public MultiVideoBaseLayer {
 public:
     MultiVideoLayer(gl_adress_func_v1 opa,
                     bool allowDirectRendering = false,
