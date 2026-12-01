@@ -106,6 +106,7 @@ The test player checks realtime playback, pause, seek, loop, A-B loop and end of
 | `log_level` | `info` | `error`, `warning`, `info`, `debug`. Messages appear in the C-Play log with a `[vkengine]` prefix. |
 | `sync_drift_threshold` | `0.08` | Drift in seconds before the video clock is nudged (nodes: to the master; master: to the audio). |
 | `sync_seek_threshold` | `1.0` | Drift in seconds before seeking. |
+| `stall_timeout` | `1.0` | Seconds without a new frame while playing before the engine is restarted by a seek to the current position (nodes: the master's). Clock nudges keep a stalled node within the drift threshold, so without this it would never seek. Doubles after each restart that brings no frame, up to 8x. `0` turns it off. |
 
 ## Performance
 

@@ -113,6 +113,8 @@ private:
     void updateCompanion();
     void syncCompanionClock();
     void syncEngineToMaster(double target, bool dirty, bool paused);
+    // Playing without new frames for stall_timeout: seek to target to restart the engine.
+    void checkEngineStall(double target, bool seeked);
     double loopLength() const;
 
     // GL side (render thread with the context current)
@@ -146,6 +148,12 @@ private:
     bool m_suppressEngineSeek = false;
     double m_lastEnginePos = 0.0;
     std::chrono::steady_clock::time_point m_lastCompanionSync{};
+
+    // Stall watchdog (render thread)
+    std::chrono::steady_clock::time_point m_lastRenderAttempt{}; // frames are only taken while rendering
+    std::chrono::steady_clock::time_point m_stallSince{};
+    uint64_t m_stallPresented = 0;
+    double m_stallBackoff = 1.0; // grows while restarts bring no frame
 
     // OpenGL interop
     cplay::glinterop::Functions m_gl;

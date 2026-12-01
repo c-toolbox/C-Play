@@ -28,5 +28,7 @@
 	"log_level": "info",
 	"_sync_comment": "Nodes: seconds of drift to the master before the clock is nudged / the file is seeked.",
 	"sync_drift_threshold": 0.08,
-	"sync_seek_threshold": 1.0
+	"sync_seek_threshold": 1.0,
+	"_stall_comment": "Seconds without a new frame while playing before the engine is restarted with a seek to the current position (master: its own clock, nodes: the master's). 0 = off.",
+	"stall_timeout": 1.0
 }

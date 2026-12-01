@@ -70,6 +70,8 @@ struct Config {
     int logLevel = CPVK_LOG_INFO;
     double syncDriftThreshold = 0.08;     // nodes: clock nudge above this drift (s)
     double syncSeekThreshold = 1.0;       // nodes: seek above this drift (s)
+    // Playing, but no new frame for this long (s): seek to restart the engine. 0 = off.
+    double stallTimeout = 1.0;
 };
 
 // The loaded engine, or nullptr (not installed, wrong ABI, or disabled). Loads on first call.

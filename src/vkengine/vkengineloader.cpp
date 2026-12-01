@@ -118,6 +118,7 @@ void readConfig() {
                                     : CPVK_LOG_INFO;
     c.syncDriftThreshold = o.value(QStringLiteral("sync_drift_threshold")).toDouble(c.syncDriftThreshold);
     c.syncSeekThreshold = o.value(QStringLiteral("sync_seek_threshold")).toDouble(c.syncSeekThreshold);
+    c.stallTimeout = std::max(0.0, o.value(QStringLiteral("stall_timeout")).toDouble(c.stallTimeout));
 }
 
 void load() {

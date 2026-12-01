@@ -375,6 +375,37 @@ void VulkanVideoLayer::syncEngineToMaster(double target, bool dirty, bool paused
         api->adjust_clock(m_player, drift);
 }
 
+// The engine clock runs on wall time and clock nudges keep a node's position near the master's
+// even while no frame comes out, so a stalled engine never drifts far enough to be seeked. A
+// seek restarts the timeline (queued frames, loop generations, a decoder waiting at the end).
+void VulkanVideoLayer::checkEngineStall(double target, bool seeked) {
+    const auto now = std::chrono::steady_clock::now();
+    const double timeout = vk::config().stallTimeout;
+    const bool progressed = m_status.frames_presented != m_stallPresented;
+    m_stallPresented = m_status.frames_presented;
+    if (progressed)
+        m_stallBackoff = 1.0;
+    // Frames are expected only while playing before the end, and taken only while rendering.
+    const bool expecting = timeout > 0.0 && m_player && m_status.opened && !m_status.paused && !m_status.eof
+                           && !m_data.mediaIsPaused && now - m_lastRenderAttempt < std::chrono::milliseconds(250);
+    if (seeked || progressed || !expecting) {
+        m_stallSince = now;
+        return;
+    }
+    const double frameDur = m_status.fps > 0.0 ? 1.0 / m_status.fps : 0.04;
+    const double limit = std::max(timeout, 4.0 * frameDur) * m_stallBackoff;
+    if (std::chrono::duration<double>(now - m_stallSince).count() < limit)
+        return;
+    sgct::Log::Warning(std::format("Video layer {}: Vulkan engine stalled ({:.1f} s without a new frame, {} dropped "
+                                   "so far), restarting at {:.3f} s",
+                                   identifier(), limit, m_status.frames_dropped, target));
+    vk::api()->seek(m_player, target);
+    m_lastEnginePos = target;
+    m_stallSince = now;
+    // A restart that brings no frame either (e.g. a slow first frame) waits longer next time.
+    m_stallBackoff = std::min(m_stallBackoff * 2.0, 8.0);
+}
+
 void VulkanVideoLayer::syncCompanionClock() {
     if (m_companionPath.empty() || !m_player || !m_status.opened || MpvLayer::loadProgress() != LoadProgress::Ready)
         return;
@@ -444,6 +475,7 @@ void VulkanVideoLayer::update(bool updateRendering) {
     if (node)
         syncEngineToMaster(target, dirty, shouldPause);
     syncCompanionClock();
+    checkEngineStall(node ? target : m_status.position, dirty);
 
     if (updateRendering)
         updateFrame();
@@ -457,6 +489,7 @@ void VulkanVideoLayer::updateFrame() {
             if (!isMaster())
                 syncEngineToMaster(m_data.timePos, false, m_data.mediaIsPaused);
             syncCompanionClock();
+            checkEngineStall(isMaster() ? m_status.position : m_data.timePos, false);
         }
     }
     if (!m_useVulkan) {
@@ -677,6 +710,7 @@ void VulkanVideoLayer::renderVulkanFrame() {
     vk::api()->get_status(m_player, &status);
     if (status.width <= 0 || status.height <= 0)
         return; // not opened yet
+    m_lastRenderAttempt = std::chrono::steady_clock::now();
 
     if (status.interop) {
         if (ensureInteropResources(status))
