@@ -375,7 +375,7 @@ void ImageLayer::updateFrame() {
 
     if (gotFrame) {
         m_ctx->queueNotFull.notify_one();
-        uploadFrameToGPU(frame);
+        uploadFrameToGPU(frame, true);
         m_currentDelayMs = frame.delayMs;
         m_lastFrameTime = std::chrono::steady_clock::now();
 
@@ -586,19 +586,26 @@ void ImageLayer::handleAsyncImageUpload() {
             }
             if (gotFrame) {
                 m_ctx->queueNotFull.notify_one();
-                uploadFrameToGPU(frame);
+                uploadFrameToGPU(frame, m_ctx->multiFrame.load());
                 m_currentDelayMs = frame.delayMs;
                 m_lastFrameTime = std::chrono::steady_clock::now();
                 m_currentFrameIndex = 1;
-                if (!m_hasFirstFrame) { m_firstFrame = frame; m_hasFirstFrame = true; }
                 if (m_ctx->decoder != ImageDecoder::Sgct) {
                     setFlipY(true);
                 }
                 sgct::Log::Info(std::format("ImageLayer '{}': First frame uploaded ({}x{}, frames so far: {})",
                     m_identifier, frame.width, frame.height, m_ctx->totalFrameCount.load()));
+                // Kept for looping multi-frame images; released below once the image is known to be a still.
+                if (!m_hasFirstFrame) { m_firstFrame = std::move(frame); m_hasFirstFrame = true; }
             }
         }
-        if (m_ctx->allFramesLoaded && m_ctx->threadDone) m_ctx->threadRunning = false;
+        if (m_ctx->allFramesLoaded && m_ctx->threadDone) {
+            m_ctx->threadRunning = false;
+            // A still image never loops back to its first frame: drop the CPU copy of its pixels
+            // (64 MB for a 4096x4096 dome image).
+            if (!m_ctx->multiFrame && !m_firstFrame.pixels.empty())
+                m_firstFrame = FrameData();
+        }
         return;
     }
 
@@ -660,16 +667,39 @@ void ImageLayer::releaseTexRing() {
     m_texRingIndex = 0; m_texWidth = 0; m_texHeight = 0; m_texGLFormat = 0; m_texGLInternalFormat = 0;
 }
 
-void ImageLayer::ensureTexRing(int width, int height, unsigned int glInternalFormat, unsigned int glFormat) {
+void ImageLayer::ensureTexRing(int width, int height, unsigned int glInternalFormat, unsigned int glFormat,
+                               bool multiFrame) {
+    // A still image needs one texture. Only a multi-frame image cycles through a ring, so a ring
+    // of one is grown once a second frame arrives.
     if (!m_texRing.empty() && m_texWidth == width && m_texHeight == height
-        && m_texGLInternalFormat == glInternalFormat && m_texGLFormat == glFormat) return;
+        && m_texGLInternalFormat == glInternalFormat && m_texGLFormat == glFormat
+        && (!multiFrame || m_texRingSize > 1)) return;
 
     releaseTexRing();
     processPendingGLCleanup(); // flush old IDs before allocating new ring
 
     m_texWidth = width; m_texHeight = height; m_texGLFormat = glFormat; m_texGLInternalFormat = glInternalFormat;
 
-    int ringSize = 8;
+    if (!multiFrame) {
+        m_texRingSize = 1;
+        m_texRing.assign(1, 0);
+        glGenTextures(1, m_texRing.data());
+        glBindTexture(GL_TEXTURE_2D, m_texRing[0]);
+        glPixelStorei(GL_PACK_ALIGNMENT, 1);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glTexImage2D(GL_TEXTURE_2D, 0, static_cast<GLenum>(glInternalFormat),
+            width, height, 0, static_cast<GLenum>(glFormat), GL_UNSIGNED_BYTE, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        m_texRingIndex = 0;
+        m_usingTexRing = true;
+        return;
+    }
+
+    int ringSize = kMaxBufferedFrames;
     int gpuMemPercent = ImageSettings::gpuMemoryForImageBuffering();
     if (gpuMemPercent < 1) gpuMemPercent = 1;
     if (gpuMemPercent > 90) gpuMemPercent = 90;
@@ -682,6 +712,9 @@ void ImageLayer::ensureTexRing(int width, int height, unsigned int glInternalFor
         if (totalGpuKB > 0) {
             size_t budgetBytes = (static_cast<size_t>(totalGpuKB) * 1024 * gpuMemPercent) / 100;
             int computed = static_cast<int>(budgetBytes / frameSizeBytes);
+            // Frames are streamed from the CPU queue one at a time, so a ring larger than the
+            // queue gains nothing; the GPU budget only lowers it for very large frames.
+            if (computed > kMaxBufferedFrames) computed = kMaxBufferedFrames;
             if (computed < 2) computed = 2;
             ringSize = computed;
             sgct::Log::Info(std::format("ImageLayer: GPU VRAM={:.2f} GB, budget={}% ({:.2f} GB), frame={:.2f} MB -> ring size={}",
@@ -689,7 +722,7 @@ void ImageLayer::ensureTexRing(int width, int height, unsigned int glInternalFor
                 static_cast<double>(budgetBytes) / (1024.0 * 1024.0 * 1024.0),
                 static_cast<double>(frameSizeBytes) / (1024.0 * 1024.0), ringSize));
         } else {
-            sgct::Log::Info("ImageLayer: Could not query GPU memory, using default ring size of 8");
+            sgct::Log::Info(std::format("ImageLayer: Could not query GPU memory, using default ring size of {}", ringSize));
         }
     }
 
@@ -714,8 +747,8 @@ void ImageLayer::ensureTexRing(int width, int height, unsigned int glInternalFor
     m_usingTexRing = true;
 }
 
-void ImageLayer::uploadFrameToGPU(const FrameData& frame) {
-    ensureTexRing(frame.width, frame.height, frame.glInternalFormat, frame.glFormat);
+void ImageLayer::uploadFrameToGPU(const FrameData& frame, bool multiFrame) {
+    ensureTexRing(frame.width, frame.height, frame.glInternalFormat, frame.glFormat, multiFrame);
 
     m_texRingIndex = (m_texRingIndex + 1) % m_texRingSize;
     GLuint texId = m_texRing[m_texRingIndex];

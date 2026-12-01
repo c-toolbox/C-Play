@@ -145,8 +145,9 @@ private:
     void signalAndDetachThread(bool waitForExit = false);
     void handleAsyncImageUpload();
     void releaseTexRing();
-    void ensureTexRing(int width, int height, unsigned int glInternalFormat, unsigned int glFormat);
-    void uploadFrameToGPU(const FrameData& frame);
+    void ensureTexRing(int width, int height, unsigned int glInternalFormat, unsigned int glFormat,
+                       bool multiFrame);
+    void uploadFrameToGPU(const FrameData& frame, bool multiFrame);
 };
 
 #endif // IMAGELAYER_H
