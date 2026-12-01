@@ -31,6 +31,47 @@
 std::atomic_int ImageLayer::s_lastKnownGpuMemoryKB{0};
 std::mutex ImageLayer::s_pendingTexDeleteMutex;
 std::vector<unsigned int> ImageLayer::s_pendingTexToDelete;
+std::vector<unsigned int> ImageLayer::s_pendingBufToDelete;
+
+namespace {
+// First-frame uploads are spread over render frames so that a large image (64 MB for a
+// 4096x4096 dome image) does not stall one frame. Each render thread may copy this many bytes
+// of pixel data per frame, shared by all image layers it updates.
+constexpr std::size_t kUploadBytesPerFrame = 16u * 1024u * 1024u;
+// Frames up to this size are uploaded directly; larger ones go through a pixel buffer object.
+constexpr std::size_t kPboMinBytes = 4u * 1024u * 1024u;
+// Layers are updated in one burst per frame, so a budget older than this belongs to an earlier frame.
+constexpr auto kUploadBudgetPeriod = std::chrono::milliseconds(5);
+
+thread_local std::size_t t_uploadBytesLeft = kUploadBytesPerFrame;
+thread_local std::chrono::steady_clock::time_point t_uploadBudgetStart{};
+
+void refreshUploadBudget() {
+    const auto now = std::chrono::steady_clock::now();
+    if (now - t_uploadBudgetStart >= kUploadBudgetPeriod) {
+        t_uploadBytesLeft = kUploadBytesPerFrame;
+        t_uploadBudgetStart = now;
+    }
+}
+
+// Grants up to wanted bytes of this frame's budget.
+std::size_t takeUploadBudget(std::size_t wanted) {
+    refreshUploadBudget();
+    const std::size_t granted = std::min(wanted, t_uploadBytesLeft);
+    t_uploadBytesLeft -= granted;
+    return granted;
+}
+
+// Grants all of bytes, or nothing. A fresh budget is always granted, so progress is guaranteed.
+bool takeWholeUploadBudget(std::size_t bytes) {
+    refreshUploadBudget();
+    if (bytes <= t_uploadBytesLeft || t_uploadBytesLeft == kUploadBytesPerFrame) {
+        t_uploadBytesLeft -= std::min(bytes, t_uploadBytesLeft);
+        return true;
+    }
+    return false;
+}
+} // namespace
 
 // Defined by glad when built with GL extensions, otherwise not.
 #ifndef GL_GPU_MEMORY_INFO_TOTAL_AVAILABLE_MEMORY_NVX
@@ -321,6 +362,7 @@ ImageLayer::ImageLayer(std::string identifier)
 ImageLayer::~ImageLayer() {
     signalAndDetachThread(true);
     m_ctx.reset();
+    cancelStagedUpload();
 
     // Defer GL resource deletion to the next render-thread processPendingGLCleanup() call.
     releaseTexRing();
@@ -367,7 +409,7 @@ void ImageLayer::updateFrame() {
         }
     }
 
-    if (!gotFrame && m_ctx->allFramesLoaded && m_hasFirstFrame
+    if (!gotFrame && m_ctx->allFramesLoaded && m_hasFirstFrame && !m_firstFrame.pixels.empty()
             && m_ctx->totalFrameCount > 1 && m_currentFrameIndex >= m_ctx->totalFrameCount) {
         frame = m_firstFrame;
         gotFrame = true;
@@ -439,6 +481,12 @@ int ImageLayer::lastKnownGpuMemoryKB() { return s_lastKnownGpuMemoryKB; }
                          s_pendingTexToDelete.data());
         s_pendingTexToDelete.clear();
     }
+    if (!s_pendingBufToDelete.empty()) {
+        // Deleting a mapped buffer unmaps it.
+        glDeleteBuffers(static_cast<GLsizei>(s_pendingBufToDelete.size()),
+                        s_pendingBufToDelete.data());
+        s_pendingBufToDelete.clear();
+    }
 }
 
 bool ImageLayer::processImageUpload(std::string filename, bool forceUpdate) {
@@ -451,6 +499,7 @@ bool ImageLayer::processImageUpload(std::string filename, bool forceUpdate) {
             sgct::Log::Info("Clearing background");
             signalAndDetachThread();
             m_ctx.reset();
+            cancelStagedUpload();
             renderData.texId = 0; renderData.width = 0; renderData.height = 0;
             releaseTexRing();
             clearLoadError(); // no media assigned anymore - drop any reported failure
@@ -459,6 +508,7 @@ bool ImageLayer::processImageUpload(std::string filename, bool forceUpdate) {
             std::string loadErr;
             if (fileIsImage(filename, decoderToUse, &loadErr)) {
                 signalAndDetachThread();
+                cancelStagedUpload();
 
                 m_hasFirstFrame = false;
                 m_firstFrame = FrameData();
@@ -565,6 +615,18 @@ void ImageLayer::signalAndDetachThread(bool waitForExit) {
 void ImageLayer::handleAsyncImageUpload() {
     if (!m_ctx) return;
 
+    // A still image never loops back to its first frame: drop the CPU copy of its pixels.
+    if (!m_firstFrame.pixels.empty() && m_ctx->threadDone && !m_ctx->multiFrame)
+        m_firstFrame = FrameData();
+
+    // A first frame being uploaded over several render frames. The loader thread may have
+    // finished meanwhile, so this comes before the early return below.
+    if (m_staging) {
+        if (continueStagedUpload())
+            finishFirstFrame();
+        return;
+    }
+
     const bool hasQueuedFrames = [this]() {
         std::lock_guard<std::mutex> lock(m_ctx->queueMutex);
         return !m_ctx->frameQueue.empty();
@@ -586,26 +648,14 @@ void ImageLayer::handleAsyncImageUpload() {
             }
             if (gotFrame) {
                 m_ctx->queueNotFull.notify_one();
-                uploadFrameToGPU(frame, m_ctx->multiFrame.load());
-                m_currentDelayMs = frame.delayMs;
-                m_lastFrameTime = std::chrono::steady_clock::now();
-                m_currentFrameIndex = 1;
-                if (m_ctx->decoder != ImageDecoder::Sgct) {
-                    setFlipY(true);
-                }
-                sgct::Log::Info(std::format("ImageLayer '{}': First frame uploaded ({}x{}, frames so far: {})",
-                    m_identifier, frame.width, frame.height, m_ctx->totalFrameCount.load()));
-                // Kept for looping multi-frame images; released below once the image is known to be a still.
-                if (!m_hasFirstFrame) { m_firstFrame = std::move(frame); m_hasFirstFrame = true; }
+                m_staged = std::move(frame);
+                m_stagedOffset = 0;
+                m_staging = true;
+                if (continueStagedUpload())
+                    finishFirstFrame();
             }
         }
-        if (m_ctx->allFramesLoaded && m_ctx->threadDone) {
-            m_ctx->threadRunning = false;
-            // A still image never loops back to its first frame: drop the CPU copy of its pixels
-            // (64 MB for a 4096x4096 dome image).
-            if (!m_ctx->multiFrame && !m_firstFrame.pixels.empty())
-                m_firstFrame = FrameData();
-        }
+        if (m_ctx->allFramesLoaded && m_ctx->threadDone) m_ctx->threadRunning = false;
         return;
     }
 
@@ -651,6 +701,119 @@ void ImageLayer::handleAsyncImageUpload() {
         m_ctx->threadRunning = false;
         m_ctx->imageDone = false;
         m_ctx->uploadDone = false;
+    }
+}
+
+void ImageLayer::finishFirstFrame() {
+    m_currentDelayMs = m_staged.delayMs;
+    m_lastFrameTime = std::chrono::steady_clock::now();
+    m_currentFrameIndex = 1;
+    if (m_ctx->decoder != ImageDecoder::Sgct) {
+        setFlipY(true);
+    }
+    sgct::Log::Info(std::format("ImageLayer '{}': First frame uploaded ({}x{}, frames so far: {})",
+        m_identifier, m_staged.width, m_staged.height, m_ctx->totalFrameCount.load()));
+    // Kept for looping multi-frame images only. Wuffs always decodes a single still frame.
+    const bool knownStill = m_ctx->decoder == ImageDecoder::Wuffs
+        || (m_ctx->allFramesLoaded && !m_ctx->multiFrame);
+    if (!m_hasFirstFrame) {
+        if (!knownStill) m_firstFrame = std::move(m_staged);
+        m_hasFirstFrame = true;
+    }
+    m_staged = FrameData();
+}
+
+bool ImageLayer::continueStagedUpload() {
+    const std::size_t totalBytes = m_staged.pixels.size();
+
+    // Small frames, or a PBO that could not be created: upload directly once the budget allows.
+    if (totalBytes < kPboMinBytes || m_stagePboFailed) {
+        if (!takeWholeUploadBudget(totalBytes))
+            return false;
+        uploadFrameToGPU(m_staged, m_ctx->multiFrame.load());
+        m_staging = false;
+        return true;
+    }
+
+    if (m_stagePbo == 0) {
+        glGenBuffers(1, &m_stagePbo);
+        glBindBuffer(GL_PIXEL_UNPACK_BUFFER, m_stagePbo);
+        glBufferData(GL_PIXEL_UNPACK_BUFFER, static_cast<GLsizeiptr>(totalBytes), nullptr, GL_STREAM_DRAW);
+        m_stagePtr = glMapBufferRange(GL_PIXEL_UNPACK_BUFFER, 0, static_cast<GLsizeiptr>(totalBytes),
+                                      GL_MAP_WRITE_BIT | GL_MAP_INVALIDATE_BUFFER_BIT);
+        glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+        if (!m_stagePtr) {
+            sgct::Log::Warning(std::format("ImageLayer '{}': Could not map pixel buffer, uploading directly",
+                m_identifier));
+            cancelStagedUpload(false);
+            m_stagePboFailed = true;
+            return continueStagedUpload();
+        }
+    }
+
+    const std::size_t chunk = takeUploadBudget(totalBytes - m_stagedOffset);
+    if (chunk > 0) {
+        std::memcpy(static_cast<unsigned char*>(m_stagePtr) + m_stagedOffset,
+                    m_staged.pixels.data() + m_stagedOffset, chunk);
+        m_stagedOffset += chunk;
+    }
+    if (m_stagedOffset < totalBytes)
+        return false;
+
+    // Allocated before the buffer is bound: with a bound unpack buffer, glTexImage2D(nullptr)
+    // would read from it.
+    ensureTexRing(m_staged.width, m_staged.height, m_staged.glInternalFormat, m_staged.glFormat,
+                  m_ctx->multiFrame.load());
+
+    // All pixels are in the buffer: the texture copy runs on the GPU without blocking this thread.
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, m_stagePbo);
+    const bool intact = glUnmapBuffer(GL_PIXEL_UNPACK_BUFFER) == GL_TRUE;
+    m_stagePtr = nullptr;
+    if (intact) {
+        m_texRingIndex = (m_texRingIndex + 1) % m_texRingSize;
+        const GLuint texId = m_texRing[m_texRingIndex];
+        glBindTexture(GL_TEXTURE_2D, texId);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, m_staged.width, m_staged.height,
+            static_cast<GLenum>(m_staged.glFormat), GL_UNSIGNED_BYTE, nullptr);
+        glBindTexture(GL_TEXTURE_2D, 0);
+    }
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+    // The driver keeps the storage alive until the pending copy has read it.
+    glDeleteBuffers(1, &m_stagePbo);
+    m_stagePbo = 0;
+
+    if (!intact) {
+        // The mapped contents were lost (e.g. a display mode change): upload the CPU copy instead.
+        sgct::Log::Warning(std::format("ImageLayer '{}': Pixel buffer contents lost, uploading directly",
+            m_identifier));
+        uploadFrameToGPU(m_staged, m_ctx->multiFrame.load());
+        m_staging = false;
+        return true;
+    }
+
+    publishTextureFence();
+    renderData.texId = m_texRing[m_texRingIndex];
+    renderData.width = m_staged.width;
+    renderData.height = m_staged.height;
+    m_staging = false;
+    return true;
+}
+
+void ImageLayer::cancelStagedUpload(bool resetFrame) {
+    if (m_stagePbo != 0) {
+        // May run off the render thread (destructor): deleted by processPendingGLCleanup().
+        std::lock_guard<std::mutex> lock(s_pendingTexDeleteMutex);
+        s_pendingBufToDelete.push_back(m_stagePbo);
+        m_stagePbo = 0;
+    }
+    m_stagePtr = nullptr;
+    m_stagedOffset = 0;
+    if (resetFrame) {
+        m_staging = false;
+        m_staged = FrameData();
+        m_stagePboFailed = false;
     }
 }
 

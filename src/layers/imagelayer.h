@@ -137,13 +137,28 @@ private:
     std::atomic_int m_currentFrameIndex{0};
     std::chrono::steady_clock::time_point m_lastFrameTime;
 
-    // Deferred GL cleanup: texture IDs queued here from any thread,
+    // First frame being uploaded over several render frames (render-thread only). Large frames
+    // are copied into a mapped pixel buffer object in chunks, then copied to the texture on the GPU.
+    bool m_staging = false;
+    bool m_stagePboFailed = false;
+    FrameData m_staged;
+    std::size_t m_stagedOffset = 0;
+    unsigned int m_stagePbo = 0;
+    void* m_stagePtr = nullptr;
+
+    // Deferred GL cleanup: texture and buffer IDs queued here from any thread,
     // deleted on the render thread by processPendingGLCleanup().
     static std::mutex s_pendingTexDeleteMutex;
     static std::vector<unsigned int> s_pendingTexToDelete;
+    static std::vector<unsigned int> s_pendingBufToDelete;
 
     void signalAndDetachThread(bool waitForExit = false);
     void handleAsyncImageUpload();
+    // Uploads the next part of m_staged within this frame's budget; true once the texture is complete.
+    bool continueStagedUpload();
+    void finishFirstFrame();
+    // resetFrame=false keeps m_staged, to retry it without a pixel buffer.
+    void cancelStagedUpload(bool resetFrame = true);
     void releaseTexRing();
     void ensureTexRing(int width, int height, unsigned int glInternalFormat, unsigned int glFormat,
                        bool multiFrame);
