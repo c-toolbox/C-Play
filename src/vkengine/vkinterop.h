@@ -82,6 +82,8 @@ private:
     bool loadFunctions(std::string &error);
     void destroyImage(Image &image);
     void waitImage(Image &image);
+    // Frees the source frames of finished blits (no waiting).
+    void reclaimSources();
     int memoryType(uint32_t bits, VkMemoryPropertyFlags flags) const;
 
     AVBufferRef *m_device = nullptr;
@@ -128,6 +130,7 @@ private:
         PFN_vkDestroyFence destroyFence = nullptr;
         PFN_vkWaitForFences waitForFences = nullptr;
         PFN_vkResetFences resetFences = nullptr;
+        PFN_vkGetFenceStatus getFenceStatus = nullptr;
     } f;
 };
 

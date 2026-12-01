@@ -426,6 +426,34 @@ int main(int argc, char **argv) {
     std::printf("  first pts after seek %.3f, position %.3f\n", r.firstPts, s.position);
     check(std::fabs(r.firstPts - target) < 0.1, "first frame after seek at the target");
 
+    if (s.duration > s.position + 2.0) {
+        // A node far behind its master: the clock moves ahead of the decoder. Late frames of
+        // intra only codecs are skipped without decoding, so it catches up at once.
+        std::printf("-- clock 1.5 s ahead of the decoder (slow node)\n");
+        const uint64_t droppedBefore = s.frames_dropped;
+        const double jumpTo = s.position + 1.5;
+        cpvk_adjust_clock(p, 1.5);
+        const auto t0 = std::chrono::steady_clock::now();
+        double caughtUp = -1.0;
+        int between = 0;
+        while (std::chrono::steady_clock::now() - t0 < std::chrono::seconds(2)) {
+            cpvk_frame f{};
+            if (cpvk_acquire_frame(p, &f)) {
+                cpvk_release_frame(p, f.slot);
+                if (f.pts >= jumpTo - 0.05) {
+                    caughtUp = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+                    break;
+                }
+                ++between;
+            }
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        s = status(p);
+        std::printf("  caught up after %.0f ms, %d older frames shown, %llu dropped\n", caughtUp, between,
+                    static_cast<unsigned long long>(s.frames_dropped - droppedBefore));
+        check(caughtUp >= 0.0 && caughtUp < 500.0, "caught up with the clock");
+    }
+
     std::printf("-- pause, seek to 1.0 s\n");
     cpvk_set_paused(p, 1);
     cpvk_seek(p, 1.0);

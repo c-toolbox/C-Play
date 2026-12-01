@@ -249,6 +249,12 @@ struct Source {
     std::string codecName;
     const AVCodec *m_codec = nullptr;
     int m_threads = 0;
+    // Late packets (see next()): intra only codecs decode any packet on its own, so late ones
+    // are never decoded. The newest skipped one is held, as it may be the last of the stream.
+    bool intraOnly = false;
+    AVPacket *late = nullptr;
+    uint64_t skippedFrames = 0; // since the caller last reset it
+    double skippedEnd = 0.0;    // end of the newest skipped frame
 
     // Read-ahead: a reader thread demuxes into a queue bounded in bytes, so reading overlaps
     // decoding and I/O stalls shorter than the queue are absorbed. Once started, only the
@@ -277,6 +283,7 @@ struct Source {
         }
         clearQueue();
         av_packet_free(&pkt);
+        av_packet_free(&late);
         avcodec_free_context(&dec);
         avformat_close_input(&fmt);
     }
@@ -452,8 +459,10 @@ struct Source {
         codecName = codec->name;
         m_codec = codec;
         m_threads = threads;
-        pkt = av_packet_alloc();
-        if (!pkt) {
+        const AVCodecDescriptor *desc = avcodec_descriptor_get(codec->id);
+        intraOnly = desc && (desc->props & AV_CODEC_PROP_INTRA_ONLY);        pkt = av_packet_alloc();
+        late = av_packet_alloc();
+        if (!pkt || !late) {
             error = "Out of memory";
             return false;
         }
@@ -491,8 +500,32 @@ struct Source {
         return true;
     }
 
-    // 0 = frame, AVERROR_EOF = end of stream, < 0 = error.
-    int next(AVFrame *frame) {
+    // Frame time of a packet, seconds from the start; false when it has none.
+    bool packetTimes(const AVPacket *p, double &start, double &end) const {
+        const int64_t ts = p->pts != AV_NOPTS_VALUE ? p->pts : p->dts;
+        if (ts == AV_NOPTS_VALUE)
+            return false;
+        start = static_cast<double>(ts - startTs) * av_q2d(tb);
+        end = start + (p->duration > 0 ? static_cast<double>(p->duration) * av_q2d(tb) : frameDur);
+        return true;
+    }
+
+    // Drops the held late packet, counting it as skipped.
+    void dropLate() {
+        if (!late->data)
+            return;
+        double start;
+        double end;
+        if (packetTimes(late, start, end))
+            skippedEnd = end;
+        ++skippedFrames;
+        av_packet_unref(late);
+    }
+
+    // 0 = frame, AVERROR_EOF = end of stream, < 0 = error. Intra only codecs: packets whose
+    // frame ends at or before skipBefore (s, < 0 = none) are not decoded, as they would only be
+    // dropped as late, except the last one of the stream (the frame held at the end).
+    int next(AVFrame *frame, double skipBefore = -1.0) {
         for (;;) {
             int ret = avcodec_receive_frame(dec, frame);
             if (ret == 0 || ret == AVERROR_EOF)
@@ -503,12 +536,25 @@ struct Source {
                 return AVERROR_EOF;
             ret = readPacket(pkt);
             if (ret == AVERROR_EOF) {
-                draining = true;
-                avcodec_send_packet(dec, nullptr);
-                continue;
-            }
-            if (ret < 0)
+                if (late->data) {
+                    av_packet_move_ref(pkt, late); // the stream's last frame: decoded after all
+                } else {
+                    draining = true;
+                    avcodec_send_packet(dec, nullptr);
+                    continue;
+                }
+            } else if (ret < 0) {
                 return ret;
+            } else if (intraOnly && skipBefore > 0.0) {
+                double start;
+                double end;
+                if (packetTimes(pkt, start, end) && end <= skipBefore) {
+                    dropLate();
+                    av_packet_move_ref(late, pkt);
+                    continue;
+                }
+            }
+            dropLate(); // an older frame than this packet's
             ret = avcodec_send_packet(dec, pkt);
             av_packet_unref(pkt);
             if (ret < 0 && ret != AVERROR(EAGAIN) && ret != AVERROR_INVALIDDATA)
@@ -531,6 +577,7 @@ struct Source {
             seekFormat(ts);
         }
         avcodec_flush_buffers(dec);
+        av_packet_unref(late); // of the old position: not a skip of the new timeline
         draining = false;
     }
 
@@ -1318,7 +1365,23 @@ struct cpvk_player {
                     graph.reset();
             }
 
-            int ret = source.next(frame);
+            // Behind the clock (a slow node, a clock nudge): frames that end before it would be
+            // decoded, filtered and blitted only to be dropped, which keeps the decoder behind.
+            // Only while the clock runs in this generation (not up to a seek target).
+            double skipBefore = -1.0;
+            if (source.intraOnly && discardBefore <= 0.0) {
+                std::lock_guard<std::mutex> lock(m);
+                if (!paused && !clockWaiting && !clockEof && clockGen == gen && mySerial == serial && !seekRequested)
+                    skipBefore = abLoop ? std::min(clockNow(), b) : clockNow();
+            }
+            int ret = source.next(frame, skipBefore);
+            if (source.skippedFrames > 0) {
+                genFrames += static_cast<int>(source.skippedFrames);
+                lastEnd = std::max(lastEnd, source.skippedEnd);
+                std::lock_guard<std::mutex> lock(m);
+                dropped += source.skippedFrames;
+                source.skippedFrames = 0;
+            }
             if (ret == AVERROR_EOF && genFrames == 0 && genFromSeek && skipped->buf[0]) {
                 // The seek target is past the last frame, which was skipped on the way.
                 const double end = std::max(0.0, source.ptsSeconds(skipped)) + source.durationSeconds(skipped);

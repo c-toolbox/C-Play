@@ -139,6 +139,7 @@ bool Interop::loadFunctions(std::string &error) {
     load(f.destroyFence, "vkDestroyFence");
     load(f.waitForFences, "vkWaitForFences");
     load(f.resetFences, "vkResetFences");
+    load(f.getFenceStatus, "vkGetFenceStatus");
     if (!ok)
         return false;
 
@@ -331,6 +332,15 @@ void Interop::waitImage(Image &im) {
     av_frame_free(&im.source);
 }
 
+// A source frame only has to outlive its blit. Held until the image is blitted again, every
+// image would keep one of libplacebo's output frames (and its pool would grow by as many).
+void Interop::reclaimSources() {
+    for (Image &im : m_images) {
+        if (im.fencePending && f.getFenceStatus(m_dev, im.fence) == VK_SUCCESS)
+            waitImage(im);
+    }
+}
+
 void Interop::destroyImage(Image &im) {
     waitImage(im);
     if (im.fence)
@@ -366,6 +376,7 @@ bool Interop::blit(int index, const AVFrame *frame, bool waitReady, bool waitDon
         error = "interop: not a Vulkan frame";
         return false;
     }
+    reclaimSources();
     Image &im = m_images[static_cast<size_t>(index)];
     waitImage(im);
 
