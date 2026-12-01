@@ -102,6 +102,7 @@ The test player checks realtime playback, pause, seek, loop, A-B loop and end of
 | `libplacebo_options` | `""` | Extra [libplacebo filter](https://ffmpeg.org/ffmpeg-filters.html#libplacebo) options, `key=value` separated by `:`, e.g. `tonemapping=bt.2390:upscaler=ewa_lanczossharp:deband=1`. They override the defaults `color_primaries=bt709:color_trc=bt709`. |
 | `pre_filters` | `""` | FFmpeg Vulkan filters before libplacebo, e.g. `bwdif_vulkan`. |
 | `queue_frames` | `4` | Frames decoded ahead (2-16): output images in video memory, or host upload buffers. |
+| `read_ahead_mb` | `256` | Compressed packets read ahead of decoding by a reader thread per video, in MB (8K APV/ProRes: roughly 10-30 MB per frame). Reading overlaps decoding, and I/O stalls shorter than the buffer do not reach the picture. `0` reads on the decoding thread. |
 | `shader_cache` | `""` | libplacebo shader cache file, which speeds up the first frame. |
 | `log_level` | `info` | `error`, `warning`, `info`, `debug`. Messages appear in the C-Play log with a `[vkengine]` prefix. |
 | `sync_drift_threshold` | `0.08` | Drift in seconds before the video clock is nudged (nodes: to the master; master: to the audio). |

@@ -24,6 +24,8 @@
 	"_pre_filters_comment": "FFmpeg Vulkan filters before libplacebo, e.g. bwdif_vulkan for interlaced sources.",
 	"pre_filters": "",
 	"queue_frames": 4,
+	"_read_ahead_comment": "MB of compressed packets read ahead of decoding by a reader thread per video (8K APV/ProRes: roughly 10-30 MB per frame). 0 = read on the decoding thread.",
+	"read_ahead_mb": 256,
 	"shader_cache": "",
 	"log_level": "info",
 	"_sync_comment": "Nodes: seconds of drift to the master before the clock is nudged / the file is seeked.",

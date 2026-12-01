@@ -250,10 +250,147 @@ struct Source {
     const AVCodec *m_codec = nullptr;
     int m_threads = 0;
 
+    // Read-ahead: a reader thread demuxes into a queue bounded in bytes, so reading overlaps
+    // decoding and I/O stalls shorter than the queue are absorbed. Once started, only the
+    // reader touches fmt. Without it (startReader(0)) the decoding thread reads itself.
+    AVIOInterruptCB userInterrupt{};
+    std::atomic_bool stopReader{false};
+    std::thread reader;
+    std::mutex qm;
+    std::condition_variable qcv;
+    std::deque<AVPacket *> queue; // packets of the video stream, current seek only (qm)
+    size_t queueBytes = 0;        // qm
+    size_t readAheadBytes = 0;
+    int readerEnd = 0;            // qm: EOF or error after the queued packets, until a seek
+    bool seekPending = false;     // qm
+    int64_t seekTs = 0;           // qm
+    uint32_t seekSerial = 0;      // qm: packets read across a seek request are dropped
+
     ~Source() {
+        if (reader.joinable()) {
+            {
+                std::lock_guard<std::mutex> lock(qm);
+                stopReader = true;
+            }
+            qcv.notify_all();
+            reader.join();
+        }
+        clearQueue();
         av_packet_free(&pkt);
         avcodec_free_context(&dec);
         avformat_close_input(&fmt);
+    }
+
+    static int interruptCallback(void *opaque) {
+        auto *s = static_cast<Source *>(opaque);
+        if (s->stopReader.load())
+            return 1;
+        return s->userInterrupt.callback ? s->userInterrupt.callback(s->userInterrupt.opaque) : 0;
+    }
+
+    void clearQueue() { // qm held, or the reader stopped
+        for (AVPacket *p : queue)
+            av_packet_free(&p);
+        queue.clear();
+        queueBytes = 0;
+    }
+
+    void seekFormat(int64_t ts) {
+        if (av_seek_frame(fmt, stream, ts, AVSEEK_FLAG_BACKWARD) < 0)
+            av_seek_frame(fmt, stream, startTs, AVSEEK_FLAG_BACKWARD);
+    }
+
+    // After open() and everything else that reads fmt. bytes = 0: no reader thread.
+    void startReader(size_t bytes) {
+        if (bytes == 0 || reader.joinable())
+            return;
+        readAheadBytes = bytes;
+        reader = std::thread([this] { readLoop(); });
+    }
+
+    void readLoop() {
+        AVPacket *read = av_packet_alloc();
+        if (!read) {
+            std::lock_guard<std::mutex> lock(qm);
+            readerEnd = AVERROR(ENOMEM);
+            qcv.notify_all();
+            return;
+        }
+        for (;;) {
+            bool doSeek;
+            int64_t ts;
+            uint32_t serial;
+            {
+                std::unique_lock<std::mutex> lock(qm);
+                qcv.wait(lock, [&] {
+                    return stopReader || seekPending || (readerEnd == 0 && queueBytes < readAheadBytes);
+                });
+                if (stopReader)
+                    break;
+                doSeek = seekPending;
+                seekPending = false;
+                ts = seekTs;
+                serial = seekSerial;
+            }
+            if (doSeek) {
+                seekFormat(ts);
+                continue;
+            }
+            const int ret = av_read_frame(fmt, read);
+            if (ret == AVERROR(EAGAIN)) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                continue;
+            }
+            std::lock_guard<std::mutex> lock(qm);
+            if (serial != seekSerial || seekPending) {
+                av_packet_unref(read); // from before a seek
+                continue;
+            }
+            if (ret < 0) {
+                readerEnd = ret; // waits for a seek
+                qcv.notify_all();
+                continue;
+            }
+            if (read->stream_index != stream) {
+                av_packet_unref(read);
+                continue;
+            }
+            AVPacket *queued = av_packet_alloc();
+            if (!queued) {
+                av_packet_unref(read);
+                readerEnd = AVERROR(ENOMEM);
+                qcv.notify_all();
+                continue;
+            }
+            av_packet_move_ref(queued, read);
+            queueBytes += static_cast<size_t>(std::max(0, queued->size));
+            queue.push_back(queued);
+            qcv.notify_all();
+        }
+        av_packet_free(&read);
+    }
+
+    // Next packet of the video stream: 0, AVERROR_EOF or an error.
+    int readPacket(AVPacket *out) {
+        if (!reader.joinable()) {
+            for (;;) {
+                const int ret = av_read_frame(fmt, out);
+                if (ret < 0 || out->stream_index == stream)
+                    return ret;
+                av_packet_unref(out);
+            }
+        }
+        std::unique_lock<std::mutex> lock(qm);
+        qcv.wait(lock, [&] { return !queue.empty() || readerEnd != 0 || stopReader; });
+        if (queue.empty())
+            return readerEnd != 0 ? readerEnd : AVERROR_EXIT;
+        AVPacket *p = queue.front();
+        queue.pop_front();
+        queueBytes -= static_cast<size_t>(std::max(0, p->size));
+        av_packet_move_ref(out, p);
+        av_packet_free(&p);
+        qcv.notify_all(); // room for the reader
+        return 0;
     }
 
     static AVPixelFormat getFormat(AVCodecContext *ctx, const AVPixelFormat *formats) {
@@ -278,7 +415,8 @@ struct Source {
             error = "Out of memory";
             return false;
         }
-        fmt->interrupt_callback = interrupt;
+        userInterrupt = interrupt;
+        fmt->interrupt_callback = AVIOInterruptCB{&Source::interruptCallback, this};
         int ret = avformat_open_input(&fmt, path.c_str(), nullptr, nullptr);
         if (ret < 0) {
             error = "Could not open '" + path + "': " + avError(ret);
@@ -361,7 +499,7 @@ struct Source {
                 return ret;
             if (draining)
                 return AVERROR_EOF;
-            ret = av_read_frame(fmt, pkt);
+            ret = readPacket(pkt);
             if (ret == AVERROR_EOF) {
                 draining = true;
                 avcodec_send_packet(dec, nullptr);
@@ -369,21 +507,27 @@ struct Source {
             }
             if (ret < 0)
                 return ret;
-            if (pkt->stream_index == stream) {
-                ret = avcodec_send_packet(dec, pkt);
-                if (ret < 0 && ret != AVERROR(EAGAIN) && ret != AVERROR_INVALIDDATA) {
-                    av_packet_unref(pkt);
-                    return ret;
-                }
-            }
+            ret = avcodec_send_packet(dec, pkt);
             av_packet_unref(pkt);
+            if (ret < 0 && ret != AVERROR(EAGAIN) && ret != AVERROR_INVALIDDATA)
+                return ret;
         }
     }
 
     void seek(double seconds) {
         const int64_t ts = startTs + static_cast<int64_t>(std::llround(seconds / av_q2d(tb)));
-        if (av_seek_frame(fmt, stream, ts, AVSEEK_FLAG_BACKWARD) < 0)
-            av_seek_frame(fmt, stream, startTs, AVSEEK_FLAG_BACKWARD);
+        if (reader.joinable()) {
+            // The reader seeks; queued packets and those it is reading now are dropped.
+            std::lock_guard<std::mutex> lock(qm);
+            ++seekSerial;
+            seekPending = true;
+            seekTs = ts;
+            readerEnd = 0;
+            clearQueue();
+            qcv.notify_all();
+        } else {
+            seekFormat(ts);
+        }
         avcodec_flush_buffers(dec);
         draining = false;
     }
@@ -649,6 +793,7 @@ struct cpvk_player {
     std::string shaderCache;
     int threads = 0;
     int queueFrames = 4;
+    size_t readAheadBytes = 256u << 20; // 0 = the decoding thread reads
     bool gpuInterop = false;
     uint8_t uuid[16]{};
 
@@ -1053,9 +1198,10 @@ struct cpvk_player {
             mySerial = serial;
         }
         computeOutput(source.fmt->streams[source.stream], source.fmt);
-        logMessage(CPVK_LOG_INFO, "Opened %s: %s %dx%d, %.3f fps, %.2f s, %s decoding -> %dx%d", path.c_str(),
-                   source.codecName.c_str(), source.dec->width, source.dec->height, source.fps, source.duration,
-                   source.hw ? "Vulkan" : "software", outWidth, outHeight);
+        logMessage(CPVK_LOG_INFO, "Opened %s: %s %dx%d, %.3f fps, %.2f s, %s decoding -> %dx%d, read-ahead %zu MB",
+                   path.c_str(), source.codecName.c_str(), source.dec->width, source.dec->height, source.fps,
+                   source.duration, source.hw ? "Vulkan" : "software", outWidth, outHeight, readAheadBytes >> 20);
+        source.startReader(readAheadBytes); // from here on only the reader touches source.fmt
 
         Graph graph;
         std::deque<Tag> tags;
@@ -1167,7 +1313,9 @@ struct cpvk_player {
                 continue;
             }
             if (ret < 0) {
-                fail("Decoding failed: " + avError(ret));
+                // AVERROR_EXIT: reading was interrupted for another file or close, not a failure.
+                if (ret != AVERROR_EXIT)
+                    fail("Decoding failed: " + avError(ret));
                 break;
             }
 
@@ -1348,6 +1496,14 @@ CPVK_API cpvk_player *CPVK_CALL cpvk_create(const cpvk_config *config) {
         p->externalBuffers = p->externalOnly;
         p->gpuInterop = config->gpu_interop != 0;
         std::memcpy(p->uuid, config->device_uuid, sizeof(p->uuid));
+        // Fields added later are read only when the caller's struct has them.
+        if (config->struct_size >= offsetof(cpvk_config, read_ahead_mb) + sizeof(config->read_ahead_mb)) {
+            const int mb = config->read_ahead_mb;
+            if (mb < 0)
+                p->readAheadBytes = 0;
+            else if (mb > 0)
+                p->readAheadBytes = static_cast<size_t>(std::min(mb, 16384)) << 20;
+        }
         if (p->device.empty()) {
             // The Vulkan device of the OpenGL GPU, so OpenGL can import the images.
             const int index = cpvk::findVulkanDeviceIndex(p->uuid);

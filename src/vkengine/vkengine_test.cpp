@@ -366,6 +366,9 @@ int main(int argc, char **argv) {
     config.max_width = argc > 5 ? std::atoi(argv[4]) : 0;
     config.max_height = argc > 5 ? std::atoi(argv[5]) : 0;
     config.queue_frames = 4;
+    // CPVK_READ_AHEAD_MB: reader thread buffer (-1 = off, 0 = default).
+    if (const char *readAhead = std::getenv("CPVK_READ_AHEAD_MB"))
+        config.read_ahead_mb = std::atoi(readAhead);
     // CPVK_EXTERNAL=1: caller owned output buffers, as C-Play's mapped pixel unpack buffers.
     const bool external = std::getenv("CPVK_EXTERNAL") != nullptr;
     config.external_buffers = external ? 1 : 0;

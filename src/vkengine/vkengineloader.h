@@ -66,7 +66,8 @@ struct Config {
     std::string placeboOptions;
     std::string preFilters;
     int queueFrames = 4;
-    std::string shaderCache;              // relative to the working directory, "" = none
+    int readAheadMb = 256;                // packets read ahead of decoding, 0 = off
+    std::string shaderCache;             // relative to the working directory, "" = none
     int logLevel = CPVK_LOG_INFO;
     double syncDriftThreshold = 0.08;     // nodes: clock nudge above this drift (s)
     double syncSeekThreshold = 1.0;       // nodes: seek above this drift (s)

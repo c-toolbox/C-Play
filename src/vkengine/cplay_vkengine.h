@@ -102,6 +102,9 @@ typedef struct cpvk_config {
     /* UUID of the OpenGL device (GL_DEVICE_UUID_EXT), all zero = unknown. Without
      * vulkan_device it selects the Vulkan device; interop is only enabled when they match. */
     uint8_t device_uuid[16];
+    /* Packets read ahead of decoding by a reader thread, in MB: 0 = default (256), < 0 = no
+     * reader thread (the decoding thread reads). Ignored when struct_size does not include it. */
+    int read_ahead_mb;
 } cpvk_config;
 
 typedef struct cpvk_media_info {

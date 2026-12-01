@@ -108,6 +108,7 @@ void readConfig() {
     str("libplacebo_options", c.placeboOptions);
     str("pre_filters", c.preFilters);
     c.queueFrames = std::clamp(o.value(QStringLiteral("queue_frames")).toInt(4), 2, 16);
+    c.readAheadMb = std::clamp(o.value(QStringLiteral("read_ahead_mb")).toInt(c.readAheadMb), 0, 16384);
     str("shader_cache", c.shaderCache);
     std::string level = "info";
     str("log_level", level);
@@ -242,6 +243,7 @@ cpvk_config playerConfig() {
     pc.pre_filters = c.preFilters.c_str();
     pc.decode_threads = 0;
     pc.queue_frames = c.queueFrames;
+    pc.read_ahead_mb = c.readAheadMb > 0 ? c.readAheadMb : -1;
     pc.shader_cache = c.shaderCache.c_str();
     return pc;
 }
