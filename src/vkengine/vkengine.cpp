@@ -443,10 +443,12 @@ struct Source {
         AVRational rate = st->avg_frame_rate.num > 0 ? st->avg_frame_rate : st->r_frame_rate;
         fps = rate.num > 0 && rate.den > 0 ? av_q2d(rate) : 0.0;
         frameDur = fps > 0.0 ? 1.0 / fps : 0.04;
-        if (fmt->duration > 0)
-            duration = static_cast<double>(fmt->duration) / AV_TIME_BASE;
-        else if (st->duration > 0)
+        // The video's own length: the container's spans all streams (often longer audio), and
+        // seeks clamped to it could land past the last frame. Corrected at the end of decoding.
+        if (st->duration > 0)
             duration = static_cast<double>(st->duration) * av_q2d(tb);
+        else if (fmt->duration > 0)
+            duration = static_cast<double>(fmt->duration) / AV_TIME_BASE;
         codecName = codec->name;
         m_codec = codec;
         m_threads = threads;
@@ -1210,11 +1212,16 @@ struct cpvk_player {
         double discardBefore = 0.0;
         double lastEnd = 0.0;
         int genFrames = 0;
+        bool genFromSeek = false; // this generation starts at a seek target, not a loop start
         bool decodeEof = false;
         AVFrame *frame = av_frame_alloc();
         AVFrame *out = av_frame_alloc();
+        // The newest frame skipped on the way to a seek target: the last frame of the video when
+        // the target is past it (a header duration longer than the video).
+        AVFrame *skipped = av_frame_alloc();
         std::unique_ptr<AVFrame, void (*)(AVFrame *)> frameGuard(frame, [](AVFrame *f) { av_frame_free(&f); });
         std::unique_ptr<AVFrame, void (*)(AVFrame *)> outGuard(out, [](AVFrame *f) { av_frame_free(&f); });
+        std::unique_ptr<AVFrame, void (*)(AVFrame *)> skippedGuard(skipped, [](AVFrame *f) { av_frame_free(&f); });
 
         // Pulls everything the graph has ready. Returns false when aborting.
         auto drainGraph = [&]() -> bool {
@@ -1246,16 +1253,30 @@ struct cpvk_player {
             double start;
             {
                 std::lock_guard<std::mutex> lock(m);
-                if (genFrames == 0) {
-                    logMessage(CPVK_LOG_WARNING, "Empty loop range, playback stops");
-                    return false;
-                }
-                gens[gen].end = endPts;
                 start = loopEnabled ? loopA : 0.0;
-                ++gen;
-                gens[gen].start = start;
+                if (genFrames == 0) {
+                    if (!genFromSeek) {
+                        logMessage(CPVK_LOG_WARNING, "Empty loop range, playback stops");
+                        return false;
+                    }
+                    // A seek at or past the end of the video (or the B point) has no frame to
+                    // show: this generation starts over at the loop start instead, as a clock
+                    // passing the end would. A second empty pass stops (genFromSeek is cleared).
+                    logMessage(CPVK_LOG_INFO, "Seek target %.3f s past the end, looping to %.3f s", discardBefore,
+                               start);
+                    genFromSeek = false;
+                    gens[gen].start = start;
+                    if (clockWaiting && clockGen == gen && mySerial == serial && !seekRequested)
+                        clockPos = start;
+                } else {
+                    gens[gen].end = endPts;
+                    ++gen;
+                    gens[gen].start = start;
+                    genFromSeek = false;
+                }
             }
             discardBefore = start;
+            lastEnd = start;
             genFrames = 0;
             source.seek(start);
             return true;
@@ -1277,7 +1298,9 @@ struct cpvk_player {
                     mySerial = serial;
                     gen = 0;
                     genFrames = 0;
+                    genFromSeek = true;
                     discardBefore = std::max(0.0, seekTarget);
+                    lastEnd = discardBefore; // not the end of frames before the seek
                     decodeEof = false;
                     doSeek = true;
                 }
@@ -1286,6 +1309,7 @@ struct cpvk_player {
                 b = loopB;
             }
             if (doSeek) {
+                av_frame_unref(skipped);
                 // Outside the lock: the render thread keeps presenting meanwhile.
                 source.seek(discardBefore);
                 // A graph that got EOF must be rebuilt; frames still inside an open graph
@@ -1295,7 +1319,33 @@ struct cpvk_player {
             }
 
             int ret = source.next(frame);
+            if (ret == AVERROR_EOF && genFrames == 0 && genFromSeek && skipped->buf[0]) {
+                // The seek target is past the last frame, which was skipped on the way.
+                const double end = std::max(0.0, source.ptsSeconds(skipped)) + source.durationSeconds(skipped);
+                {
+                    std::lock_guard<std::mutex> lock(m);
+                    if (mySerial == serial && std::abs(duration - end) > 1e-3) {
+                        logMessage(CPVK_LOG_INFO, "Video ends at %.3f s (header: %.3f s)", end, duration);
+                        duration = end;
+                    }
+                }
+                if (!loopMode) {
+                    // Hold the last frame, as at a normal end (loop mode restarts below).
+                    av_frame_move_ref(frame, skipped);
+                    discardBefore = 0.0;
+                    ret = 0;
+                }
+                av_frame_unref(skipped);
+            }
             if (ret == AVERROR_EOF) {
+                if (genFrames > 0) {
+                    // Decoded to the end: the real length of the video, for seeks and loops.
+                    std::lock_guard<std::mutex> lock(m);
+                    if (mySerial == serial && std::abs(duration - lastEnd) > 1e-3) {
+                        logMessage(CPVK_LOG_INFO, "Video ends at %.3f s (header: %.3f s)", lastEnd, duration);
+                        duration = lastEnd;
+                    }
+                }
                 if (loopMode) {
                     if (loopRestart(lastEnd))
                         continue;
@@ -1328,6 +1378,7 @@ struct cpvk_player {
                 logMessage(CPVK_LOG_WARNING, "%s: no Vulkan decoding for this stream, decoding on the CPU",
                            source.codecName.c_str());
                 av_frame_unref(frame);
+                av_frame_unref(skipped);
                 if (!source.openDecoder(nullptr, err)) {
                     fail(err);
                     break;
@@ -1337,9 +1388,11 @@ struct cpvk_player {
                 continue;
             }
             if (framePts + dur <= discardBefore + 1e-6) {
-                av_frame_unref(frame);
+                av_frame_unref(skipped);
+                av_frame_move_ref(skipped, frame);
                 continue; // decoded up to an accurate seek target
             }
+            av_frame_unref(skipped);
             if (abLoop && framePts >= b) {
                 av_frame_unref(frame);
                 if (loopRestart(b))
@@ -1468,7 +1521,9 @@ CPVK_API int CPVK_CALL cpvk_probe(const char *path, cpvk_media_info *info) {
     info->height = par->height;
     const AVRational rate = st->avg_frame_rate.num > 0 ? st->avg_frame_rate : st->r_frame_rate;
     info->fps = rate.num > 0 && rate.den > 0 ? av_q2d(rate) : 0.0;
-    if (fmt->duration > 0)
+    if (st->duration > 0)
+        info->duration = static_cast<double>(st->duration) * av_q2d(st->time_base);
+    else if (fmt->duration > 0)
         info->duration = static_cast<double>(fmt->duration) / AV_TIME_BASE;
     const AVCodec *codec = avcodec_find_decoder(par->codec_id);
     info->hw_decode_supported = codec && decoderHasVulkanHwaccel(codec) ? 1 : 0;

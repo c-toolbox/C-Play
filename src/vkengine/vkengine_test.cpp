@@ -440,8 +440,11 @@ int main(int argc, char **argv) {
         cpvk_set_paused(p, 0);
         r = renderFor(p, 1.0);
         s = status(p);
-        std::printf("  backwards jumps %d, position %.3f\n", r.backwards, s.position);
-        check(r.backwards == 1 && s.position < 0.7, "wrapped to the start once");
+        std::printf("  backwards jumps %d, first pts %.3f, position %.3f\n", r.backwards, r.firstPts, s.position);
+        // A header duration longer than the video puts the seek past the last frame: then the
+        // first frame shown is already the start (no backwards jump), a whole second before.
+        const bool pastEnd = r.backwards == 0 && r.frames > 0 && r.firstPts < 0.1;
+        check((r.backwards == 1 || pastEnd) && s.position < (pastEnd ? 1.2 : 0.7), "wrapped to the start once");
 
         std::printf("-- A-B loop 0.5..1.0\n");
         cpvk_set_loop_range(p, 0.5, 1.0, 1);
@@ -450,6 +453,14 @@ int main(int argc, char **argv) {
         s = status(p);
         std::printf("  backwards jumps %d, position %.3f\n", r.backwards, s.position);
         check(r.backwards >= 1 && s.position >= 0.45 && s.position < 1.05, "A-B loop stays in range");
+
+        std::printf("-- seek past B in the A-B loop\n");
+        cpvk_seek(p, 2.0);
+        r = renderFor(p, 0.8);
+        s = status(p);
+        std::printf("  frames %d, first pts %.3f, position %.3f\n", r.frames, r.firstPts, s.position);
+        check(r.frames > 0 && r.firstPts >= 0.45 && r.firstPts < 1.05 && s.position >= 0.45 && s.position < 1.05,
+              "seek past B loops to A");
         cpvk_set_loop_range(p, 0, 0, 0);
 
         std::printf("-- pause at end\n");
