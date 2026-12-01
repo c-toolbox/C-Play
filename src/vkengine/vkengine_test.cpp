@@ -180,48 +180,81 @@ int runGlInteropTest(const char *path, double seconds, int pixelFormat) {
         return 1;
     }
 
-    cpvk_interop_image images[16];
-    uint32_t generation = 0;
-    int w = 0, h = 0, format = 0;
-    const int count = cpvk_get_interop_images(p, &generation, &w, &h, &format, images, 16);
     struct Imported {
         GLuint tex = 0;
         unsigned int memory = 0;
         unsigned int ready = 0;
         unsigned int done = 0;
     };
-    std::vector<Imported> imported(static_cast<size_t>(count));
-    const GLenum internalFormat = format == CPVK_FMT_RGBA8     ? 0x8058 /*GL_RGBA8*/
-                                  : format == CPVK_FMT_RGBAF16 ? 0x881A /*GL_RGBA16F*/
-                                  : format == CPVK_FMT_RGB10A2 ? 0x8059 /*GL_RGB10_A2*/
-                                                               : 0x805B /*GL_RGBA16*/;
-    std::printf("interop format %d\n", format);
-    for (int i = 0; i < count; ++i) {
-        Imported &im = imported[static_cast<size_t>(i)];
-        gl.createMemoryObjects(1, &im.memory);
-        const int dedicated = 1;
-        gl.memoryObjectParameteriv(im.memory, cplay::glinterop::DEDICATED_MEMORY_OBJECT, &dedicated);
-        gl.importMemoryWin32Handle(im.memory, images[i].memory_size, cplay::glinterop::HANDLE_TYPE_OPAQUE_WIN32,
-                                   images[i].memory_handle);
-        glGenTextures(1, &im.tex);
-        glBindTexture(GL_TEXTURE_2D, im.tex);
-        glTexParameteri(GL_TEXTURE_2D, cplay::glinterop::TEXTURE_TILING, cplay::glinterop::OPTIMAL_TILING);
-        gl.texStorageMem2D(GL_TEXTURE_2D, 1, internalFormat, w, h, im.memory, 0);
-        gl.genSemaphores(1, &im.ready);
-        gl.importSemaphoreWin32Handle(im.ready, cplay::glinterop::HANDLE_TYPE_OPAQUE_WIN32, images[i].ready_semaphore);
-        gl.genSemaphores(1, &im.done);
-        gl.importSemaphoreWin32Handle(im.done, cplay::glinterop::HANDLE_TYPE_OPAQUE_WIN32, images[i].done_semaphore);
-    }
-    const GLenum glError = glGetError();
-    std::printf("imported %d images %dx%d (generation %u), GL error 0x%x\n", count, w, h, generation, glError);
-    check(count > 0 && glError == GL_NO_ERROR, "images imported into OpenGL");
-
-    const unsigned int layout = cplay::glinterop::LAYOUT_SHADER_READ_ONLY;
+    std::vector<Imported> imported;
+    uint32_t generation = 0;
+    int w = 0, h = 0, format = 0;
     int front = -1;          // image shown now
     int frontSlot = -1;      // its engine id
+    int generations = 0;
+    GLenum glError = GL_NO_ERROR;
+    auto dropImported = [&]() {
+        for (Imported &im : imported) {
+            glDeleteTextures(1, &im.tex);
+            gl.deleteMemoryObjects(1, &im.memory);
+            gl.deleteSemaphores(1, &im.ready);
+            gl.deleteSemaphores(1, &im.done);
+        }
+        imported.clear();
+    };
+    // Imports the images the engine added since the last call (all of a new generation), as
+    // C-Play does when a frame names an image it has not imported yet.
+    auto importNew = [&]() {
+        cpvk_interop_image images[32];
+        uint32_t gen = 0;
+        const int count = cpvk_get_interop_images(p, &gen, &w, &h, &format, images, 32);
+        if (gen != generation) {
+            dropImported(); // frames of the old images are gone (their releases are ignored)
+            front = frontSlot = -1;
+            generation = gen;
+            ++generations;
+        }
+        const GLenum internalFormat = format == CPVK_FMT_RGBA8     ? 0x8058 /*GL_RGBA8*/
+                                      : format == CPVK_FMT_RGBAF16 ? 0x881A /*GL_RGBA16F*/
+                                      : format == CPVK_FMT_RGB10A2 ? 0x8059 /*GL_RGB10_A2*/
+                                                                   : 0x805B /*GL_RGBA16*/;
+        for (int i = static_cast<int>(imported.size()); i < count; ++i) {
+            Imported &im = imported.emplace_back();
+            gl.createMemoryObjects(1, &im.memory);
+            const int dedicated = images[i].dedicated;
+            gl.memoryObjectParameteriv(im.memory, cplay::glinterop::DEDICATED_MEMORY_OBJECT, &dedicated);
+            gl.importMemoryWin32Handle(im.memory, images[i].memory_size, cplay::glinterop::HANDLE_TYPE_OPAQUE_WIN32,
+                                       images[i].memory_handle);
+            glGenTextures(1, &im.tex);
+            glBindTexture(GL_TEXTURE_2D, im.tex);
+            glTexParameteri(GL_TEXTURE_2D, cplay::glinterop::TEXTURE_TILING, cplay::glinterop::OPTIMAL_TILING);
+            gl.texStorageMem2D(GL_TEXTURE_2D, 1, internalFormat, w, h, im.memory, 0);
+            gl.genSemaphores(1, &im.ready);
+            gl.importSemaphoreWin32Handle(im.ready, cplay::glinterop::HANDLE_TYPE_OPAQUE_WIN32, images[i].ready_semaphore);
+            gl.genSemaphores(1, &im.done);
+            gl.importSemaphoreWin32Handle(im.done, cplay::glinterop::HANDLE_TYPE_OPAQUE_WIN32, images[i].done_semaphore);
+            std::printf("  imported image %d: %dx%d format %d, %llu bytes, dedicated %d (generation %u)\n", i, w, h,
+                        format, static_cast<unsigned long long>(images[i].memory_size), images[i].dedicated, gen);
+        }
+        const GLenum e = glGetError();
+        if (e != GL_NO_ERROR && glError == GL_NO_ERROR)
+            glError = e;
+    };
+
+    const unsigned int layout = cplay::glinterop::LAYOUT_SHADER_READ_ONLY;
     int frames = 0;
     bool readBack = false;
     auto present = [&](const cpvk_frame &f) {
+        if (static_cast<uint32_t>(f.slot >> 8) != (generation & 0x7FFFFFu)
+            || f.interop_image >= static_cast<int>(imported.size()))
+            importNew();
+        if (static_cast<uint32_t>(f.slot >> 8) != (generation & 0x7FFFFFu) || f.interop_image < 0
+            || f.interop_image >= static_cast<int>(imported.size())) {
+            std::printf("  FAIL frame of image %d not importable (generation %u)\n", f.interop_image, generation);
+            ++failures;
+            cpvk_release_frame(p, f.slot);
+            return;
+        }
         Imported &im = imported[static_cast<size_t>(f.interop_image)];
         gl.waitSemaphore(im.ready, 0, nullptr, 1, &im.tex, &layout);
         if (front >= 0 && front != f.interop_image) {
@@ -332,13 +365,42 @@ int runGlInteropTest(const char *path, double seconds, int pixelFormat) {
         check(frames >= 1 && std::fabs(lastPts - target) < 0.1, "repeated paused seek presents the target frame");
     }
 
-    cpvk_destroy(p);
-    for (Imported &im : imported) {
-        glDeleteTextures(1, &im.tex);
-        gl.deleteMemoryObjects(1, &im.memory);
-        gl.deleteSemaphores(1, &im.ready);
-        gl.deleteSemaphores(1, &im.done);
+    // End of file in pause mode, then a seek: the filter graph got EOF and is rebuilt. Its
+    // output pool is new, and so are the shared images (direct): a new generation.
+    {
+        const uint32_t before = generation;
+        cpvk_set_eof_mode(p, CPVK_EOF_PAUSE);
+        cpvk_seek(p, std::max(0.0, s.duration - 0.5));
+        cpvk_set_paused(p, 0);
+        run(1.5);
+        check(status(p).eof == 1, "reached the end (pause mode)");
+        cpvk_seek(p, 1.0);
+        frames = 0;
+        run(0.5);
+        std::printf("  seek after the end: %d frame(s), generation %u -> %u\n", frames, before, generation);
+        check(frames >= 1, "frames after the filter graph was rebuilt");
+        cpvk_set_eof_mode(p, CPVK_EOF_LOOP);
     }
+    // Reopening the file: a new filter graph (and pool) for an output of the same size.
+    {
+        const uint32_t before = generation;
+        cpvk_open(p, path);
+        frames = 0;
+        run(1.0);
+        std::printf("  reopened: %d frame(s), generation %u -> %u\n", frames, before, generation);
+        check(frames >= 1, "frames after reopening");
+        cpvk_set_paused(p, 0);
+        frames = 0;
+        run(1.0);
+        check(frames >= std::min(s.fps, 60.0) * 0.8, "realtime after reopening");
+    }
+
+    std::printf("  %zu images imported in generation %u (%d generation(s)), GL error 0x%x\n", imported.size(),
+                generation, generations, glError);
+    check(!imported.empty() && glError == GL_NO_ERROR, "images imported into OpenGL");
+
+    cpvk_destroy(p);
+    dropImported();
     wglMakeCurrent(nullptr, nullptr);
     wglDeleteContext(rc);
     ReleaseDC(hwnd, dc);

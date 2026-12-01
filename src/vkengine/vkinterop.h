@@ -10,12 +10,17 @@
 
 // Vulkan -> OpenGL hand-off of the engine (engine DLL only, Vulkan/libplacebo FFmpeg tree).
 //
-// A ring of exportable images (Win32 NT handles) on the engine's Vulkan device. Each output
-// frame of libplacebo (an AVVkFrame in video memory) is blitted, vertically flipped for
-// OpenGL, into one of them on the GPU; OpenGL samples the imported image directly.
+// Images shared with OpenGL as Win32 NT handles, in one of two modes:
+//   Direct: libplacebo's output frames themselves. FFmpeg allocates its Vulkan frames with
+//           exportable memory, so each image of libplacebo's output pool is exported once, the
+//           first time a frame uses it, and frames are handed over without a copy. libplacebo
+//           renders them already flipped for OpenGL.
+//   Copy:   a ring of images of our own, each frame blitted into one (the fallback when the
+//           output frames cannot be exported).
 // Two exported binary semaphores per image order the accesses:
-//   ready: signaled by the blit, waited for by OpenGL before reading;
-//   done:  signaled by OpenGL when it stopped reading, waited for by the next blit.
+//   ready: signaled by the hand-off (Direct) or the blit (Copy), waited for by OpenGL before reading;
+//   done:  signaled by OpenGL when it stopped reading, waited for by the engine before the image
+//          is written again.
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -47,10 +52,13 @@ bool outputFormatSupported(AVBufferRef *device, int pixelFormat);
 
 class Interop {
 public:
+    enum class Mode { Direct, Copy };
+
     struct Image {
-        VkImage image = VK_NULL_HANDLE;
-        VkDeviceMemory memory = VK_NULL_HANDLE;
+        VkImage image = VK_NULL_HANDLE;         // Direct: owned by FFmpeg's frame pool
+        VkDeviceMemory memory = VK_NULL_HANDLE; // Copy only (owned)
         VkDeviceSize size = 0;
+        bool dedicated = true;
         void *memoryHandle = nullptr;
         VkSemaphore ready = VK_NULL_HANDLE;
         VkSemaphore done = VK_NULL_HANDLE;
@@ -59,8 +67,18 @@ public:
         VkCommandBuffer cmd = VK_NULL_HANDLE;
         VkFence fence = VK_NULL_HANDLE;
         bool fencePending = false;
-        bool used = false;          // written before: acquire from the external (OpenGL) owner
-        AVFrame *source = nullptr;  // kept until the blit reading it finished
+        bool used = false;          // Copy: written before, acquire from the external (OpenGL) owner
+        // Direct: the frame while it is shared with OpenGL (its image is out of FFmpeg's pool).
+        // Copy: the blit source, kept until the blit finished.
+        AVFrame *frame = nullptr;
+        uint32_t queueFamily = VK_QUEUE_FAMILY_IGNORED; // Direct: the frame's own, restored on reclaim
+    };
+
+    enum class Lookup {
+        Found,       // index is the frame's image
+        NewPool,     // the frame is from another pool: start a new set of images with reset()
+        Unsupported, // the frame cannot be shared as is: use Copy mode
+        Error
     };
 
     ~Interop();
@@ -70,24 +88,44 @@ public:
     bool init(AVBufferRef *device, const uint8_t uuid[16], std::string &error);
     bool ready() const { return m_device != nullptr; }
 
-    // count images of width x height in pixelFormat (enum cpvk_pixel_format).
-    bool createImages(int count, int width, int height, int pixelFormat, std::string &error);
+    // Drops the current images and starts a new set for width x height in pixelFormat (enum
+    // cpvk_pixel_format). Copy mode creates its count images now; Direct mode registers the
+    // images of the output pool as frames arrive (directImage()). Frames still shared are
+    // dropped: OpenGL imports keep their own reference to the memory.
+    bool reset(Mode mode, int count, int width, int height, int pixelFormat, std::string &error);
     void destroyImages();
+    Mode mode() const { return m_mode; }
     const std::vector<Image> &images() const { return m_images; }
     int width() const { return m_width; }
     int height() const { return m_height; }
     int pixelFormat() const { return m_pixelFormat; }
 
-    // Blits frame (AV_PIX_FMT_VULKAN, same size) into image index. waitReady consumes a ready
-    // signal OpenGL never waited for (frame dropped), waitDone the release by OpenGL.
+    // Direct: the image of frame, exported and registered the first time it is seen.
+    Lookup directImage(const AVFrame *frame, int &index, std::string &error);
+    // Direct: hands frame (whose image is images()[index]) to OpenGL: released to the external
+    // queue family in SHADER_READ_ONLY layout once libplacebo finished it, ready signaled. The
+    // frame is held until reclaim().
+    bool share(int index, const AVFrame *frame, std::string &error);
+    // Direct: takes the image back once OpenGL signaled done (glUsed), or without OpenGL ever
+    // having waited for ready (a dropped frame), and returns the frame to its pool.
+    void reclaim(int index, bool glUsed);
+
+    // Copy: blits frame (AV_PIX_FMT_VULKAN, same size, already flipped) into image index.
+    // waitReady consumes a ready signal OpenGL never waited for (frame dropped), waitDone the
+    // release by OpenGL.
     bool blit(int index, const AVFrame *frame, bool waitReady, bool waitDone, std::string &error);
 
 private:
     bool loadFunctions(std::string &error);
+    bool createCopyImages(int count, std::string &error);
+    // Exported semaphores, command buffer and fence of an image.
+    bool createSync(Image &image, std::string &error);
     void destroyImage(Image &image);
     void waitImage(Image &image);
-    // Frees the source frames of finished blits (no waiting).
+    // Copy: frees the source frames of finished blits (no waiting).
     void reclaimSources();
+    bool submit(Image &image, uint32_t waitCount, const VkSemaphore *waitSems, const uint64_t *waitValues,
+                uint32_t signalCount, const VkSemaphore *signalSems, const uint64_t *signalValues, std::string &error);
     int memoryType(uint32_t bits, VkMemoryPropertyFlags flags) const;
 
     AVBufferRef *m_device = nullptr;
@@ -99,6 +137,8 @@ private:
     VkCommandPool m_pool = VK_NULL_HANDLE;
     VkPhysicalDeviceMemoryProperties m_memProps{};
 
+    Mode m_mode = Mode::Direct;
+    AVBufferRef *m_framesRef = nullptr; // Direct: the output pool the images belong to
     std::vector<Image> m_images;
     int m_width = 0;
     int m_height = 0;
@@ -110,10 +150,10 @@ private:
         PFN_vkGetPhysicalDeviceMemoryProperties getPhysicalDeviceMemoryProperties = nullptr;
         PFN_vkGetPhysicalDeviceProperties2 getPhysicalDeviceProperties2 = nullptr;
         PFN_vkGetPhysicalDeviceImageFormatProperties2 getPhysicalDeviceImageFormatProperties2 = nullptr;
-        PFN_vkGetDeviceQueue getDeviceQueue = nullptr;
         PFN_vkCreateImage createImage = nullptr;
         PFN_vkDestroyImage destroyImage = nullptr;
         PFN_vkGetImageMemoryRequirements getImageMemoryRequirements = nullptr;
+        PFN_vkGetImageMemoryRequirements2 getImageMemoryRequirements2 = nullptr;
         PFN_vkAllocateMemory allocateMemory = nullptr;
         PFN_vkFreeMemory freeMemory = nullptr;
         PFN_vkBindImageMemory bindImageMemory = nullptr;

@@ -789,38 +789,47 @@ void VulkanVideoLayer::releaseGLResources() {
 // --- GL: zero-copy interop --------------------------------------------------------------------
 
 bool VulkanVideoLayer::ensureInteropResources(const cpvk_status &status) {
-    if (m_interopMode && status.interop_generation == m_interopGeneration && !m_textures.empty())
+    if (m_interopMode && status.interop_generation == m_interopGeneration)
         return true;
+    // New images (first file, new filter graph, other size).
+    return importInteropImages() && m_interopMode;
+}
 
-    // New images (first file, other size): hand back what we hold, import the new ones.
-    releaseGLResources();
-    cpvk_interop_image images[16];
+// Imports the engine's images not imported yet. The engine adds images within a generation
+// (libplacebo's output frames, as it first uses them); a new generation replaces them all, and
+// what we hold of the old one is handed back first. False when the import failed: the player
+// is then restarted without interop.
+bool VulkanVideoLayer::importInteropImages() {
+    cpvk_interop_image images[32];
     uint32_t generation = 0;
     int w = 0;
     int h = 0;
     int format = 0;
-    const int count = vk::api()->get_interop_images(m_player, &generation, &w, &h, &format, images, 16);
-    if (count <= 0)
-        return false;
+    const int count = vk::api()->get_interop_images(m_player, &generation, &w, &h, &format, images, 32);
+    if (!m_interopMode || generation != m_interopGeneration) {
+        releaseGLResources();
+        m_interopMode = true;
+        m_interopGeneration = generation;
+    }
+    const int first = static_cast<int>(m_textures.size());
+    if (count <= first)
+        return true;
 
     const GLFormat glFormat = glFormatFor(format);
     {
         std::lock_guard<std::mutex> lock(m_vkReadMutex);
         while (glGetError() != GL_NO_ERROR) {
         }
-        m_textures.assign(static_cast<size_t>(count), 0);
-        m_interopImages.assign(static_cast<size_t>(count), InteropImage{});
-        m_vkReadHolds.assign(static_cast<size_t>(count), 0);
-        m_vkReadFences.assign(static_cast<size_t>(count), {});
-        glGenTextures(count, m_textures.data());
-        for (int i = 0; i < count; ++i) {
-            InteropImage &im = m_interopImages[static_cast<size_t>(i)];
+        for (int i = first; i < count; ++i) {
+            unsigned int tex = 0;
+            InteropImage im;
+            glGenTextures(1, &tex);
             m_gl.createMemoryObjects(1, &im.memory);
             const int dedicated = images[i].dedicated ? 1 : 0;
             m_gl.memoryObjectParameteriv(im.memory, gli::DEDICATED_MEMORY_OBJECT, &dedicated);
             m_gl.importMemoryWin32Handle(im.memory, images[i].memory_size, gli::HANDLE_TYPE_OPAQUE_WIN32,
                                          images[i].memory_handle);
-            glBindTexture(GL_TEXTURE_2D, m_textures[static_cast<size_t>(i)]);
+            glBindTexture(GL_TEXTURE_2D, tex);
             glTexParameteri(GL_TEXTURE_2D, gli::TEXTURE_TILING, gli::OPTIMAL_TILING);
             m_gl.texStorageMem2D(GL_TEXTURE_2D, 1, glFormat.internalFormat, w, h, im.memory, 0);
             setVideoSwizzle(format);
@@ -832,9 +841,12 @@ bool VulkanVideoLayer::ensureInteropResources(const cpvk_status &status) {
             m_gl.importSemaphoreWin32Handle(im.ready, gli::HANDLE_TYPE_OPAQUE_WIN32, images[i].ready_semaphore);
             m_gl.genSemaphores(1, &im.done);
             m_gl.importSemaphoreWin32Handle(im.done, gli::HANDLE_TYPE_OPAQUE_WIN32, images[i].done_semaphore);
+            m_textures.push_back(tex);
+            m_interopImages.push_back(im);
+            m_vkReadHolds.push_back(0);
+            m_vkReadFences.emplace_back();
         }
         glBindTexture(GL_TEXTURE_2D, 0);
-        m_interopMode = true;
     }
     const GLenum error = glGetError();
     if (error != GL_NO_ERROR) {
@@ -847,12 +859,13 @@ bool VulkanVideoLayer::ensureInteropResources(const cpvk_status &status) {
         m_engineOpened = false;
         return false;
     }
-    m_interopGeneration = generation;
     m_texWidth = w;
     m_texHeight = h;
     m_texFormat = format;
     m_glInternalFormat = glFormat.internalFormat;
-    sgct::Log::Info(std::format("Vulkan engine: {} images {}x{} shared with OpenGL (no host copy)", count, w, h));
+    if (first == 0)
+        sgct::Log::Info(std::format("Vulkan engine: {}x{} frames shared with OpenGL in video memory (generation {})", w,
+                                    h, generation));
     return true;
 }
 
@@ -863,6 +876,14 @@ void VulkanVideoLayer::presentInteropFrame() {
     if (!api->acquire_frame(m_player, &frame))
         return;
     const int index = frame.interop_image;
+    // A frame of an image added since (or of a new generation): import first. A frame of the
+    // current generation must not be released unshown: the engine takes its image back only
+    // once OpenGL signaled done.
+    if (static_cast<uint32_t>(frame.slot >> 8) != (m_interopGeneration & 0x7FFFFFu)
+        || index >= static_cast<int>(m_textures.size())) {
+        if (!importInteropImages())
+            return; // the player is gone, and the frame with it
+    }
     if (index < 0 || index >= static_cast<int>(m_textures.size())
         || static_cast<uint32_t>(frame.slot >> 8) != (m_interopGeneration & 0x7FFFFFu)) {
         api->release_frame(m_player, frame.slot); // of replaced images: ignored by the engine
@@ -872,7 +893,7 @@ void VulkanVideoLayer::presentInteropFrame() {
         std::lock_guard<std::mutex> lock(m_vkReadMutex);
         InteropImage &im = m_interopImages[static_cast<size_t>(index)];
         unsigned int tex = m_textures[static_cast<size_t>(index)];
-        // The GPU waits until the engine's blit into the image is done.
+        // The GPU waits until the engine handed the image over (shared or blitted).
         m_gl.waitSemaphore(im.ready, 0, nullptr, 1, &tex, &kReadLayout);
         const int previous = m_front;
         if (previous >= 0 && previous != index)

@@ -121,6 +121,7 @@ private:
     void renderVulkanFrame();
     bool ensureHostResources(const cpvk_status &status);
     bool ensureInteropResources(const cpvk_status &status);
+    bool importInteropImages();
     void releaseGLResources();
     void releaseInteropFrames();
     void serviceHostUploads(bool waitAll);

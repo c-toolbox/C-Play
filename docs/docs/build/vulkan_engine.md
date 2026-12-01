@@ -34,14 +34,16 @@ Where it is used:
 
 ### Frames: Vulkan to OpenGL in video memory
 
-Frames never pass through system memory:
+Frames never pass through system memory, and are not copied:
 
 1. Vulkan compute decodes into video memory.
-2. libplacebo processes the frame on the same Vulkan device, and its output stays a Vulkan image.
-3. The engine blits that image, flipped for OpenGL, into one of a few exported images (`VK_KHR_external_memory_win32`).
-4. OpenGL imports them as textures (`GL_EXT_memory_object_win32`) and samples them directly.
+2. libplacebo processes the frame on the same Vulkan device, rendering it flipped for OpenGL into a Vulkan image of its output pool.
+3. FFmpeg allocates those images with exportable memory (`VK_KHR_external_memory_win32`), so the engine shares each one with OpenGL the first time a frame uses it.
+4. OpenGL imports them as textures (`GL_EXT_memory_object_win32`) and samples libplacebo's output directly.
 
-Two exported semaphores per image (`GL_EXT_semaphore_win32`) order the access: OpenGL waits until a frame is written, and the engine waits until OpenGL stops reading an image before it writes into it again. The only copy is the blit within video memory.
+Two exported semaphores per image (`GL_EXT_semaphore_win32`) order the access: OpenGL waits until libplacebo has finished a frame, and the image goes back to libplacebo's pool only once OpenGL stops reading it. The pool settles at `queue_frames` + 1 images. A new filter graph (another file, a seek after the end) has a new pool, and C-Play imports its images again.
+
+If a driver cannot export libplacebo's output images, the engine logs it and falls back to copying each frame into a few exported images of its own: one copy within video memory per frame. The log line `OpenGL interop: ... shared in video memory, no copy` or `... frames copied` shows which is used.
 
 This needs the Vulkan device to be the GPU that runs OpenGL. The engine picks it by the OpenGL device UUID unless `vulkan_device` is set. Without the extensions, or on another GPU, frames go through mapped pixel unpack buffers in host memory instead. The log shows which path is used.
 
@@ -78,7 +80,7 @@ build-vkengine/bin/RelWithDebInfo/cplay_vkengine_test.exe clip.mov 3
 
 The test player checks realtime playback, pause, seek, loop, A-B loop and end of file against a simulated 60 Hz render loop. Environment variables:
 
-- `CPVK_GLTEST=1`: the OpenGL interop path, in a hidden OpenGL context. It imports the images, cycles the semaphores and reads back a texture.
+- `CPVK_GLTEST=1`: the OpenGL interop path, in a hidden OpenGL context. It imports the images as frames name them (as C-Play does), cycles the semaphores, reads back a texture, and checks that a new filter graph (a seek after the end, a reopen) brings a new set of images.
 - `CPVK_EXTERNAL=1`: the host memory path with caller-owned buffers.
 - `CPVK_DUMP=frame.ppm`: saves the first frame.
 

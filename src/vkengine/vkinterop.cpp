@@ -17,6 +17,9 @@ namespace cpvk {
 
 namespace {
 
+// More images than any output pool needs (queue_frames + libplacebo's frame in flight).
+constexpr size_t kMaxDirectImages = 32;
+
 bool hasExtension(const char *const *list, int count, const char *name) {
     for (int i = 0; i < count; ++i) {
         if (list[i] && std::strcmp(list[i], name) == 0)
@@ -141,6 +144,7 @@ bool Interop::loadFunctions(std::string &error) {
     load(f.createImage, "vkCreateImage");
     load(f.destroyImage, "vkDestroyImage");
     load(f.getImageMemoryRequirements, "vkGetImageMemoryRequirements");
+    load(f.getImageMemoryRequirements2, "vkGetImageMemoryRequirements2");
     load(f.allocateMemory, "vkAllocateMemory");
     load(f.freeMemory, "vkFreeMemory");
     load(f.bindImageMemory, "vkBindImageMemory");
@@ -234,10 +238,54 @@ int Interop::memoryType(uint32_t bits, VkMemoryPropertyFlags flags) const {
     return -1;
 }
 
-bool Interop::createImages(int count, int width, int height, int pixelFormat, std::string &error) {
+bool Interop::reset(Mode mode, int count, int width, int height, int pixelFormat, std::string &error) {
     destroyImages();
+    m_mode = mode;
+    m_width = width;
+    m_height = height;
+    m_pixelFormat = pixelFormat;
     m_format = vkFormatFor(pixelFormat);
+    if (mode == Mode::Copy && !createCopyImages(count, error)) {
+        destroyImages();
+        return false;
+    }
+    return true;
+}
 
+bool Interop::createSync(Image &im, std::string &error) {
+    for (int s = 0; s < 2; ++s) {
+        VkExportSemaphoreCreateInfo es{VK_STRUCTURE_TYPE_EXPORT_SEMAPHORE_CREATE_INFO};
+        es.handleTypes = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_WIN32_BIT;
+        VkSemaphoreCreateInfo sci{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+        sci.pNext = &es;
+        VkSemaphore &sem = s == 0 ? im.ready : im.done;
+        HANDLE semHandle = nullptr;
+        VkSemaphoreGetWin32HandleInfoKHR sh{VK_STRUCTURE_TYPE_SEMAPHORE_GET_WIN32_HANDLE_INFO_KHR};
+        if (f.createSemaphore(m_dev, &sci, nullptr, &sem) == VK_SUCCESS) {
+            sh.semaphore = sem;
+            sh.handleType = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_WIN32_BIT;
+        }
+        if (!sem || f.getSemaphoreWin32Handle(m_dev, &sh, &semHandle) != VK_SUCCESS) {
+            error = "could not create exportable semaphores";
+            return false;
+        }
+        (s == 0 ? im.readyHandle : im.doneHandle) = semHandle;
+    }
+
+    VkCommandBufferAllocateInfo cai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+    cai.commandPool = m_pool;
+    cai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    cai.commandBufferCount = 1;
+    VkFenceCreateInfo fci{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+    if (f.allocateCommandBuffers(m_dev, &cai, &im.cmd) != VK_SUCCESS
+        || f.createFence(m_dev, &fci, nullptr, &im.fence) != VK_SUCCESS) {
+        error = "could not create command buffers";
+        return false;
+    }
+    return true;
+}
+
+bool Interop::createCopyImages(int count, std::string &error) {
     // The format must be exportable as an optimally tiled, sampled transfer target.
     VkPhysicalDeviceExternalImageFormatInfo extFmt{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_IMAGE_FORMAT_INFO};
     extFmt.handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_BIT;
@@ -264,7 +312,7 @@ bool Interop::createImages(int count, int width, int height, int pixelFormat, st
         ci.pNext = &extInfo;
         ci.imageType = VK_IMAGE_TYPE_2D;
         ci.format = m_format;
-        ci.extent = {static_cast<uint32_t>(width), static_cast<uint32_t>(height), 1};
+        ci.extent = {static_cast<uint32_t>(m_width), static_cast<uint32_t>(m_height), 1};
         ci.mipLevels = 1;
         ci.arrayLayers = 1;
         ci.samples = VK_SAMPLE_COUNT_1_BIT;
@@ -274,7 +322,6 @@ bool Interop::createImages(int count, int width, int height, int pixelFormat, st
         ci.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
         if (f.createImage(m_dev, &ci, nullptr, &im.image) != VK_SUCCESS) {
             error = "could not create an exportable image";
-            destroyImages();
             return false;
         }
         VkMemoryRequirements req{};
@@ -292,56 +339,22 @@ bool Interop::createImages(int count, int width, int height, int pixelFormat, st
         if (type < 0 || f.allocateMemory(m_dev, &ai, nullptr, &im.memory) != VK_SUCCESS
             || f.bindImageMemory(m_dev, im.image, im.memory, 0) != VK_SUCCESS) {
             error = "could not allocate exportable video memory";
-            destroyImages();
             return false;
         }
         im.size = req.size;
+        im.dedicated = true;
         VkMemoryGetWin32HandleInfoKHR mh{VK_STRUCTURE_TYPE_MEMORY_GET_WIN32_HANDLE_INFO_KHR};
         mh.memory = im.memory;
         mh.handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_BIT;
         HANDLE memHandle = nullptr;
         if (f.getMemoryWin32Handle(m_dev, &mh, &memHandle) != VK_SUCCESS) {
             error = "could not export the image memory";
-            destroyImages();
             return false;
         }
         im.memoryHandle = memHandle;
-
-        for (int s = 0; s < 2; ++s) {
-            VkExportSemaphoreCreateInfo es{VK_STRUCTURE_TYPE_EXPORT_SEMAPHORE_CREATE_INFO};
-            es.handleTypes = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_WIN32_BIT;
-            VkSemaphoreCreateInfo sci{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
-            sci.pNext = &es;
-            VkSemaphore &sem = s == 0 ? im.ready : im.done;
-            HANDLE semHandle = nullptr;
-            VkSemaphoreGetWin32HandleInfoKHR sh{VK_STRUCTURE_TYPE_SEMAPHORE_GET_WIN32_HANDLE_INFO_KHR};
-            if (f.createSemaphore(m_dev, &sci, nullptr, &sem) == VK_SUCCESS) {
-                sh.semaphore = sem;
-                sh.handleType = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_WIN32_BIT;
-            }
-            if (!sem || f.getSemaphoreWin32Handle(m_dev, &sh, &semHandle) != VK_SUCCESS) {
-                error = "could not create exportable semaphores";
-                destroyImages();
-                return false;
-            }
-            (s == 0 ? im.readyHandle : im.doneHandle) = semHandle;
-        }
-
-        VkCommandBufferAllocateInfo cai{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
-        cai.commandPool = m_pool;
-        cai.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-        cai.commandBufferCount = 1;
-        VkFenceCreateInfo fci{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
-        if (f.allocateCommandBuffers(m_dev, &cai, &im.cmd) != VK_SUCCESS
-            || f.createFence(m_dev, &fci, nullptr, &im.fence) != VK_SUCCESS) {
-            error = "could not create command buffers";
-            destroyImages();
+        if (!createSync(im, error))
             return false;
-        }
     }
-    m_width = width;
-    m_height = height;
-    m_pixelFormat = pixelFormat;
     return true;
 }
 
@@ -351,20 +364,25 @@ void Interop::waitImage(Image &im) {
         f.resetFences(m_dev, 1, &im.fence);
         im.fencePending = false;
     }
-    av_frame_free(&im.source);
 }
 
-// A source frame only has to outlive its blit. Held until the image is blitted again, every
-// image would keep one of libplacebo's output frames (and its pool would grow by as many).
+// Copy: a source frame only has to outlive its blit. Held until the image is blitted again,
+// every image would keep one of libplacebo's output frames (and its pool would grow by as many).
 void Interop::reclaimSources() {
     for (Image &im : m_images) {
-        if (im.fencePending && f.getFenceStatus(m_dev, im.fence) == VK_SUCCESS)
+        if (im.fencePending && f.getFenceStatus(m_dev, im.fence) == VK_SUCCESS) {
             waitImage(im);
+            av_frame_free(&im.frame);
+        }
     }
 }
 
 void Interop::destroyImage(Image &im) {
     waitImage(im);
+    // Direct: a frame still shared goes back to its pool as is. Its pool is the one of a filter
+    // graph that is gone (a new pool, file or output started), so the image is never rendered
+    // into again, and OpenGL keeps its own reference to the memory.
+    av_frame_free(&im.frame);
     if (im.fence)
         f.destroyFence(m_dev, im.fence, nullptr);
     if (im.cmd)
@@ -377,11 +395,13 @@ void Interop::destroyImage(Image &im) {
         if (h)
             CloseHandle(static_cast<HANDLE>(h));
     }
-    if (im.image)
-        f.destroyImage(m_dev, im.image, nullptr);
-    // An OpenGL import keeps its own reference to the payload.
-    if (im.memory)
+    if (im.memory) {
+        // Copy mode images are ours (Direct ones belong to FFmpeg's pool). An OpenGL import
+        // keeps its own reference to the payload.
+        if (im.image)
+            f.destroyImage(m_dev, im.image, nullptr);
         f.freeMemory(m_dev, im.memory, nullptr);
+    }
     im = Image{};
 }
 
@@ -389,8 +409,237 @@ void Interop::destroyImages() {
     for (Image &im : m_images)
         destroyImage(im);
     m_images.clear();
+    av_buffer_unref(&m_framesRef);
     m_width = m_height = 0;
 }
+
+bool Interop::submit(Image &im, uint32_t waitCount, const VkSemaphore *waitSems, const uint64_t *waitValues,
+                     uint32_t signalCount, const VkSemaphore *signalSems, const uint64_t *signalValues,
+                     std::string &error) {
+    VkPipelineStageFlags waitStages[4];
+    for (uint32_t i = 0; i < waitCount && i < 4; ++i)
+        waitStages[i] = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+    VkTimelineSemaphoreSubmitInfo tsi{VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO};
+    tsi.waitSemaphoreValueCount = waitCount;
+    tsi.pWaitSemaphoreValues = waitValues;
+    tsi.signalSemaphoreValueCount = signalCount;
+    tsi.pSignalSemaphoreValues = signalValues;
+    VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
+    si.pNext = &tsi;
+    si.waitSemaphoreCount = waitCount;
+    si.pWaitSemaphores = waitSems;
+    si.pWaitDstStageMask = waitStages;
+    si.commandBufferCount = 1;
+    si.pCommandBuffers = &im.cmd;
+    si.signalSemaphoreCount = signalCount;
+    si.pSignalSemaphores = signalSems;
+
+    if (m_vk->lock_queue)
+        m_vk->lock_queue(m_deviceCtx, m_queueFamily, 0);
+    const VkResult result = f.queueSubmit(m_queue, 1, &si, im.fence);
+    if (m_vk->unlock_queue)
+        m_vk->unlock_queue(m_deviceCtx, m_queueFamily, 0);
+    if (result != VK_SUCCESS) {
+        error = "interop: vkQueueSubmit failed (" + std::to_string(static_cast<int>(result)) + ")";
+        return false;
+    }
+    im.fencePending = true;
+    return true;
+}
+
+// --- Direct mode ------------------------------------------------------------------------------
+
+Interop::Lookup Interop::directImage(const AVFrame *frame, int &index, std::string &error) {
+    index = -1;
+    if (frame->format != AV_PIX_FMT_VULKAN || !frame->hw_frames_ctx) {
+        error = "interop: not a Vulkan frame";
+        return Lookup::Error;
+    }
+    if (m_framesRef && m_framesRef->data != frame->hw_frames_ctx->data)
+        return Lookup::NewPool;
+    auto *vkf = reinterpret_cast<AVVkFrame *>(frame->data[0]);
+    for (size_t i = 0; i < m_images.size(); ++i) {
+        if (m_images[i].image == vkf->img[0]) {
+            index = static_cast<int>(i);
+            return Lookup::Found;
+        }
+    }
+
+    // A new image of the pool: export it once.
+    auto *hwfc = reinterpret_cast<AVHWFramesContext *>(frame->hw_frames_ctx->data);
+    auto *vkfc = static_cast<AVVulkanFramesContext *>(hwfc->hwctx);
+    if (vkf->img[1] != VK_NULL_HANDLE || vkfc->format[0] != m_format || frame->width != m_width
+        || frame->height != m_height || vkfc->tiling != VK_IMAGE_TILING_OPTIMAL) {
+        error = "the output frames are not single " + std::to_string(m_width) + "x" + std::to_string(m_height)
+                + " images in the output format";
+        return Lookup::Unsupported;
+    }
+    // Exclusive images owned by another queue family would have to be released on it.
+    const uint32_t family = vkf->queue_family[0];
+    if (family != VK_QUEUE_FAMILY_IGNORED && family != m_queueFamily) {
+        error = "the output frames belong to another queue family";
+        return Lookup::Unsupported;
+    }
+    // FFmpeg makes its frames exportable when the driver accepts these parameters for Win32
+    // memory (hwcontext_vulkan.c, try_export_flags()); the same query tells whether it did.
+    VkPhysicalDeviceExternalImageFormatInfo extFmt{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_IMAGE_FORMAT_INFO};
+    extFmt.handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_BIT;
+    VkPhysicalDeviceImageFormatInfo2 fmtInfo{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_FORMAT_INFO_2};
+    fmtInfo.pNext = &extFmt;
+    fmtInfo.format = vkfc->format[0];
+    fmtInfo.type = VK_IMAGE_TYPE_2D;
+    fmtInfo.tiling = vkfc->tiling;
+    fmtInfo.usage = vkfc->usage;
+    fmtInfo.flags = vkfc->img_flags ? vkfc->img_flags : VK_IMAGE_CREATE_ALIAS_BIT;
+    VkExternalImageFormatProperties extProps{VK_STRUCTURE_TYPE_EXTERNAL_IMAGE_FORMAT_PROPERTIES};
+    VkImageFormatProperties2 fmtProps{VK_STRUCTURE_TYPE_IMAGE_FORMAT_PROPERTIES_2};
+    fmtProps.pNext = &extProps;
+    if (f.getPhysicalDeviceImageFormatProperties2(m_vk->phys_dev, &fmtInfo, &fmtProps) != VK_SUCCESS
+        || !(extProps.externalMemoryProperties.externalMemoryFeatures & VK_EXTERNAL_MEMORY_FEATURE_EXPORTABLE_BIT)) {
+        error = "the output frames are not exportable as Win32 memory";
+        return Lookup::Unsupported;
+    }
+    if (m_images.size() >= kMaxDirectImages) {
+        error = "interop: more than " + std::to_string(kMaxDirectImages) + " output images";
+        return Lookup::Error;
+    }
+
+    Image im;
+    im.image = vkf->img[0];
+    im.size = vkf->size[0];
+    im.queueFamily = family;
+    VkMemoryGetWin32HandleInfoKHR mh{VK_STRUCTURE_TYPE_MEMORY_GET_WIN32_HANDLE_INFO_KHR};
+    mh.memory = vkf->mem[0];
+    mh.handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_BIT;
+    HANDLE memHandle = nullptr;
+    if (f.getMemoryWin32Handle(m_dev, &mh, &memHandle) != VK_SUCCESS || !memHandle) {
+        error = "could not export an output frame's memory";
+        return Lookup::Unsupported;
+    }
+    im.memoryHandle = memHandle;
+    // FFmpeg allocates dedicated memory exactly when the driver prefers or requires it.
+    VkImageMemoryRequirementsInfo2 reqInfo{VK_STRUCTURE_TYPE_IMAGE_MEMORY_REQUIREMENTS_INFO_2};
+    reqInfo.image = im.image;
+    VkMemoryDedicatedRequirements dedicated{VK_STRUCTURE_TYPE_MEMORY_DEDICATED_REQUIREMENTS};
+    VkMemoryRequirements2 req{VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2};
+    req.pNext = &dedicated;
+    f.getImageMemoryRequirements2(m_dev, &reqInfo, &req);
+    im.dedicated = dedicated.prefersDedicatedAllocation || dedicated.requiresDedicatedAllocation;
+    if (!createSync(im, error)) {
+        destroyImage(im);
+        return Lookup::Error;
+    }
+    if (!m_framesRef)
+        m_framesRef = av_buffer_ref(frame->hw_frames_ctx); // keeps the pool and its images alive
+    m_images.push_back(im);
+    index = static_cast<int>(m_images.size() - 1);
+    return Lookup::Found;
+}
+
+bool Interop::share(int index, const AVFrame *frame, std::string &error) {
+    if (index < 0 || index >= static_cast<int>(m_images.size()) || frame->format != AV_PIX_FMT_VULKAN) {
+        error = "interop: invalid shared frame";
+        return false;
+    }
+    Image &im = m_images[static_cast<size_t>(index)];
+    waitImage(im); // the reclaim that recorded im.cmd last
+    av_frame_free(&im.frame);
+
+    auto *hwfc = reinterpret_cast<AVHWFramesContext *>(frame->hw_frames_ctx->data);
+    auto *vkfc = static_cast<AVVulkanFramesContext *>(hwfc->hwctx);
+    auto *vkf = reinterpret_cast<AVVkFrame *>(frame->data[0]);
+
+    VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+    bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    f.beginCommandBuffer(im.cmd, &bi);
+    vkfc->lock_frame(hwfc, vkf);
+
+    // Release to OpenGL (the external queue family) in the layout it samples in. Concurrent
+    // images transfer from IGNORED, exclusive ones from the family that owns them.
+    VkImageMemoryBarrier release{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+    release.srcAccessMask = VK_ACCESS_MEMORY_WRITE_BIT;
+    release.dstAccessMask = 0;
+    release.oldLayout = vkf->layout[0];
+    release.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    release.srcQueueFamilyIndex = im.queueFamily;
+    release.dstQueueFamilyIndex = VK_QUEUE_FAMILY_EXTERNAL;
+    release.image = im.image;
+    release.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    f.cmdPipelineBarrier(im.cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, 0, 0,
+                         nullptr, 0, nullptr, 1, &release);
+    f.endCommandBuffer(im.cmd);
+
+    // After libplacebo finished the frame (its timeline); ready tells OpenGL.
+    const VkSemaphore waitSems[1] = {vkf->sem[0]};
+    const uint64_t waitValues[1] = {vkf->sem_value[0]};
+    const VkSemaphore signalSems[2] = {vkf->sem[0], im.ready};
+    const uint64_t signalValues[2] = {vkf->sem_value[0] + 1, 0};
+    const bool ok = submit(im, 1, waitSems, waitValues, 2, signalSems, signalValues, error);
+    if (ok) {
+        vkf->sem_value[0]++;
+        vkf->layout[0] = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        vkf->access[0] = 0;
+        vkf->queue_family[0] = VK_QUEUE_FAMILY_EXTERNAL;
+    }
+    vkfc->unlock_frame(hwfc, vkf);
+    if (!ok)
+        return false;
+    im.frame = av_frame_clone(frame); // its image stays out of the pool while OpenGL has it
+    return true;
+}
+
+void Interop::reclaim(int index, bool glUsed) {
+    if (index < 0 || index >= static_cast<int>(m_images.size()))
+        return;
+    Image &im = m_images[static_cast<size_t>(index)];
+    if (!im.frame)
+        return;
+    waitImage(im); // the share that recorded im.cmd last
+
+    auto *hwfc = reinterpret_cast<AVHWFramesContext *>(im.frame->hw_frames_ctx->data);
+    auto *vkfc = static_cast<AVVulkanFramesContext *>(hwfc->hwctx);
+    auto *vkf = reinterpret_cast<AVVkFrame *>(im.frame->data[0]);
+
+    VkCommandBufferBeginInfo bi{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
+    bi.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    f.beginCommandBuffer(im.cmd, &bi);
+    vkfc->lock_frame(hwfc, vkf);
+
+    // Acquire back from OpenGL, which released it in SHADER_READ_ONLY (or never touched it).
+    VkImageMemoryBarrier acquire{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER};
+    acquire.srcAccessMask = 0;
+    acquire.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+    acquire.oldLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    acquire.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    acquire.srcQueueFamilyIndex = VK_QUEUE_FAMILY_EXTERNAL;
+    acquire.dstQueueFamilyIndex = im.queueFamily;
+    acquire.image = im.image;
+    acquire.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    f.cmdPipelineBarrier(im.cmd, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0,
+                         nullptr, 0, nullptr, 1, &acquire);
+    f.endCommandBuffer(im.cmd);
+
+    // OpenGL's release (done), or the ready signal nobody waited for: each share is paired with
+    // exactly one wait, so the binary semaphores always alternate. The next user of the frame
+    // (libplacebo) waits for the timeline value signaled here.
+    const VkSemaphore waitSems[2] = {vkf->sem[0], glUsed ? im.done : im.ready};
+    const uint64_t waitValues[2] = {vkf->sem_value[0], 0};
+    const VkSemaphore signalSems[1] = {vkf->sem[0]};
+    const uint64_t signalValues[1] = {vkf->sem_value[0] + 1};
+    std::string error;
+    if (submit(im, 2, waitSems, waitValues, 1, signalSems, signalValues, error)) {
+        vkf->sem_value[0]++;
+        vkf->access[0] = 0;
+    }
+    // Ownership and layout as FFmpeg/libplacebo expect them on the next use. (A failed submit
+    // leaves the image unusable, but submits only fail on a lost device.)
+    vkf->layout[0] = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+    vkf->queue_family[0] = im.queueFamily;
+    vkfc->unlock_frame(hwfc, vkf);
+    av_frame_free(&im.frame); // back to the pool; the command buffer is guarded by the fence
+}
+
+// --- Copy mode --------------------------------------------------------------------------------
 
 bool Interop::blit(int index, const AVFrame *frame, bool waitReady, bool waitDone, std::string &error) {
     if (index < 0 || index >= static_cast<int>(m_images.size()) || frame->format != AV_PIX_FMT_VULKAN
@@ -401,6 +650,7 @@ bool Interop::blit(int index, const AVFrame *frame, bool waitReady, bool waitDon
     reclaimSources();
     Image &im = m_images[static_cast<size_t>(index)];
     waitImage(im);
+    av_frame_free(&im.frame);
 
     auto *hwfc = reinterpret_cast<AVHWFramesContext *>(frame->hw_frames_ctx->data);
     auto *vkfc = static_cast<AVVulkanFramesContext *>(hwfc->hwctx);
@@ -438,14 +688,14 @@ bool Interop::blit(int index, const AVFrame *frame, bool waitReady, bool waitDon
     f.cmdPipelineBarrier(im.cmd, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr,
                          0, nullptr, 2, pre);
 
-    // Vertical flip: OpenGL textures start with the bottom row, like mpv's flipped rendering.
+    // libplacebo rendered the frame flipped for OpenGL already (bottom row first).
     VkImageBlit region{};
     region.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
     region.srcOffsets[0] = {0, 0, 0};
     region.srcOffsets[1] = {w, h, 1};
     region.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-    region.dstOffsets[0] = {0, h, 0};
-    region.dstOffsets[1] = {w, 0, 1};
+    region.dstOffsets[0] = {0, 0, 0};
+    region.dstOffsets[1] = {w, h, 1};
     f.cmdBlitImage(im.cmd, vkf->img[0], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, im.image,
                    VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region, VK_FILTER_NEAREST);
 
@@ -467,58 +717,30 @@ bool Interop::blit(int index, const AVFrame *frame, bool waitReady, bool waitDon
     // a ready signal of a dropped frame OpenGL never consumed (binary semaphores must alternate).
     VkSemaphore waitSems[3];
     uint64_t waitValues[3];
-    VkPipelineStageFlags waitStages[3];
     uint32_t waitCount = 0;
     waitSems[waitCount] = vkf->sem[0];
-    waitValues[waitCount] = vkf->sem_value[0];
-    waitStages[waitCount++] = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+    waitValues[waitCount++] = vkf->sem_value[0];
     if (waitDone) {
         waitSems[waitCount] = im.done;
-        waitValues[waitCount] = 0;
-        waitStages[waitCount++] = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+        waitValues[waitCount++] = 0;
     }
     if (waitReady) {
         waitSems[waitCount] = im.ready;
-        waitValues[waitCount] = 0;
-        waitStages[waitCount++] = VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
+        waitValues[waitCount++] = 0;
     }
-    VkSemaphore signalSems[2] = {vkf->sem[0], im.ready};
-    uint64_t signalValues[2] = {vkf->sem_value[0] + 1, 0};
-
-    VkTimelineSemaphoreSubmitInfo tsi{VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO};
-    tsi.waitSemaphoreValueCount = waitCount;
-    tsi.pWaitSemaphoreValues = waitValues;
-    tsi.signalSemaphoreValueCount = 2;
-    tsi.pSignalSemaphoreValues = signalValues;
-    VkSubmitInfo si{VK_STRUCTURE_TYPE_SUBMIT_INFO};
-    si.pNext = &tsi;
-    si.waitSemaphoreCount = waitCount;
-    si.pWaitSemaphores = waitSems;
-    si.pWaitDstStageMask = waitStages;
-    si.commandBufferCount = 1;
-    si.pCommandBuffers = &im.cmd;
-    si.signalSemaphoreCount = 2;
-    si.pSignalSemaphores = signalSems;
-
-    if (m_vk->lock_queue)
-        m_vk->lock_queue(m_deviceCtx, m_queueFamily, 0);
-    const VkResult result = f.queueSubmit(m_queue, 1, &si, im.fence);
-    if (m_vk->unlock_queue)
-        m_vk->unlock_queue(m_deviceCtx, m_queueFamily, 0);
-
-    if (result == VK_SUCCESS) {
+    const VkSemaphore signalSems[2] = {vkf->sem[0], im.ready};
+    const uint64_t signalValues[2] = {vkf->sem_value[0] + 1, 0};
+    const bool ok = submit(im, waitCount, waitSems, waitValues, 2, signalSems, signalValues, error);
+    if (ok) {
         vkf->sem_value[0]++;
         vkf->layout[0] = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
         vkf->access[0] = VK_ACCESS_2_TRANSFER_READ_BIT;
     }
     vkfc->unlock_frame(hwfc, vkf);
-    if (result != VK_SUCCESS) {
-        error = "interop: vkQueueSubmit failed (" + std::to_string(static_cast<int>(result)) + ")";
+    if (!ok)
         return false;
-    }
-    im.fencePending = true;
     im.used = true;
-    im.source = av_frame_clone(frame); // the source image must outlive the blit
+    im.frame = av_frame_clone(frame); // the source image must outlive the blit
     return true;
 }
 

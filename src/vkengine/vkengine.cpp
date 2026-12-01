@@ -11,7 +11,10 @@
 // Pipeline, on one engine thread per player:
 //   avformat demux -> avcodec decode (Vulkan hwaccel, frames stay on the GPU)
 //   -> [optional pre filters] -> libplacebo (colour management, tone mapping, scaling)
-//   -> buffersink (packed RGBA, downloaded by libplacebo) -> flipped copy into an output slot.
+//   -> buffersink -> output slot:
+//      interop: libplacebo's output frame (video memory, rendered flipped) is shared with
+//               OpenGL as is, or blitted into an image of our own when it cannot be exported;
+//      host:    packed RGBA downloaded by libplacebo, copied flipped into the slot memory.
 // The caller's render thread picks the slot due at the playback clock (cpvk_acquire_frame).
 
 #define CPVK_BUILDING_DLL
@@ -698,6 +701,12 @@ struct Graph {
         // Display referred SDR output for the OpenGL compositor, like mpv's default target.
         av_dict_set(&opts, "color_primaries", "bt709", 0);
         av_dict_set(&opts, "color_trc", "bt709", 0);
+        if (vulkanOut) {
+            // OpenGL texture order (bottom row first): a flipped target rectangle, so the frames
+            // are shared with OpenGL as rendered, without a copy.
+            av_dict_set(&opts, "pos_y", "oh", 0);
+            av_dict_set(&opts, "pos_h", "-oh", 0);
+        }
         if (!shaderCache.empty())
             av_dict_set(&opts, "shader_cache", shaderCache.c_str(), 0);
         if (!placeboOptions.empty()) {
@@ -822,7 +831,9 @@ struct Graph {
 
 struct cpvk_player {
     struct Slot {
-        enum State { Free, Writing, Ready, Acquired } state = Free;
+        // Returning/Reclaiming: direct interop only, the frame goes back to the engine thread,
+        // which takes its image back from OpenGL (Interop::reclaim) before the slot is Free.
+        enum State { Free, Writing, Ready, Acquired, Returning, Reclaiming } state = Free;
         uint8_t *mem = nullptr;
         size_t capacity = 0;
         bool owned = false;
@@ -830,10 +841,13 @@ struct cpvk_player {
         uint32_t serial = 0;
         uint32_t gen = 0;
         double pts = 0.0;
-        // Interop: the image's ready semaphore was signaled and nobody waited for it yet / the
-        // caller signaled its done semaphore. Both must be consumed by the next blit.
+        // Interop: the image holding the frame (copy mode: the slot's own image, = slot index).
+        int image = -1;
+        // Copy interop: the image's ready semaphore was signaled and nobody waited for it yet /
+        // the caller signaled its done semaphore. Both must be consumed by the next blit.
         bool readyPending = false;
         bool donePending = false;
+        bool glUsed = false; // direct interop, Returning: the caller waited ready and signaled done
     };
 
     // Timeline segment between loop restarts (one "generation" of decoded frames).
@@ -871,6 +885,8 @@ struct cpvk_player {
     std::unique_ptr<cpvk::Interop> interop;
     bool interopActive = false;
     bool interopFailed = false;   // unavailable: host memory frames from now on
+    bool interopDirect = false;   // m: frames are shared as libplacebo rendered them (no copy)
+    bool interopCopyOnly = false; // engine thread: the output frames could not be shared directly
     uint32_t interopGeneration = 0;
     int rgb10a2Supported = -1;    // the device renders CPVK_FMT_RGB10A2, -1 = not checked yet
 
@@ -965,10 +981,26 @@ struct cpvk_player {
         clockPos = pos;
     }
 
+    // A slot whose frame will not be shown (anymore). Direct interop frames first go back to the
+    // engine thread, which takes the image back from OpenGL. glUsed: the caller acquired the
+    // frame (waited for ready) and released it (signaled done).
+    void retireSlot(Slot &s, bool glUsed) {
+        if (interopActive && interopDirect && s.image >= 0) {
+            s.state = Slot::Returning;
+            s.glUsed = glUsed;
+        } else {
+            s.state = Slot::Free;
+        }
+    }
+
+    bool hasReturns() const {
+        return std::any_of(slots.begin(), slots.end(), [](const Slot &s) { return s.state == Slot::Returning; });
+    }
+
     void freeReadySlots() {
         for (Slot &s : slots) {
             if (s.state == Slot::Ready)
-                s.state = Slot::Free;
+                retireSlot(s, false);
         }
     }
 
@@ -1091,19 +1123,35 @@ struct cpvk_player {
         }
     }
 
-    // (Re)creates the interop images for this output, on the engine thread. On failure the
-    // player falls back to host memory frames for good.
+    // A new set of interop images (a new generation for the caller): frames in the old ones are
+    // dropped. Engine thread, m held (the caller reads the image list). The slot count does not
+    // change, so Slot pointers stay valid.
+    bool restartInteropLocked(cpvk::Interop::Mode mode, int width, int height, int format, std::string &err) {
+        interopActive = false;
+        const bool ok = interop->reset(mode, queueFrames, width, height, format, err);
+        slots.assign(static_cast<size_t>(queueFrames), Slot{});
+        cv.notify_all();
+        if (!ok)
+            return false;
+        interopActive = true;
+        interopDirect = mode == cpvk::Interop::Mode::Direct;
+        ++interopGeneration;
+        if (interopDirect)
+            logMessage(CPVK_LOG_INFO, "OpenGL interop: libplacebo's %dx%d output frames shared in video memory, no copy (generation %u)",
+                       width, height, interopGeneration);
+        else
+            logMessage(CPVK_LOG_INFO, "OpenGL interop: %d images %dx%d in video memory, frames copied (generation %u)",
+                       queueFrames, width, height, interopGeneration);
+        return true;
+    }
+
+    // (Re)starts the interop images for this output, on the engine thread: libplacebo's output
+    // frames shared directly, unless they could not be before (then copies into images of our
+    // own). On failure the player falls back to host memory frames for good.
     void setupInterop(int width, int height, int format) {
         if (interopActive && interop && interop->width() == width && interop->height() == height
             && interop->pixelFormat() == format)
             return;
-        {
-            // Frames in the old images are gone; the caller sees the new generation.
-            std::lock_guard<std::mutex> lock(m);
-            interopActive = false;
-            for (Slot &s : slots)
-                s.state = Slot::Free;
-        }
         std::string err;
         if (!interop) {
             interop = std::make_unique<cpvk::Interop>();
@@ -1114,18 +1162,47 @@ struct cpvk_player {
                 return;
             }
         }
-        if (!interop->createImages(queueFrames, width, height, format, err)) {
+        std::lock_guard<std::mutex> lock(m);
+        const auto mode = interopCopyOnly ? cpvk::Interop::Mode::Copy : cpvk::Interop::Mode::Direct;
+        if (!restartInteropLocked(mode, width, height, format, err)) {
             logMessage(CPVK_LOG_WARNING, "OpenGL interop images failed (%s): frames go through host memory", err.c_str());
             interop.reset();
             interopFailed = true;
-            return;
         }
+    }
+
+    // Engine thread: takes the images of returned (direct interop) frames back from OpenGL, so
+    // they go back to libplacebo's pool.
+    void processReturns() {
+        struct Work {
+            size_t slot;
+            int image;
+            bool glUsed;
+        };
+        std::vector<Work> work;
+        {
+            std::lock_guard<std::mutex> lock(m);
+            for (size_t i = 0; i < slots.size(); ++i) {
+                if (slots[i].state == Slot::Returning) {
+                    slots[i].state = Slot::Reclaiming;
+                    work.push_back({i, slots[i].image, slots[i].glUsed});
+                }
+            }
+        }
+        if (work.empty())
+            return;
+        // Only this thread replaces the images, so they stay valid outside the lock.
+        for (const Work &w : work)
+            interop->reclaim(w.image, w.glUsed);
         std::lock_guard<std::mutex> lock(m);
-        slots.assign(static_cast<size_t>(queueFrames), Slot{});
-        interopActive = true;
-        ++interopGeneration;
-        logMessage(CPVK_LOG_INFO, "OpenGL interop: %d images %dx%d in video memory (generation %u)", queueFrames, width,
-                   height, interopGeneration);
+        for (const Work &w : work) {
+            Slot &s = slots[w.slot];
+            if (s.state == Slot::Reclaiming) {
+                s.state = Slot::Free;
+                s.image = -1;
+            }
+        }
+        cv.notify_all();
     }
 
     // A delivered slot becomes Ready, unless the timeline moved on meanwhile. Needs m.
@@ -1142,47 +1219,104 @@ struct cpvk_player {
                            hw ? "Vulkan" : "software", interopActive ? "OpenGL interop" : "host memory");
             }
         } else if (slot->state == Slot::Writing) {
-            slot->state = Slot::Free;
+            retireSlot(*slot, false);
         }
         cv.notify_all();
     }
 
-    // Interop: blits a Vulkan frame into a free image on the GPU. Blocks while all are in use.
+    // Interop: hands a Vulkan frame to OpenGL in a free slot, as is (direct) or blitted into the
+    // slot's image (copy). Blocks while all slots are in use. Returns false when aborting.
     bool deliverInterop(const AVFrame *frame, const Tag &tag) {
         Slot *slot = nullptr;
-        int index = -1;
+        int index = -1; // copy: the slot's image
+        bool direct = false;
         bool waitReady = false;
         bool waitDone = false;
-        {
+        for (;;) {
+            processReturns(); // frees slots (and pool images) the caller is done with
             std::unique_lock<std::mutex> lock(m);
-            for (;;) {
-                if (aborting())
-                    return false;
-                if (tag.serial != serial || seekRequested || !interopActive)
-                    return true; // stale: dropped
-                for (Slot &s : slots) {
-                    if (s.state == Slot::Free) {
-                        slot = &s;
-                        break;
+            if (aborting())
+                return false;
+            if (tag.serial != serial || seekRequested || !interopActive)
+                return true; // stale: dropped
+            if (hasReturns())
+                continue;
+            for (Slot &s : slots) {
+                if (s.state == Slot::Free) {
+                    slot = &s;
+                    break;
+                }
+            }
+            if (slot) {
+                if (frame->format != AV_PIX_FMT_VULKAN || frame->width != outWidth || frame->height != outHeight) {
+                    logMessage(CPVK_LOG_ERROR, "Unexpected interop frame %dx%d %s", frame->width, frame->height,
+                               av_get_pix_fmt_name(static_cast<AVPixelFormat>(frame->format)));
+                    return true;
+                }
+                slot->state = Slot::Writing;
+                index = static_cast<int>(slot - slots.data());
+                direct = interopDirect;
+                break;
+            }
+            cv.wait(lock);
+        }
+
+        std::string err;
+        if (direct) {
+            int image = -1;
+            bool toCopy = false;
+            {
+                std::lock_guard<std::mutex> lock(m); // the caller reads the image list
+                auto lookup = interop->directImage(frame, image, err);
+                if (lookup == cpvk::Interop::Lookup::NewPool) {
+                    // A new filter graph renders into a pool of its own.
+                    if (restartInteropLocked(cpvk::Interop::Mode::Direct, outWidth, outHeight, outFormat, err)) {
+                        slot->state = Slot::Writing;
+                        lookup = interop->directImage(frame, image, err);
+                    } else {
+                        lookup = cpvk::Interop::Lookup::Unsupported;
                     }
                 }
-                if (slot)
-                    break;
-                cv.wait(lock);
+                if (lookup == cpvk::Interop::Lookup::Unsupported) {
+                    logMessage(CPVK_LOG_WARNING, "libplacebo's output frames cannot be shared with OpenGL (%s): copying them",
+                               err.c_str());
+                    interopCopyOnly = true;
+                    if (!restartInteropLocked(cpvk::Interop::Mode::Copy, outWidth, outHeight, outFormat, err)) {
+                        failed = true;
+                        error = "OpenGL interop images failed: " + err;
+                        logMessage(CPVK_LOG_ERROR, "%s", error.c_str());
+                        return false;
+                    }
+                    slot->state = Slot::Writing;
+                    toCopy = true;
+                } else if (lookup == cpvk::Interop::Lookup::Error) {
+                    logMessage(CPVK_LOG_ERROR, "%s", err.c_str());
+                    slot->state = Slot::Free;
+                    cv.notify_all();
+                    return true;
+                }
             }
-            if (frame->format != AV_PIX_FMT_VULKAN || frame->width != outWidth || frame->height != outHeight) {
-                logMessage(CPVK_LOG_ERROR, "Unexpected interop frame %dx%d %s", frame->width, frame->height,
-                           av_get_pix_fmt_name(static_cast<AVPixelFormat>(frame->format)));
+            if (!toCopy) {
+                const bool ok = interop->share(image, frame, err);
+                std::lock_guard<std::mutex> lock(m);
+                if (!ok) {
+                    logMessage(CPVK_LOG_ERROR, "%s", err.c_str());
+                    slot->state = Slot::Free;
+                    cv.notify_all();
+                    return true;
+                }
+                slot->image = image;
+                markDelivered(slot, tag);
                 return true;
             }
-            slot->state = Slot::Writing;
-            index = static_cast<int>(slot - slots.data());
+        } else {
+            std::lock_guard<std::mutex> lock(m);
             waitReady = slot->readyPending;
             waitDone = slot->donePending;
             slot->readyPending = false;
             slot->donePending = false;
         }
-        std::string err;
+
         const bool ok = interop->blit(index, frame, waitReady, waitDone, err);
         std::lock_guard<std::mutex> lock(m);
         if (!ok) {
@@ -1191,6 +1325,7 @@ struct cpvk_player {
             cv.notify_all();
             return true;
         }
+        slot->image = index;
         slot->readyPending = true; // until the caller acquires the frame (and waits for it)
         markDelivered(slot, tag);
         return true;
@@ -1380,10 +1515,15 @@ struct cpvk_player {
             bool abLoop;
             double b;
             bool doSeek = false;
+            processReturns();
             {
                 std::unique_lock<std::mutex> lock(m);
-                if (decodeEof)
-                    cv.wait(lock, [&] { return aborting() || seekRequested; });
+                if (decodeEof) {
+                    // Idle at the end; frames the caller hands back still go back to the pool.
+                    cv.wait(lock, [&] { return aborting() || seekRequested || hasReturns(); });
+                    if (!aborting() && !seekRequested)
+                        continue;
+                }
                 if (aborting())
                     break;
                 if (seekRequested) {
@@ -1556,9 +1696,12 @@ struct cpvk_player {
         }
 
         // Leaving this file: queued frames are invalid. An acquired frame stays the caller's.
-        std::lock_guard<std::mutex> lock(m);
-        freeReadySlots();
-        cv.notify_all();
+        {
+            std::lock_guard<std::mutex> lock(m);
+            freeReadySlots();
+            cv.notify_all();
+        }
+        processReturns();
     }
 };
 
@@ -1867,7 +2010,7 @@ CPVK_API int CPVK_CALL cpvk_acquire_frame(cpvk_player *p, cpvk_frame *frame) {
     // Stale frames of an older timeline.
     for (Slot &s : p->slots) {
         if (s.state == Slot::Ready && s.serial != p->serial) {
-            s.state = Slot::Free;
+            p->retireSlot(s, false);
             freed = true;
         }
     }
@@ -1899,12 +2042,12 @@ CPVK_API int CPVK_CALL cpvk_acquire_frame(cpvk_player *p, cpvk_frame *frame) {
     Slot *best = nullptr;
     for (Slot *s : ready) {
         if (s->gen < p->clockGen) {
-            s->state = Slot::Free;
+            p->retireSlot(*s, false);
             ++p->dropped;
             freed = true;
         } else if (s->gen == p->clockGen && s->pts <= due) {
             if (best) {
-                best->state = Slot::Free;
+                p->retireSlot(*best, false);
                 ++p->dropped;
                 freed = true;
             }
@@ -1923,7 +2066,7 @@ CPVK_API int CPVK_CALL cpvk_acquire_frame(cpvk_player *p, cpvk_frame *frame) {
         // The caller waits for the ready semaphore now.
         best->readyPending = false;
         frame->slot = static_cast<int>((p->interopGeneration & 0x7FFFFFu) << 8) | index;
-        frame->interop_image = index;
+        frame->interop_image = best->image;
         frame->data = nullptr;
     } else {
         frame->slot = index;
@@ -1957,8 +2100,10 @@ CPVK_API void CPVK_CALL cpvk_release_frame(cpvk_player *p, int slot) {
             return;
         auto &s = p->slots[static_cast<size_t>(slot)];
         if (s.state == cpvk_player::Slot::Acquired) {
-            s.state = cpvk_player::Slot::Free;
-            s.donePending = interopFrame; // the caller signaled the done semaphore
+            // The caller signaled the done semaphore: consumed by the reclaim (direct) or the
+            // next blit into the image (copy).
+            p->retireSlot(s, interopFrame);
+            s.donePending = interopFrame && !p->interopDirect;
         }
     }
     p->cv.notify_all();
@@ -1984,7 +2129,7 @@ CPVK_API int CPVK_CALL cpvk_get_interop_images(cpvk_player *p, uint32_t *generat
     for (int i = 0; i < count && images; ++i) {
         images[i].memory_handle = list[static_cast<size_t>(i)].memoryHandle;
         images[i].memory_size = list[static_cast<size_t>(i)].size;
-        images[i].dedicated = 1;
+        images[i].dedicated = list[static_cast<size_t>(i)].dedicated ? 1 : 0;
         images[i].ready_semaphore = list[static_cast<size_t>(i)].readyHandle;
         images[i].done_semaphore = list[static_cast<size_t>(i)].doneHandle;
     }

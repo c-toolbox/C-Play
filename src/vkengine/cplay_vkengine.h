@@ -46,7 +46,7 @@ extern "C" {
 #endif
 
 /* Bumped on any incompatible change of the functions or structs below. */
-#define CPVK_ABI_VERSION 3
+#define CPVK_ABI_VERSION 4
 
 /* Output pixel formats. Frames are packed, 4 channels, rows bottom-up (OpenGL texture order). */
 enum cpvk_pixel_format {
@@ -100,9 +100,10 @@ typedef struct cpvk_config {
      * opening a file the engine waits until buffers of status.stride * status.height bytes are
      * set. 0 = engine owned memory (queue_frames slots) until cpvk_set_output_buffers(). */
     int external_buffers;
-    /* 1 = GPU interop: frames stay in video memory. The engine renders them into exportable
-     * Vulkan images that OpenGL imports (GL_EXT_memory_object_win32, GL_EXT_semaphore_win32),
-     * see cpvk_get_interop_images(). Falls back to host memory frames when unavailable
+    /* 1 = GPU interop: frames stay in video memory, in exportable Vulkan images that OpenGL
+     * imports (GL_EXT_memory_object_win32, GL_EXT_semaphore_win32), see
+     * cpvk_get_interop_images(). These are libplacebo's output frames themselves (no copy), or
+     * copies when those cannot be exported. Falls back to host memory frames when unavailable
      * (status.interop tells which path is active). */
     int gpu_interop;
     /* UUID of the OpenGL device (GL_DEVICE_UUID_EXT), all zero = unknown. Without
@@ -153,9 +154,10 @@ typedef struct cpvk_status {
 /* One exported output image (interop). Handles are Win32 NT handles owned by the engine and
  * valid while the generation is current: import them, do not close them. */
 typedef struct cpvk_interop_image {
-    void *memory_handle;         /* GL_HANDLE_TYPE_OPAQUE_WIN32_EXT, optimal tiling, 1 mip level */
+    void *memory_handle;         /* GL_HANDLE_TYPE_OPAQUE_WIN32_EXT, optimal tiling, 1 mip level,
+                                    the image at offset 0 */
     uint64_t memory_size;
-    int dedicated;               /* set GL_DEDICATED_MEMORY_OBJECT_EXT before importing */
+    int dedicated;               /* GL_DEDICATED_MEMORY_OBJECT_EXT to set before importing */
     void *ready_semaphore;       /* binary: signaled by the engine when cpvk_acquire_frame() hands
                                     the image out. Wait for it (layout SHADER_READ_ONLY) before reading. */
     void *done_semaphore;        /* binary: signal it (layout SHADER_READ_ONLY) and flush when the
@@ -163,8 +165,9 @@ typedef struct cpvk_interop_image {
 } cpvk_interop_image;
 
 typedef struct cpvk_frame {
-    int slot;                    /* pass to cpvk_release_frame(); interop: generation << 8 | image */
-    int interop_image;           /* interop: index into cpvk_get_interop_images(), else -1 */
+    int slot;                    /* pass to cpvk_release_frame(); interop: generation << 8 | slot */
+    int interop_image;           /* interop: index into cpvk_get_interop_images() (may be new,
+                                    see there), else -1 */
     const void *data;            /* host frames: width x height pixels, rows bottom-up, stride bytes
                                     apart. NULL for interop frames (the image is bottom-up too). */
     int width;
@@ -219,7 +222,10 @@ CPVK_API void CPVK_CALL cpvk_release_frame(cpvk_player *player, int slot);
 CPVK_API void CPVK_CALL cpvk_get_status(cpvk_player *player, cpvk_status *status);
 
 /* The current interop images (status.interop). Returns their count (<= max) and fills the
- * generation and the image size/format (enum cpvk_pixel_format). 0 when interop is off. */
+ * generation and the image size/format (enum cpvk_pixel_format). 0 when interop is off, or no
+ * image exists yet. Within a generation images are only added (as the engine first uses them;
+ * their indices stay): import the new ones when a frame's interop_image is not imported yet. A
+ * new generation replaces them all. */
 CPVK_API int CPVK_CALL cpvk_get_interop_images(cpvk_player *player, uint32_t *generation, int *width, int *height,
                                                int *pixel_format, cpvk_interop_image *images, int max);
 
