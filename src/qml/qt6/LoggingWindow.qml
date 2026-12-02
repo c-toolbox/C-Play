@@ -21,7 +21,7 @@ Kirigami.ApplicationWindow {
     height: 800
     title: qsTr("Logging")
     visible: false
-    width: 900
+    width: 1100
 
     ListModel { id: statsModel }
 
@@ -147,6 +147,36 @@ Kirigami.ApplicationWindow {
         return fmt(s.avg, 0) + " / " + fmt(s.max, 0) + " %";
     }
 
+    function mbps(v) {
+        return (v === undefined || v === null || v < 0) ? "n/a" : fmt(v, v < 10 ? 1 : 0) + " MB/s";
+    }
+
+    function mbpsAvgPeak(s) {
+        if (!s || s.count === 0)
+            return "n/a";
+        return fmt(s.avg, s.avg < 10 ? 1 : 0) + " / " + fmt(s.max, s.max < 10 ? 1 : 0) + " MB/s";
+    }
+
+    function measurementInputTip(r) {
+        return [qsTr("Read by the video layers from their files, average / peak over %1 reports.").arg(r.samples),
+                qsTr("What playback pulls, whether from the disk or the OS file cache.")].join("\n");
+    }
+
+    function measurementDiskTip(r) {
+        const lines = [qsTr("Volume of the main video, all readers, physical reads only (Windows counters)."),
+                       qsTr("Average / peak over the reports that had a value.")];
+        if (!r.diskVolume)
+            return lines.concat([qsTr("No volume measured (no local file, or counters unavailable).")]).join("\n");
+        lines.push("");
+        lines.push(qsTr("Volume: %1").arg(r.diskVolume + (r.diskNetwork ? qsTr(" (network share)") : "")));
+        lines.push(qsTr("Read: %1").arg(mbpsAvgPeak(r.diskReadMBps)));
+        if (!r.diskNetwork)
+            lines.push(qsTr("Busy: %1").arg(pctAvgPeak(r.diskBusy)));
+        const ms = r.diskReadMs;
+        lines.push(qsTr("Read time: %1").arg(ms && ms.count > 0 ? fmt(ms.avg, 2) + " / " + fmt(ms.max, 2) + " ms" : "n/a"));
+        return lines.join("\n");
+    }
+
     function measurementStatusText() {
         const m = measurement;
         if (!m.startMs)
@@ -192,6 +222,10 @@ Kirigami.ApplicationWindow {
                 "rowVoDrops": String(r.voDrops),
                 "rowDecDrops": String(r.decoderDrops),
                 "rowOffset": r.syncOffsetMs && r.syncOffsetMs.count > 0 ? fmt(r.syncOffsetMs.max, 1) + " ms" : "-",
+                "rowInput": mbpsAvgPeak(r.inputMBps),
+                "rowDisk": mbpsAvgPeak(r.diskReadMBps),
+                "tipInput": measurementInputTip(r),
+                "tipDisk": measurementDiskTip(r),
                 "rowDecoder": decoderCell(r),
                 "tipName": qsTr("%1 reports over %2.").arg(r.samples).arg(fmtDuration(r.durationMs)),
                 "tipFps": fps.count > 0
@@ -371,6 +405,47 @@ Kirigami.ApplicationWindow {
         return lines.join("\n");
     }
 
+    function inputCell(r) {
+        return r.online ? mbps(r.inputMBps) : "-";
+    }
+
+    function inputTip(r) {
+        const lines = [qsTr("Read by the video layers from their files, since the previous report."),
+                       qsTr("What playback pulls, whether from the disk or the OS file cache.")];
+        for (const d of (r.layers || []))
+            lines.push("  " + layerName(d) + ": " + mbps(d.inputMBps));
+        return lines.join("\n");
+    }
+
+    function diskCell(r) {
+        if (!r.online)
+            return "-";
+        if (!r.diskVolume)
+            return r.layerCount > 0 ? "n/a" : "-";
+        return mbps(r.diskReadMBps);
+    }
+
+    function diskTip(r) {
+        const lines = [qsTr("Read activity of the volume the main video (first layer) is on, from Windows performance counters."),
+                       qsTr("Counts every process reading it, physical reads only.")];
+        if (!r.online)
+            return lines.join("\n");
+        lines.push("");
+        if (!r.diskVolume) {
+            lines.push(r.layerCount > 0 ? qsTr("No local disk or network share for this video (stream, older node, or not Windows).")
+                                        : qsTr("No video loaded."));
+            return lines.join("\n");
+        }
+        lines.push(qsTr("Volume: %1").arg(r.diskVolume + (r.diskNetwork ? qsTr(" (network share)") : "")));
+        lines.push(qsTr("Read: %1").arg(mbps(r.diskReadMBps)));
+        if (!r.diskNetwork)
+            lines.push(qsTr("Busy: %1").arg(r.diskBusy >= 0 ? fmt(r.diskBusy, 0) + " %" : "n/a"));
+        lines.push(qsTr("Average read time: %1").arg(r.diskReadMs >= 0 ? fmt(r.diskReadMs, 2) + " ms" : "n/a"));
+        lines.push("");
+        lines.push(qsTr("Near 0 while the input rate is high: the file is served from the OS file cache (RAM)."));
+        return lines.join("\n");
+    }
+
     function statusTip(r) {
         if (r.isMaster)
             return qsTr("This computer (the master's own playback).");
@@ -397,6 +472,11 @@ Kirigami.ApplicationWindow {
                 "rowOffset": r.online ? fmt(r.syncOffsetMs, 1) + " ms" : "-",
                 "rowGpu": gpuRenderCell(r),
                 "rowGpuDec": gpuDecodeCell(r),
+                "rowInput": inputCell(r),
+                "rowDisk": diskCell(r),
+                "rowDiskBusy": (r.online && r.diskBusy !== undefined) ? r.diskBusy : -1,
+                "tipInput": r.online ? inputTip(r) : "",
+                "tipDisk": diskTip(r),
                 "rowDecoder": r.online ? decoderCell(r) : "-",
                 "rowLayers": r.online ? String(r.layerCount) : "-",
                 "rowLatency": (r.online && r.latencyMs >= 0) ? fmt(r.latencyMs, 2) + " ms" : "n/a",
@@ -622,6 +702,8 @@ Kirigami.ApplicationWindow {
                 Label { text: qsTr("Sync offset"); font.bold: true; Layout.preferredWidth: 82 }
                 Label { text: qsTr("GPU"); font.bold: true; Layout.preferredWidth: 46 }
                 Label { text: qsTr("Decode"); font.bold: true; Layout.preferredWidth: 52 }
+                Label { text: qsTr("Input"); font.bold: true; Layout.preferredWidth: 76 }
+                Label { text: qsTr("Disk"); font.bold: true; Layout.preferredWidth: 76 }
                 Label { text: qsTr("Decoder"); font.bold: true; Layout.preferredWidth: 170 }
                 Label { text: qsTr("Layers"); font.bold: true; Layout.preferredWidth: 48 }
                 Label { text: qsTr("Latency"); font.bold: true; Layout.preferredWidth: 76 }
@@ -666,6 +748,14 @@ Kirigami.ApplicationWindow {
                     text: model.rowGpuDec
                     tip: qsTr("Hardware video decode load (busiest VideoDecode engine, e.g. NVDEC).") + "\n" + model.tipGpu
                     Layout.preferredWidth: 52
+                }
+                TipLabel { text: model.rowInput; tip: model.tipInput; Layout.preferredWidth: 76 }
+                TipLabel {
+                    text: model.rowDisk
+                    tip: model.tipDisk
+                    Layout.preferredWidth: 76
+                    // Orange when the disk is busy nearly all the time: it may not keep up.
+                    color: model.rowDiskBusy >= 90 ? "orange" : Kirigami.Theme.textColor
                 }
                 TipLabel { text: model.rowDecoder; tip: model.tipDecoder; elide: Text.ElideRight; Layout.preferredWidth: 170 }
                 TipLabel { text: model.rowLayers; tip: model.tipLayers; Layout.preferredWidth: 48 }
@@ -792,6 +882,8 @@ Kirigami.ApplicationWindow {
                 Label { text: qsTr("VO drops"); font.bold: true; Layout.preferredWidth: 70 }
                 Label { text: qsTr("Dec drops"); font.bold: true; Layout.preferredWidth: 70 }
                 Label { text: qsTr("Max offset"); font.bold: true; Layout.preferredWidth: 80 }
+                Label { text: qsTr("Input avg/peak"); font.bold: true; Layout.preferredWidth: 120 }
+                Label { text: qsTr("Disk avg/peak"); font.bold: true; Layout.preferredWidth: 120 }
                 Label { text: qsTr("Decoder"); font.bold: true; Layout.preferredWidth: 170 }
             }
 
@@ -822,6 +914,8 @@ Kirigami.ApplicationWindow {
                     Layout.preferredWidth: 80
                     color: parseFloat(model.rowOffset) > 100 ? "crimson" : Kirigami.Theme.textColor
                 }
+                TipLabel { text: model.rowInput; tip: model.tipInput; Layout.preferredWidth: 120 }
+                TipLabel { text: model.rowDisk; tip: model.tipDisk; Layout.preferredWidth: 120 }
                 TipLabel { text: model.rowDecoder; tip: model.tipDecoder; elide: Text.ElideRight; Layout.preferredWidth: 170 }
             }
 

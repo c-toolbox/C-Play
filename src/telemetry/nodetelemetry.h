@@ -24,6 +24,7 @@
 #include <layers/mpvlayer.h>
 
 class QTimer;
+class DiskReadProbe;
 class GpuLoadProbe;
 class MpvObject;
 
@@ -50,6 +51,16 @@ struct NodeTelemetry {
     int layerCount = 0;
     double latencyMs = -1.0;                // master-side only: sync connection loopTime
     qint64 lastSeenMs = 0;                  // master-side only
+    // Read activity, -1 = unavailable. inputMBps: what the video layers read from their files
+    // (sum over layers). disk*: the volume of the main video (first layer), all readers of it,
+    // physical reads only (files served from the OS file cache read ~0 there). Optional in the
+    // packet (older nodes send none).
+    double inputMBps = -1.0;
+    QString diskVolume;                     // "D:", "\\server\share", ...; empty = none
+    bool diskNetwork = false;               // SMB share (no busy %)
+    double diskReadMBps = -1.0;
+    double diskBusy = -1.0;                 // %
+    double diskReadMs = -1.0;               // average time per read
     // Per video layer: engine (mpv/vulkan), codec, hw decoding, size, fps, drops, file.
     // Optional in the packet (older nodes send none).
     QVariantList layers;
@@ -87,6 +98,12 @@ struct NodeMeasurement {
     QHash<QString, MeasurementStat> gpuEngines;
     MeasurementStat syncOffsetMs;
     MeasurementStat latencyMs;
+    MeasurementStat inputMBps;
+    MeasurementStat diskReadMBps;
+    MeasurementStat diskBusy;
+    MeasurementStat diskReadMs;
+    QString diskVolume;                     // last seen
+    bool diskNetwork = false;
     quint64 voDrops = 0;                    // totals over the measurement
     quint64 decoderDrops = 0;
     // Last seen decoder state, so the summary can show what was measured.
@@ -110,6 +127,10 @@ struct MeasurementSample {
     double syncOffsetMs = 0.0;
     double latencyMs = -1.0;
     int layerCount = 0;
+    double inputMBps = -1.0;
+    double diskReadMBps = -1.0;
+    double diskBusy = -1.0;
+    double diskReadMs = -1.0;
 };
 
 // Collects per-node playback/GPU metrics on the cluster nodes and ships them to the
@@ -216,9 +237,10 @@ private:
     // Reads fps/drops/decoder state from one live mpv handle into the aggregates,
     // differencing the cumulative drop counters against per-handle baselines.
     // Returns the layer's details for the master's tooltips.
+    // inputMBps: the layer's input rate is added to it (it stays -1 while no layer knows).
     QVariantMap aggregateFromHandle(void *handle, double &minFps, quint64 &voDrops,
                                     quint64 &decDrops, QString &hw, QString &codec,
-                                    bool &cacheIdle, int &layerCount);
+                                    bool &cacheIdle, int &layerCount, double &inputMBps);
 
     // Same aggregates from a non-mpv video engine (Vulkan engine): fps is measured as
     // presented frames over the time since the previous sample, drops as a counter delta.
@@ -226,6 +248,7 @@ private:
     struct EngineBaseline {
         uint64_t presented = 0;
         uint64_t dropped = 0;
+        uint64_t bytesRead = 0;
         std::chrono::steady_clock::time_point time{};
     };
     using EngineBaselines = QHash<const void *, EngineBaseline>;
@@ -235,7 +258,8 @@ private:
     QVariantMap aggregateFromEngine(const void *layerKey, const MpvLayer::TelemetryEngineSample &sample,
                                     const EngineBaselines &prev,
                                     std::chrono::steady_clock::time_point now, double &minFps,
-                                    quint64 &voDrops, QString &hw, QString &codec, int &layerCount);
+                                    quint64 &voDrops, QString &hw, QString &codec, int &layerCount,
+                                    double &inputMBps);
 
     struct DropBaseline {
         int64_t vo = 0;
@@ -265,7 +289,8 @@ private:
     // Per engine layer baselines (render thread only). Rebuilt every collection so that
     // destroyed layers drop out and a reused address starts over.
     EngineBaselines m_engineBaselines;
-    std::unique_ptr<GpuLoadProbe> m_gpuProbe; // node-side only
+    std::unique_ptr<GpuLoadProbe> m_gpuProbe; // nodes: render thread; master: GUI thread
+    std::unique_ptr<DiskReadProbe> m_diskProbe; // same threads
 
     MpvObject *m_masterMpv = nullptr;        // master-side only (master's own row)
 

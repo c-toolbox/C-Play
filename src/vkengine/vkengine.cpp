@@ -293,6 +293,10 @@ struct Source {
     bool seekPending = false;     // qm
     int64_t seekTs = 0;           // qm
     uint32_t seekSerial = 0;      // qm: packets read across a seek request are dropped
+    // Bytes read from the file (AVIOContext::bytes_read, all streams, seeks included): the
+    // thread reading fmt adds what it read since its previous count to *bytesCounter.
+    std::atomic<uint64_t> *bytesCounter = nullptr;
+    int64_t countedBytes = 0;
 
     ~Source() {
         if (reader.joinable()) {
@@ -322,6 +326,15 @@ struct Source {
             av_packet_free(&p);
         queue.clear();
         queueBytes = 0;
+    }
+
+    void countRead() { // by the thread reading fmt
+        if (!bytesCounter || !fmt || !fmt->pb)
+            return;
+        const int64_t total = fmt->pb->bytes_read;
+        if (total > countedBytes)
+            bytesCounter->fetch_add(static_cast<uint64_t>(total - countedBytes), std::memory_order_relaxed);
+        countedBytes = total;
     }
 
     void seekFormat(int64_t ts) {
@@ -366,6 +379,7 @@ struct Source {
                 continue;
             }
             const int ret = av_read_frame(fmt, read);
+            countRead();
             if (ret == AVERROR(EAGAIN)) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(1));
                 continue;
@@ -404,6 +418,7 @@ struct Source {
         if (!reader.joinable()) {
             for (;;) {
                 const int ret = av_read_frame(fmt, out);
+                countRead();
                 if (ret < 0 || out->stream_index == stream)
                     return ret;
                 av_packet_unref(out);
@@ -949,6 +964,7 @@ struct cpvk_player {
     std::string error;
     uint64_t presented = 0;
     uint64_t dropped = 0;
+    std::atomic<uint64_t> bytesRead{0}; // from the file since cpvk_open (Source::countRead)
 
     // --- clock (call with m held) ---
 
@@ -1417,10 +1433,12 @@ struct cpvk_player {
         AVBufferRef *filterDevice = vkDevice;
 
         Source source;
+        source.bytesCounter = &bytesRead;
         if (!source.open(path, AVIOInterruptCB{&cpvk_player::interruptCallback, this}, device, threads, err)) {
             fail(err);
             return;
         }
+        source.countRead(); // the header
         uint32_t mySerial = 0;
         {
             std::lock_guard<std::mutex> lock(m);
@@ -1865,6 +1883,7 @@ CPVK_API int CPVK_CALL cpvk_open(cpvk_player *p, const char *path) {
         p->duration = 0.0;
         p->presented = 0;
         p->dropped = 0;
+        p->bytesRead = 0;
         p->outWidth = 0; // unknown until the engine opened the file
         p->outHeight = 0;
         p->stride = 0;
@@ -2143,9 +2162,13 @@ CPVK_API int CPVK_CALL cpvk_get_interop_images(cpvk_player *p, uint32_t *generat
 CPVK_API void CPVK_CALL cpvk_get_status(cpvk_player *p, cpvk_status *status) {
     if (!p || !status)
         return;
+    // Callers built against an older header pass a shorter struct: fields past struct_size are
+    // neither cleared nor written.
     const uint32_t size = status->struct_size;
-    std::memset(status, 0, sizeof(*status));
+    std::memset(status, 0, std::min<size_t>(size, sizeof(*status)));
     status->struct_size = size;
+    if (size >= offsetof(cpvk_status, bytes_read) + sizeof(status->bytes_read))
+        status->bytes_read = p->bytesRead.load(std::memory_order_relaxed);
     std::lock_guard<std::mutex> lock(p->m);
     p->updateClock();
     status->opened = p->opened ? 1 : 0;

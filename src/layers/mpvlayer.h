@@ -274,6 +274,7 @@ public:
     struct TelemetryEngineSample {
         uint64_t framesPresented = 0;
         uint64_t framesDropped = 0;
+        uint64_t bytesRead = 0;    // from the file; 0 = not reported (older engine DLL)
         bool hwDecoding = false;
         bool gpuInterop = false;
         std::string codec;

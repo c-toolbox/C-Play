@@ -499,11 +499,15 @@ int main(int argc, char **argv) {
     std::printf("-- play %.1f s (loop mode)\n", seconds);
     cpvk_set_eof_mode(p, CPVK_EOF_LOOP);
     cpvk_set_paused(p, 0);
+    const uint64_t bytesBefore = s.bytes_read;
     r = renderFor(p, seconds);
     s = status(p);
     const double expected = s.fps > 0 ? seconds * std::min(s.fps, 60.0) : 0.0;
     std::printf("  presented %d frames (expected ~%.0f), dropped %llu, position %.3f\n", r.frames, expected,
                 static_cast<unsigned long long>(s.frames_dropped), s.position);
+    std::printf("  read %.1f MB from the file (%.1f MB/s)\n", (s.bytes_read - bytesBefore) / 1.0e6,
+                (s.bytes_read - bytesBefore) / 1.0e6 / seconds);
+    check(s.bytes_read > bytesBefore, "bytes read from the file are counted");
     check(expected <= 0 || r.frames >= expected * 0.9, "realtime playback (>= 90% of frames)");
     if (s.duration > seconds)
         check(r.backwards == 0, "frames in order");

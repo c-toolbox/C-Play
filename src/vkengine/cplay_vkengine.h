@@ -150,6 +150,8 @@ typedef struct cpvk_status {
     char error[256];
     int interop;                 /* frames are delivered as interop images (no host memory) */
     uint32_t interop_generation; /* changes whenever the interop images are recreated */
+    /* Appended within ABI 4: written only when struct_size covers it (older engines leave it 0). */
+    uint64_t bytes_read;         /* read from the file since cpvk_open (all streams, seeks included) */
 } cpvk_status;
 
 /* One exported output image (interop). Handles are Win32 NT handles owned by the engine and

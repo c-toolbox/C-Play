@@ -8,7 +8,7 @@ set(CPLAY_VERSION_MAJOR 2)
 set(CPLAY_VERSION_MINOR 4)
 set(CPLAY_VERSION_PATCH 1)
 set(CPLAY_VERSION_PR_NAME "Beta")
-set(CPLAY_VERSION_PR_VERS 3)
+set(CPLAY_VERSION_PR_VERS 4)
 
 qt_add_executable(${TARGET_NAME})
 set_compile_options(${TARGET_NAME})
@@ -144,6 +144,8 @@ set(SOURCE_FILES
     utils/domegrid.h
     utils/dividetexturehandler.cpp
     utils/dividetexturehandler.h
+    utils/diskload.cpp
+    utils/diskload.h
     utils/gpuload.cpp
     utils/gpuload.h
     utils/framesynccontroller.cpp
@@ -794,8 +796,10 @@ endif()
 find_package(OpenGL REQUIRED)
 if(WIN32)
     list(APPEND TARGET_LIBRARIES opengl32 shell32)
-    # Node telemetry: GPU Engine utilization counters (GpuLoadProbe).
-    list(APPEND TARGET_LIBRARIES pdh)
+    # Node telemetry: GPU Engine utilization and disk read counters (GpuLoadProbe,
+    # DiskReadProbe), and the shares behind mapped network drives and DFS paths
+    # (WNetGetConnectionW, NetDfsGetClientInfo).
+    list(APPEND TARGET_LIBRARIES pdh mpr netapi32)
     if(BUILD_CPLAY_WITH_MEDIA_MTX)
         # Windows Credential Manager lookups for MediaMTX server passwords (CredReadW).
         list(APPEND TARGET_LIBRARIES advapi32)

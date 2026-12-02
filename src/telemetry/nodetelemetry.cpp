@@ -9,6 +9,7 @@
 #include "application.h"
 #include "layers/mpvlayer.h"
 #include "mpvobject.h"
+#include "utils/diskload.h"
 #include "utils/gpuload.h"
 
 #include <client.h>
@@ -83,6 +84,21 @@ void applyGpuSample(NodeTelemetry& row, const GpuLoadSample& gpu) {
         row.gpuEngines.insert(QString::fromStdString(type), load);
 }
 
+void applyDiskSample(NodeTelemetry& row, const DiskReadSample& disk) {
+    row.diskVolume = disk.volume;
+    row.diskNetwork = disk.network;
+    row.diskReadMBps = disk.readMBps;
+    row.diskBusy = disk.busy;
+    row.diskReadMs = disk.readLatencyMs;
+}
+
+// Adds a layer's input rate to a node total that is -1 until some layer reports one.
+void addInputRate(double& total, double layerMBps) {
+    if (layerMBps < 0.0)
+        return;
+    total = std::max(total, 0.0) + layerMBps;
+}
+
 // Parse the leading number out of a perf-info text field, e.g.
 // "59.94 fps (u50 v50 a50)" -> 59.94. Returns 0.0 when unparseable.
 double leadingDouble(const QString& text) {
@@ -141,21 +157,26 @@ int64_t readPropertyInt64(mpv_handle* handle, const char* name) {
     return value;
 }
 
-// True when the demuxer cache reports itself idle (no active buffering).
-bool readCacheIdle(mpv_handle* handle) {
+// From mpv's demuxer cache state: whether the cache is idle (no active buffering), and the
+// input rate of the byte stream below the demuxer ("raw-input-rate", bytes/s, as MB/s;
+// -1 when mpv does not report it).
+void readCacheState(mpv_handle* handle, bool& idle, double& inputMBps) {
+    idle = true;
+    inputMBps = -1.0;
     char* str = nullptr;
     if (mpv_get_property(handle, "demuxer-cache-state", MPV_FORMAT_STRING, &str) < 0 || !str)
-        return true;
+        return;
     const std::string jsonStr(str);
     mpv_free(str);
     try {
         const json root = json::parse(jsonStr);
         if (!root.is_object())
-            return true;
-        return root.contains("idle") && root["idle"].is_boolean() ? root["idle"].get<bool>()
-                                                                  : true;
+            return;
+        if (root.contains("idle") && root["idle"].is_boolean())
+            idle = root["idle"].get<bool>();
+        if (root.contains("raw-input-rate") && root["raw-input-rate"].is_number())
+            inputMBps = std::max(0.0, root["raw-input-rate"].get<double>()) / 1.0e6;
     } catch (const json::exception&) {
-        return true;
     }
 }
 
@@ -248,7 +269,8 @@ void NodeTelemetryManager::setMasterMpv(MpvObject* mpv) {
 
 QVariantMap NodeTelemetryManager::aggregateFromHandle(void* h, double& minFps, quint64& voDrops,
                                                       quint64& decDrops, QString& hw, QString& codec,
-                                                      bool& cacheIdle, int& layerCount) {
+                                                      bool& cacheIdle, int& layerCount,
+                                                      double& inputMBps) {
     QVariantMap detail;
     auto* handle = static_cast<mpv_handle*>(h);
     if (!handle)
@@ -291,7 +313,11 @@ QVariantMap NodeTelemetryManager::aggregateFromHandle(void* h, double& minFps, q
     if (codec.isEmpty())
         codec = format.isEmpty() ? codecLong : format;
 
-    cacheIdle = cacheIdle && readCacheIdle(handle);
+    bool layerIdle = true;
+    double layerInput = -1.0;
+    readCacheState(handle, layerIdle, layerInput);
+    cacheIdle = cacheIdle && layerIdle;
+    addInputRate(inputMBps, layerInput);
 
     layerCount++;
 
@@ -308,6 +334,7 @@ QVariantMap NodeTelemetryManager::aggregateFromHandle(void* h, double& minFps, q
     detail.insert(QStringLiteral("fps"), layerFps);
     detail.insert(QStringLiteral("voDrops"), layerVo);
     detail.insert(QStringLiteral("decDrops"), layerDec);
+    detail.insert(QStringLiteral("inputMBps"), layerInput);
     detail.insert(QStringLiteral("file"), readPropertyString(handle, "filename"));
     return detail;
 }
@@ -317,28 +344,35 @@ QVariantMap NodeTelemetryManager::aggregateFromEngine(const void* layerKey,
                                                       const EngineBaselines& prev,
                                                       std::chrono::steady_clock::time_point now,
                                                       double& minFps, quint64& voDrops, QString& hw,
-                                                      QString& codec, int& layerCount) {
+                                                      QString& codec, int& layerCount,
+                                                      double& inputMBps) {
     // The previous collection's baseline, if this layer was seen then.
     const auto prevIt = prev.constFind(layerKey);
     const bool hasPrev = prevIt != prev.constEnd();
     // The engine zeroes its counters when it opens a file: a decrease starts over.
     const bool reset = !hasPrev || sample.framesPresented < prevIt->presented ||
-                       sample.framesDropped < prevIt->dropped;
+                       sample.framesDropped < prevIt->dropped || sample.bytesRead < prevIt->bytesRead;
 
     double layerFps = -1.0;
+    double layerInput = -1.0;
     quint64 layerVo = 0;
     if (!reset) {
         const double seconds = std::chrono::duration<double>(now - prevIt->time).count();
         if (seconds > 0.0) {
             layerFps = static_cast<double>(sample.framesPresented - prevIt->presented) / seconds;
             minFps = std::min(minFps, layerFps);
+            // An opened file has always read its header: 0 means an engine DLL without the
+            // counter.
+            if (sample.bytesRead > 0)
+                layerInput = static_cast<double>(sample.bytesRead - prevIt->bytesRead) / seconds / 1.0e6;
         }
         layerVo = sample.framesDropped - prevIt->dropped;
         voDrops += layerVo;
     }
     // On a reset the first interval reports no fps (rather than a bogus one) and no drops.
+    addInputRate(inputMBps, layerInput);
 
-    m_engineBaselines.insert(layerKey, {sample.framesPresented, sample.framesDropped, now});
+    m_engineBaselines.insert(layerKey, {sample.framesPresented, sample.framesDropped, sample.bytesRead, now});
 
     if (hw.isEmpty()) {
         hw = QStringLiteral("vulkan");
@@ -364,6 +398,7 @@ QVariantMap NodeTelemetryManager::aggregateFromEngine(const void* layerKey,
     detail.insert(QStringLiteral("nominalFps"), sample.nominalFps);
     detail.insert(QStringLiteral("fps"), layerFps);
     detail.insert(QStringLiteral("voDrops"), layerVo);
+    detail.insert(QStringLiteral("inputMBps"), layerInput);
     detail.insert(QStringLiteral("file"),
                   QFileInfo(QString::fromStdString(sample.file)).fileName());
     return detail;
@@ -397,7 +432,7 @@ void NodeTelemetryManager::refreshMasterRow() {
     if (!path.isEmpty())
         row.layers.append(aggregateFromHandle(handle, minFps, row.voDrops, row.decoderDrops,
                                               row.hwCurrent, row.videoCodec, cacheIdle,
-                                              row.layerCount));
+                                              row.layerCount, row.inputMBps));
 
     row.fps = (minFps == std::numeric_limits<double>::max()) ? 0.0 : minFps;
     row.cacheIdle = cacheIdle;
@@ -407,6 +442,10 @@ void NodeTelemetryManager::refreshMasterRow() {
     if (!m_gpuProbe)
         m_gpuProbe = std::make_unique<GpuLoadProbe>();
     applyGpuSample(row, m_gpuProbe->sample());
+
+    if (!m_diskProbe)
+        m_diskProbe = std::make_unique<DiskReadProbe>();
+    applyDiskSample(row, m_diskProbe->sample(path));
 
     {
         const std::lock_guard<std::mutex> lock(m_mutex);
@@ -480,6 +519,18 @@ void NodeTelemetryManager::recordSampleLocked(const NodeTelemetry& row) {
         m.syncOffsetMs.add(row.syncOffsetMs);
     if (row.latencyMs >= 0.0)
         m.latencyMs.add(row.latencyMs);
+    if (row.inputMBps >= 0.0)
+        m.inputMBps.add(row.inputMBps);
+    if (row.diskReadMBps >= 0.0)
+        m.diskReadMBps.add(row.diskReadMBps);
+    if (row.diskBusy >= 0.0)
+        m.diskBusy.add(row.diskBusy);
+    if (row.diskReadMs >= 0.0)
+        m.diskReadMs.add(row.diskReadMs);
+    if (!row.diskVolume.isEmpty()) {
+        m.diskVolume = row.diskVolume;
+        m.diskNetwork = row.diskNetwork;
+    }
     // Reported drops are deltas since the node's previous report: the sum is the total.
     m.voDrops += row.voDrops;
     m.decoderDrops += row.decoderDrops;
@@ -507,6 +558,10 @@ void NodeTelemetryManager::recordSampleLocked(const NodeTelemetry& row) {
     s.syncOffsetMs = row.syncOffsetMs;
     s.latencyMs = row.latencyMs;
     s.layerCount = row.layerCount;
+    s.inputMBps = row.inputMBps;
+    s.diskReadMBps = row.diskReadMBps;
+    s.diskBusy = row.diskBusy;
+    s.diskReadMs = row.diskReadMs;
     m_measureSamples.push_back(std::move(s));
 }
 
@@ -543,6 +598,12 @@ QVariantMap NodeTelemetryManager::measurementSummary() const {
         r.insert(QStringLiteral("gpuEngines"), engines);
         r.insert(QStringLiteral("syncOffsetMs"), statToMap(m.syncOffsetMs));
         r.insert(QStringLiteral("latencyMs"), statToMap(m.latencyMs));
+        r.insert(QStringLiteral("inputMBps"), statToMap(m.inputMBps));
+        r.insert(QStringLiteral("diskReadMBps"), statToMap(m.diskReadMBps));
+        r.insert(QStringLiteral("diskBusy"), statToMap(m.diskBusy));
+        r.insert(QStringLiteral("diskReadMs"), statToMap(m.diskReadMs));
+        r.insert(QStringLiteral("diskVolume"), m.diskVolume);
+        r.insert(QStringLiteral("diskNetwork"), m.diskNetwork);
         r.insert(QStringLiteral("voDrops"), static_cast<qulonglong>(m.voDrops));
         r.insert(QStringLiteral("decoderDrops"), static_cast<qulonglong>(m.decoderDrops));
         r.insert(QStringLiteral("hwCurrent"), m.hwCurrent);
@@ -663,7 +724,8 @@ QString NodeTelemetryManager::exportMeasurementCsv(const QString& path) const {
     out << "time_s,node_id,node,fps,gpu_busiest_pct,gpu_3d_pct,gpu_decode_pct";
     for (const QString& t : engineTypes)
         out << ',' << csvText(QStringLiteral("gpu_%1_pct").arg(t));
-    out << ",vo_drops,dec_drops,sync_offset_ms,latency_ms,layers\n";
+    out << ",vo_drops,dec_drops,sync_offset_ms,latency_ms,layers"
+        << ",input_mbps,disk_read_mbps,disk_busy_pct,disk_read_ms\n";
 
     for (const auto& s : samples) {
         out << QString::number((s.timeMs - startMs) / 1000.0, 'f', 3) << ','
@@ -677,7 +739,9 @@ QString NodeTelemetryManager::exportMeasurementCsv(const QString& path) const {
         }
         out << ',' << s.voDrops << ',' << s.decoderDrops << ','
             << QString::number(s.syncOffsetMs, 'f', 2) << ',' << csvNumber(s.latencyMs, 2) << ','
-            << s.layerCount << '\n';
+            << s.layerCount << ',' << csvNumber(s.inputMBps, 2) << ','
+            << csvNumber(s.diskReadMBps, 2) << ',' << csvNumber(s.diskBusy, 1) << ','
+            << csvNumber(s.diskReadMs, 2) << '\n';
     }
     out.flush();
     if (!file.commit())
@@ -780,6 +844,13 @@ void NodeTelemetryManager::handleNodeData(void* data, int length, int /*packageI
         row.hwCurrent = QString::fromStdString(root.value("hw", std::string()));
         row.videoCodec = QString::fromStdString(root.value("codec", std::string()));
         row.cacheIdle = root.value("cacheIdle", true);
+        // Read activity (newer nodes only; -1 = n/a).
+        row.inputMBps = root.value("inMBps", -1.0);
+        row.diskVolume = QString::fromStdString(root.value("diskVol", std::string()));
+        row.diskNetwork = root.value("diskNet", false);
+        row.diskReadMBps = root.value("diskMBps", -1.0);
+        row.diskBusy = root.value("diskBusy", -1.0);
+        row.diskReadMs = root.value("diskMs", -1.0);
         if (root.contains("details") && root["details"].is_array()) {
             const QJsonDocument doc = QJsonDocument::fromJson(QByteArray::fromStdString(root["details"].dump()));
             row.layers = doc.array().toVariantList();
@@ -903,6 +974,12 @@ QVariantList NodeTelemetryManager::telemetryList() const {
         m.insert(QStringLiteral("cacheIdle"), r.cacheIdle);
         m.insert(QStringLiteral("layerCount"), r.layerCount);
         m.insert(QStringLiteral("latencyMs"), r.latencyMs);
+        m.insert(QStringLiteral("inputMBps"), r.inputMBps);
+        m.insert(QStringLiteral("diskVolume"), r.diskVolume);
+        m.insert(QStringLiteral("diskNetwork"), r.diskNetwork);
+        m.insert(QStringLiteral("diskReadMBps"), r.diskReadMBps);
+        m.insert(QStringLiteral("diskBusy"), r.diskBusy);
+        m.insert(QStringLiteral("diskReadMs"), r.diskReadMs);
         m.insert(QStringLiteral("lastSeenMs"), r.lastSeenMs);
         m.insert(QStringLiteral("layers"), r.layers);
         list.append(m);
@@ -934,6 +1011,8 @@ void NodeTelemetryManager::collectAndSend(const std::vector<std::shared_ptr<Base
     int layerCount = 0;
     QString hw, codec;
     bool cacheIdle = true;
+    double inputMBps = -1.0;
+    QString mainPath; // the first video layer's file: its volume is the one sampled
 
     // Recursively collect active video layers, descending into MultiVideoLayer sub-players.
     // Layers whose video comes from another engine (Vulkan) are read from that engine:
@@ -956,14 +1035,20 @@ void NodeTelemetryManager::collectAndSend(const std::vector<std::shared_ptr<Base
                     continue;
                 MpvLayer::TelemetryEngineSample sample;
                 QVariantMap detail;
+                const bool first = activeLayers.empty();
                 if (mpv->telemetryEngineSample(sample)) {
                     activeLayers.push_back(mpv);
                     detail = aggregateFromEngine(mpv, sample, prevEngineBaselines, now, minFps,
-                                                 voDrops, hw, codec, layerCount);
+                                                 voDrops, hw, codec, layerCount, inputMBps);
+                    if (first)
+                        mainPath = QString::fromStdString(sample.file);
                 } else if (mpv->telemetryActive()) {
                     activeLayers.push_back(mpv);
                     detail = aggregateFromHandle(mpv->telemetryHandle(), minFps, voDrops,
-                                                 decDrops, hw, codec, cacheIdle, layerCount);
+                                                 decDrops, hw, codec, cacheIdle, layerCount,
+                                                 inputMBps);
+                    if (first && !mpv->telemetryIsStream())
+                        mainPath = readPropertyString(mpv->telemetryHandle(), "path");
                 } else {
                     continue;
                 }
@@ -992,6 +1077,10 @@ void NodeTelemetryManager::collectAndSend(const std::vector<std::shared_ptr<Base
 
     const GpuLoadSample gpu = m_gpuProbe->sample();
 
+    if (!m_diskProbe)
+        m_diskProbe = std::make_unique<DiskReadProbe>();
+    const DiskReadSample disk = m_diskProbe->sample(mainPath);
+
     json root;
     root["v"] = 1;
     root["node"] = sgct::ClusterManager::instance().thisNodeId();
@@ -1010,6 +1099,12 @@ void NodeTelemetryManager::collectAndSend(const std::vector<std::shared_ptr<Base
     root["hw"] = hw.toStdString();
     root["codec"] = codec.toStdString();
     root["cacheIdle"] = cacheIdle;
+    root["inMBps"] = inputMBps;
+    root["diskVol"] = disk.volume.toStdString();
+    root["diskNet"] = disk.network;
+    root["diskMBps"] = disk.readMBps;
+    root["diskBusy"] = disk.busy;
+    root["diskMs"] = disk.readLatencyMs;
     // Per-layer details for the master's tooltips (QVariant -> JSON through QJsonArray).
     json detailsJson = json::parse(
         QJsonDocument(QJsonArray::fromVariantList(details)).toJson(QJsonDocument::Compact).toStdString(),

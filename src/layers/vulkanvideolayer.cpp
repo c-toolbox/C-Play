@@ -74,6 +74,7 @@ bool VulkanVideoLayer::telemetryEngineSample(TelemetryEngineSample &sample) cons
         return false;
     sample.framesPresented = m_status.frames_presented;
     sample.framesDropped = m_status.frames_dropped;
+    sample.bytesRead = m_status.bytes_read;
     sample.hwDecoding = m_status.hw_decoding != 0;
     sample.gpuInterop = m_interopMode;
     sample.codec = std::string(m_status.codec, strnlen(m_status.codec, sizeof(m_status.codec)));
