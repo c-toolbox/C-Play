@@ -701,6 +701,10 @@ struct Graph {
         // Display referred SDR output for the OpenGL compositor, like mpv's default target.
         av_dict_set(&opts, "color_primaries", "bt709", 0);
         av_dict_set(&opts, "color_trc", "bt709", 0);
+        // The output is never larger than the source, so the upscaler only upsamples subsampled
+        // chroma. Bilinear does it inside the main pass; the default (spline36) adds a full-frame
+        // pass (4096x4320 APV on an RTX 5080: about 0.35 of libplacebo's 0.6 ms per frame).
+        av_dict_set(&opts, "upscaler", "bilinear", 0);
         if (vulkanOut) {
             // OpenGL texture order (bottom row first): a flipped target rectangle, so the frames
             // are shared with OpenGL as rendered, without a copy.

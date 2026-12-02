@@ -88,8 +88,9 @@ typedef struct cpvk_config {
     int max_width;               /* 0 = source size; else fit the output inside max_width x max_height */
     int max_height;
     /* Options for the libplacebo filter ("key=value:key=value"), appended after the defaults
-     * (bt709 primaries/transfer, full range), so they override them. E.g.
-     * "tonemapping=bt.2390:upscaler=ewa_lanczossharp:deband=1". */
+     * (bt709 primaries/transfer, full range, bilinear chroma upsampling), so they override
+     * them. E.g. "tonemapping=bt.2390:deband=1", or "upscaler=spline36" for sharper chroma at
+     * the cost of an extra full-frame pass. */
     const char *placebo_options;
     /* Optional filters inserted before libplacebo on the decoded frames, e.g. "bwdif_vulkan". */
     const char *pre_filters;

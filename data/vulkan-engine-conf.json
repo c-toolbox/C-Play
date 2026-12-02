@@ -19,7 +19,7 @@
 	"_size_comment": "0 = source size. Otherwise libplacebo scales the output to fit inside max_width x max_height.",
 	"max_width": 0,
 	"max_height": 0,
-	"_placebo_comment": "Extra libplacebo filter options, key=value separated by ':', e.g. tonemapping=bt.2390:upscaler=ewa_lanczossharp:deband=1. Defaults: color_primaries=bt709:color_trc=bt709.",
+	"_placebo_comment": "Extra libplacebo filter options, key=value separated by ':', e.g. tonemapping=bt.2390:deband=1. They override the defaults color_primaries=bt709:color_trc=bt709:upscaler=bilinear. The upscaler only upsamples the chroma of 4:2:0/4:2:2 sources (the output is never larger than the source): bilinear does it in the main pass, upscaler=spline36 is slightly sharper but adds a full-frame pass (4096x4320 APV on an RTX 5080: 0.35 ms per frame).",
 	"libplacebo_options": "",
 	"_pre_filters_comment": "FFmpeg Vulkan filters before libplacebo, e.g. bwdif_vulkan for interlaced sources.",
 	"pre_filters": "",
