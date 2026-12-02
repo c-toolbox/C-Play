@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Configures and builds C-Play on Linux. The build and install trees live on the Linux
-# filesystem (default ~/build), which is much faster than /mnt/<drive> in WSL.
+# Configures and builds C-Play on Linux with the "linux" preset in CMakePresets.json. The build
+# and install trees live on the Linux filesystem (default ~/build), which is much faster than
+# /mnt/<drive> in WSL.
 #
 #   tools/linux/build.sh              configure (first time) + build + install
 #   tools/linux/build.sh --reconfigure
@@ -19,13 +20,13 @@ if [[ "${1:-}" == "--reconfigure" ]]; then
 fi
 
 if [[ ! -f "$BUILD_DIR/CMakeCache.txt" ]]; then
+    # The preset holds the generator and options; the directories and build type given here
+    # override it.
+    cd "$SRC_DIR"
     # shellcheck disable=SC2086
-    cmake -S "$SRC_DIR" -B "$BUILD_DIR" -G Ninja \
+    cmake --preset linux -B "$BUILD_DIR" \
         -DCMAKE_BUILD_TYPE="$BUILD_TYPE" \
         -DCMAKE_INSTALL_PREFIX="$INSTALL_DIR" \
-        -DVCPKG_TARGET_TRIPLET=x64-linux \
-        -DCPLAY_INSTALL_BUILD_BY_DEFAULT=OFF \
-        -DBUILD_CPLAY_WITH_WEBVIEW=OFF \
         ${CPLAY_CMAKE_ARGS:-}
 fi
 

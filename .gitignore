@@ -132,3 +132,6 @@ CMakeLists.txt.user*
 # VS Code
 .vscode/*
 *.mngBckProj
+
+# Machine-specific CMake presets (see docs/docs/build/presets.md)
+CMakeUserPresets.json
