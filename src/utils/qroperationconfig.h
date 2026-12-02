@@ -14,7 +14,7 @@
 
 // Defines the grid/placement properties for a single named plane
 // that can be controlled by QR code operations.
-// Each field has a corresponding bit in 'specified' — only fields
+// Each field has a corresponding bit in 'specified' - only fields
 // explicitly present in the JSON will have their bit set.
 // Unset fields should be inherited from the parent layer at runtime.
 struct QRPlaneDefinition {
@@ -41,7 +41,7 @@ struct QRPlaneDefinition {
 // Defines an arbitrary number of named planes, each with grid values.
 // The first plane in the list is considered the default active plane.
 //
-// JSON format — every field except "name" is optional:
+// JSON format - every field except "name" is optional:
 // {
 //   "planes": [
 //     { "name": "Front",  "height": 3.5, "azimuth": 0.0, "elevation": 35.0 },

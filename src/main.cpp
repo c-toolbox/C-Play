@@ -2262,6 +2262,13 @@ int main(int argc, char *argv[]) {
             glfwWindowHint(GLFW_TRANSPARENT_FRAMEBUFFER, GLFW_TRUE);
         }
     };
+#if defined(__linux__) && defined(GLFW_PLATFORM_X11)
+    // GLFW 3.4 prefers Wayland when it is available, where windows cannot be placed at a
+    // position, which the node windows rely on (and SGCT treats the GLFW error as fatal).
+    // Use X11 (XWayland on Wayland desktops, including WSLg) unless explicitly asked not to.
+    if (!qEnvironmentVariableIsSet("CPLAY_GLFW_ALLOW_WAYLAND"))
+        glfwInitHint(GLFW_PLATFORM, GLFW_PLATFORM_X11);
+#endif
     try {
         Engine::create(clusterConfig, callbacks, config);
     } catch (const std::runtime_error &e) {

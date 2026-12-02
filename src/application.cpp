@@ -1392,9 +1392,9 @@ void Application::updateAboutOtherText(const QString &mpvVersion, const QString 
 #endif
 #if defined(WUFFS_SUPPORT) && defined(SAIL_SUPPORT)
     otherText += QStringLiteral("Wuffs and Sail ") + QStringLiteral(SAIL_VERSION_STRING) + QStringLiteral(" for extended image format decoding.\n");
-#elif WUFFS_SUPPORT
+#elif defined(WUFFS_SUPPORT)
     otherText += QStringLiteral("Wuffs for extended image format decoding.\n");
-#elif SAIL_SUPPORT
+#elif defined(SAIL_SUPPORT)
     otherText += QStringLiteral("Sail ") + QStringLiteral(SAIL_VERSION_STRING) + QStringLiteral(" for extended image format decoding.\n");
 #endif
 #ifdef PDF_SUPPORT

@@ -37,27 +37,27 @@ void Track::setCodec(const std::string &codec) {
     m_codec = codec;
 }
 
-__int64 Track::id() const {
+qint64 Track::id() const {
     return m_id;
 }
 
-void Track::setId(const __int64 &id) {
+void Track::setId(const qint64 &id) {
     m_id = id;
 }
 
-__int64 Track::ffIndex() const {
+qint64 Track::ffIndex() const {
     return m_ffIndex;
 }
 
-void Track::setFfIndex(const __int64 &ffIndex) {
+void Track::setFfIndex(const qint64 &ffIndex) {
     m_ffIndex = ffIndex;
 }
 
-__int64 Track::srcId() const {
+qint64 Track::srcId() const {
     return m_srcId;
 }
 
-void Track::setSrcId(const __int64 &srcId) {
+void Track::setSrcId(const qint64 &srcId) {
     m_srcId = srcId;
 }
 

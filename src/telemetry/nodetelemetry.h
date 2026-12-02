@@ -225,7 +225,7 @@ Q_SIGNALS:
 
 private:
     explicit NodeTelemetryManager(QObject *parent = nullptr);
-    ~NodeTelemetryManager() override = default;
+    ~NodeTelemetryManager() override; // out of line: GpuLoadProbe is incomplete here
 
     void broadcastEnableCommand();
     void sweepAndRefresh(); // master-side timer tick

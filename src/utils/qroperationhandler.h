@@ -58,7 +58,7 @@ public:
     // ---- Sublayer access ----
 
     // Returns true when QR operations are in progress (sublayers exist).
-    // When true, the parent layer should not be rendered directly — only
+    // When true, the parent layer should not be rendered directly - only
     // the sublayers should be rendered.
     bool isActive() const;
 

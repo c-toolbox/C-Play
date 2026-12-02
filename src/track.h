@@ -9,6 +9,8 @@
 #ifndef TRACK_H
 #define TRACK_H
 
+#include <QtGlobal>
+
 #include <string>
 
 class Track {
@@ -25,14 +27,14 @@ public:
     std::string codec() const;
     void setCodec(const std::string &codec);
 
-    __int64 id() const;
-    void setId(const __int64 &id);
+    qint64 id() const;
+    void setId(const qint64 &id);
 
-    __int64 ffIndex() const;
-    void setFfIndex(const __int64 &ffIndex);
+    qint64 ffIndex() const;
+    void setFfIndex(const qint64 &ffIndex);
 
-    __int64 srcId() const;
-    void setSrcId(const __int64 &srcId);
+    qint64 srcId() const;
+    void setSrcId(const qint64 &srcId);
 
     bool dependent() const;
     void setDependent(bool dependent);
@@ -58,9 +60,9 @@ private:
     std::string m_shortTitle;
     std::string m_codec;
     std::string m_type;
-    __int64 m_id{};
-    __int64 m_ffIndex{};
-    __int64 m_srcId{};
+    qint64 m_id{};
+    qint64 m_ffIndex{};
+    qint64 m_srcId{};
     bool m_defaut{};
     bool m_dependent{};
     bool m_external{};

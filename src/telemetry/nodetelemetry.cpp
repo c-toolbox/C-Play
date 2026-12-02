@@ -218,6 +218,8 @@ NodeTelemetryManager::NodeTelemetryManager(QObject* parent)
     , m_isMaster(sgct::Engine::instance().isMaster()) {
 }
 
+NodeTelemetryManager::~NodeTelemetryManager() = default;
+
 // ---------------------------------------------------------------------------
 // Master side
 // ---------------------------------------------------------------------------
@@ -326,8 +328,8 @@ QVariantMap NodeTelemetryManager::aggregateFromHandle(void* h, double& minFps, q
     detail.insert(QStringLiteral("codecLong"), codecLong);
     detail.insert(QStringLiteral("hw"), !hwdec.isEmpty() && hwdec != QStringLiteral("no"));
     detail.insert(QStringLiteral("hwdec"), hwdec);
-    detail.insert(QStringLiteral("width"), readPropertyInt64(handle, "video-params/w"));
-    detail.insert(QStringLiteral("height"), readPropertyInt64(handle, "video-params/h"));
+    detail.insert(QStringLiteral("width"), static_cast<qint64>(readPropertyInt64(handle, "video-params/w")));
+    detail.insert(QStringLiteral("height"), static_cast<qint64>(readPropertyInt64(handle, "video-params/h")));
     detail.insert(QStringLiteral("pixfmt"), readPropertyString(handle, "video-params/pixelformat"));
     detail.insert(QStringLiteral("hwPixfmt"), readPropertyString(handle, "video-params/hw-pixelformat"));
     detail.insert(QStringLiteral("nominalFps"), leadingDouble(readPropertyString(handle, "container-fps")));

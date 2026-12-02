@@ -6,6 +6,9 @@
  */
 
 #include "layerqtitem.h"
+#ifdef Q_OS_LINUX
+#include <KIO/OpenFileManagerWindowJob>
+#endif
 #include "application.h"
 #include "layersmodel.h"
 #include "audiosettings.h"
@@ -2228,6 +2231,13 @@ void LayerQtItem::showLayerFileInExplorer() const {
     if (fileInfo.isFile()) {
         QProcess::startDetached(QStringLiteral("explorer.exe"),
             {QStringLiteral("/select,"), QDir::toNativeSeparators(fileInfo.absoluteFilePath())});
+        return;
+    }
+#elif defined(Q_OS_LINUX)
+    if (fileInfo.isFile()) {
+        // Opens the desktop's file manager with the file selected (FileManager1 D-Bus interface,
+        // falling back to opening the folder).
+        KIO::highlightInFileManager({QUrl::fromLocalFile(fileInfo.absoluteFilePath())});
         return;
     }
 #endif

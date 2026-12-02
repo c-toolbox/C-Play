@@ -7,7 +7,9 @@
 install(FILES org.ctoolbox.cplay.desktop DESTINATION ${KDE_INSTALL_APPDIR})
 install(FILES org.ctoolbox.cplay.appdata.xml DESTINATION ${KDE_INSTALL_METAINFODIR})
 
-if(CPLAY_INSTALL_DEPENDENCIES)
+# Outside Windows there are no dependencies to deploy, but C-Play still looks for its data next to
+# the executable (bin/data), so the data items are always installed there.
+if(CPLAY_INSTALL_DEPENDENCIES OR NOT WIN32)
     option(CPLAY_INSTALL_ITEMS_TO_DATA "Copy specific data items to C-Play" ON)
     if(CPLAY_INSTALL_ITEMS_TO_DATA)
         get_target_property(_qmake_executable Qt6::qmake IMPORTED_LOCATION)

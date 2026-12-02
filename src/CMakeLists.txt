@@ -8,7 +8,7 @@ set(CPLAY_VERSION_MAJOR 2)
 set(CPLAY_VERSION_MINOR 4)
 set(CPLAY_VERSION_PATCH 1)
 set(CPLAY_VERSION_PR_NAME "Beta")
-set(CPLAY_VERSION_PR_VERS 4)
+set(CPLAY_VERSION_PR_VERS 5)
 
 qt_add_executable(${TARGET_NAME})
 set_compile_options(${TARGET_NAME})
@@ -373,8 +373,10 @@ target_sources(${TARGET_NAME}
     ${SOURCE_FILES}
     ../data/tcp-control-actions.qrc
     ../data/images/images.qrc
-    ../data/images/icon.rc
 )
+if(WIN32)
+    target_sources(${TARGET_NAME} PRIVATE ../data/images/icon.rc)
+endif()
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} PREFIX "Cpp" FILES ${SOURCE_FILES}) 
 
@@ -875,8 +877,10 @@ else()
   set(CPLAY_PACKNAME "${TARGET_NAME}_${CPLAY_VERSION_MAJOR}_${CPLAY_VERSION_MINOR}_${CPLAY_VERSION_PATCH}")
 endif()
 
-configure_file(../help/CPlay_Pack_Installer.nsi.in ../help/CPlay_Pack_Installer.nsi @ONLY)
-configure_file(../help/CPlay_Pack_Zip.bat.in ../help/CPlay_Pack_Zip.bat @ONLY)
+if(WIN32)
+    configure_file(../help/CPlay_Pack_Installer.nsi.in ../help/CPlay_Pack_Installer.nsi @ONLY)
+    configure_file(../help/CPlay_Pack_Zip.bat.in ../help/CPlay_Pack_Zip.bat @ONLY)
+endif()
 
 target_compile_definitions(${TARGET_NAME} PUBLIC CPLAY_VERSION_MAJOR=${CPLAY_VERSION_MAJOR})
 target_compile_definitions(${TARGET_NAME} PUBLIC CPLAY_VERSION_MINOR=${CPLAY_VERSION_MINOR})

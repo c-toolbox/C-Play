@@ -23,8 +23,8 @@ namespace {
 // Same host set as ytdl_hook.lua's default "include" option: any host containing
 // "youtube" or "youtu.be" (covers youtube.com, m.youtube.com, music.youtube.com, youtu.be).
 const QRegularExpression& youtubeHostPattern() {
-    static const QRegularExpression re(QStringLiteral("^(https?://)?(www\\.)?([a-z0-9-]+\\.)*(youtube|youtu\\.be)",
-                                                       QRegularExpression::CaseInsensitiveOption));
+    static const QRegularExpression re(QStringLiteral("^(https?://)?(www\\.)?([a-z0-9-]+\\.)*(youtube|youtu\\.be)"),
+                                       QRegularExpression::CaseInsensitiveOption);
     return re;
 }
 
