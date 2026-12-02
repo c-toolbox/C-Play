@@ -305,7 +305,10 @@ MpvObject::~MpvObject() {
         // only initialized if something got drawn
         if (mpv_gl) {
             mpv_render_context_set_update_callback(mpv_gl, nullptr, nullptr);
-            mpv_render_context_free(mpv_gl);
+            {
+                MpvGlSync::FreeScope fenceScope(m_mpvFences);
+                mpv_render_context_free(mpv_gl);
+            }
             mpv_gl = nullptr;
         }
     }
@@ -2808,7 +2811,10 @@ void MpvRenderer::render() {
         {MPV_RENDER_PARAM_OPENGL_FBO, &mpfbo},
         {MPV_RENDER_PARAM_INVALID, nullptr}
     };
-    mpv_render_context_render(view->obj->mpv_gl, params);
+    {
+        MpvGlSync::RenderScope fenceScope(view->obj->m_mpvFences);
+        mpv_render_context_render(view->obj->mpv_gl, params);
+    }
 
     view->obj->m_fboReady = (view->obj->mpv_fbo != nullptr);
 
@@ -2897,7 +2903,9 @@ QOpenGLFramebufferObject* MpvRenderer::createFramebufferObject(const QSize& size
     MpvView* view = m_link->view;
     if (view && view->obj) {
         if (!view->obj->mpv_gl) {
-            mpv_opengl_init_params gl_init_params[1] = { get_proc_address_mpv, nullptr };
+            // The wrapped lookup lets C-Play delete the vsync fences libmpv leaks (see utils/mpvglsync.h).
+            MpvGlSync::InitContext glInit{get_proc_address_mpv, nullptr};
+            mpv_opengl_init_params gl_init_params[1] = { MpvGlSync::getProcAddress, &glInit };
             const char* renderApiType = MPV_RENDER_API_TYPE_OPENGL;
 #ifdef MPV_RENDER_API_TYPE_OPENGL_NEXT
             // Command-line override takes priority, then fall back to PlaybackSettings

@@ -37,7 +37,9 @@ void VideoLayer::initialize() {
 
 void VideoLayer::initializeGL() {
     // Setup OpenGL MPV settings
-    mpv_opengl_init_params gl_init_params[1] = {m_openglProcAdr, nullptr};
+    // The wrapped lookup lets C-Play delete the vsync fences libmpv leaks (see utils/mpvglsync.h).
+    MpvGlSync::InitContext glInit{m_openglProcAdr, nullptr};
+    mpv_opengl_init_params gl_init_params[1] = {MpvGlSync::getProcAddress, &glInit};
     const char* renderApiType = MPV_RENDER_API_TYPE_OPENGL;
 #ifdef MPV_RENDER_API_TYPE_OPENGL_NEXT
     if (PlaybackSettings::renderApiType() == 1) {
@@ -81,7 +83,10 @@ void VideoLayer::cleanup() {
     if (m_data.mpvInitializedGL) {
         m_data.mpvInitializedGL = false;
         mpv_render_context_set_update_callback(m_data.renderContext, nullptr, nullptr);
-        mpv_render_context_free(m_data.renderContext);
+        {
+            MpvGlSync::FreeScope fenceScope(m_mpvFences);
+            mpv_render_context_free(m_data.renderContext);
+        }
         m_data.renderContext = nullptr;
     }
 
@@ -168,7 +173,10 @@ void VideoLayer::updateFrame() {
             {MPV_RENDER_PARAM_OPENGL_FBO, &mpfbo},
             {MPV_RENDER_PARAM_FLIP_Y, &flip_y},
             {MPV_RENDER_PARAM_INVALID, nullptr}};
-        mpv_render_context_render(m_data.renderContext, params);
+        {
+            MpvGlSync::RenderScope fenceScope(m_mpvFences);
+            mpv_render_context_render(m_data.renderContext, params);
+        }
         m_redrawNeeded = false;
 
         // Swap ping-pong buffers: the just-rendered buffer becomes the display

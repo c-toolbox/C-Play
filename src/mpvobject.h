@@ -23,6 +23,7 @@
 #include <memory>
 #include <mutex>
 #include <render_gl.h>
+#include <utils/mpvglsync.h>
 #include <utils/planegrid.h>
 
 class MpvView;
@@ -574,6 +575,8 @@ private:
 
     mpv_handle *mpv;
     mpv_render_context *mpv_gl;
+    // mpv's per-frame vsync fences, which libmpv never deletes itself (see utils/mpvglsync.h).
+    MpvGlSync::FenceTracker m_mpvFences;
     QOpenGLFramebufferObject* mpv_fbo;
     std::vector<MpvView*> mpv_views;
     // The view whose OpenGL context mpv_gl was created in.

@@ -9,6 +9,7 @@
 #define VIDEOLAYER_H
 
 #include <layers/mpvlayer.h>
+#include <utils/mpvglsync.h>
 #include <mutex>
 #include <vector>
 
@@ -62,6 +63,9 @@ private:
     std::mutex m_readMutex;
     int m_readHolds[2] = {0, 0};
     std::vector<struct __GLsync *> m_readFences[2];
+
+    // mpv's per-frame vsync fences, which libmpv never deletes itself (see utils/mpvglsync.h).
+    MpvGlSync::FenceTracker m_mpvFences;
 };
 
 #endif // VIDEOLAYER_H

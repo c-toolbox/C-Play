@@ -153,6 +153,8 @@ set(SOURCE_FILES
     utils/planegrid.cpp
     utils/circularplane.h
     utils/planegrid.h
+    utils/mpvglsync.cpp
+    utils/mpvglsync.h
     utils/qrcodereader.cpp
     utils/qrcodereader.h
     utils/qrcommandprocessor.cpp
