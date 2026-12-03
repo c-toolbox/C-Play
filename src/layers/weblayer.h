@@ -10,7 +10,9 @@
 
 #include <layers/baselayer.h>
 #include <atomic>
+#include <deque>
 #include <memory>
+#include <mutex>
 #include <string>
 
 class QString;
@@ -51,8 +53,10 @@ public:
 
     void reload();
 
-    // Input for the page from the layer preview (GUI thread), on this machine's renderer only.
-    // Positions are normalized to the page, 0..1 from the top left. kind: 0 press, 1 release, 2 move.
+    // Input for the page from the layer preview (GUI thread). It goes to this machine's renderer
+    // and, from the master, to the nodes that render the page themselves (Node stream off), which
+    // replay it on theirs. Positions are normalized to the page, 0..1 from the top left.
+    // kind: 0 press, 1 release, 2 move.
     void sendMouse(int kind, double x, double y, int button, int buttons, int modifiers);
     void sendWheel(double x, double y, int angleDx, int angleDy, int pixelDx, int pixelDy, int buttons, int modifiers);
     void sendKey(bool press, int key, int modifiers, const QString &text, bool autoRepeat);
@@ -62,6 +66,8 @@ public:
     int loadState() const;
     int loadProgress() const;
 
+    void encodeTypeAlways(std::vector<std::byte>& data) override;
+    void decodeTypeAlways(const std::vector<std::byte>& data, unsigned int& pos) override;
     void encodeTypeProperties(std::vector<std::byte>& data) override;
     void decodeTypeProperties(const std::vector<std::byte>& data, unsigned int& pos) override;
 
@@ -70,6 +76,22 @@ public:
     static constexpr int kDefaultMaxFps = 60;
 
 private:
+    // One input event, as sent to the nodes.
+    struct InputEvent {
+        enum Type : int32_t { Mouse = 0, Wheel = 1, Key = 2, Focus = 3 };
+        uint32_t seq = 0;
+        int32_t type = Mouse;
+        float x = 0.f;
+        float y = 0.f;
+        // Mouse: kind, button, buttons, modifiers. Wheel: angle dx, dy, pixel dx, dy, buttons,
+        // modifiers. Key: press, key, modifiers, auto repeat. Focus: focus.
+        int32_t v[6] = {0, 0, 0, 0, 0, 0};
+        std::string text; // Key: UTF-8 text
+        int64_t timeMs = 0; // master only, for pruning
+    };
+    void queueInput(InputEvent event);
+    void applyInput(const InputEvent &event);
+
     void startRenderer();
     void stopRenderer();
     void copyNewestFrame();
@@ -87,6 +109,12 @@ private:
     // Counts reloads on the master; a node reloads when the synced count changes.
     std::atomic_int m_reloadCount{0};
     int m_syncedReloadCount = -1;
+    // Master: the input of the last moments, sent every frame (nodes skip what they replayed).
+    std::mutex m_inputMutex;
+    std::deque<InputEvent> m_inputEvents;
+    uint32_t m_inputSeq = 0;
+    // Node: the newest input event replayed; -1 until the first sync (older input is skipped).
+    int64_t m_lastAppliedInput = -1;
     // Copied from the exchange on the render thread, for the UI.
     std::atomic_int m_loadState{0};
     std::atomic_int m_loadProgress{0};

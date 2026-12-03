@@ -2291,7 +2291,7 @@ GridLayout {
         visible: nodeSourceComboBox.visible && typeComboBox.currentText === "Web"
         text: nodeSourceComboBox.currentIndex === 1
             ? qsTr("Default: the master renders the page and streams it to the nodes (Node stream), so every node shows the same frame. You can turn this off (choose 'Nodes read from original source' here, or the Nodes button in the layer's properties later) to let each node render the page itself: sharper and without stream delay, but each node then runs its own browser, so only static pages or pages that synchronize themselves look the same on all nodes.")
-            : qsTr("Each node renders the page itself (muted, only the master plays sound). Animations, video and interaction are not synchronized between the nodes: use this only for static pages or pages that synchronize themselves. The URL has to be reachable from every node.")
+            : qsTr("Each node renders the page itself (muted, only the master plays sound). Mouse and keyboard input from the layer's Interact mode is replayed on every node, but animations, video and timing are not synchronized: use this only for static pages or pages that synchronize themselves. The URL has to be reachable from every node.")
     }
     Item {
         visible: root.showSpacers && webNodeSourceHint.visible

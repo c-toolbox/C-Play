@@ -17,6 +17,8 @@
 #include <QMetaObject>
 #include <QUrl>
 
+#include <QString>
+
 #include <algorithm>
 #include <format>
 
@@ -33,6 +35,11 @@ bool postToGui(Fn &&fn) {
         return false;
     return QMetaObject::invokeMethod(app, std::forward<Fn>(fn), Qt::QueuedConnection);
 }
+
+// Input is resent to the nodes for this long, so a node that missed a frame's data still gets it.
+constexpr int64_t kInputResendMs = 500;
+// At most this many events are kept (a fast mouse produces a few hundred per second).
+constexpr size_t kMaxQueuedInput = 256;
 
 QUrl urlFromPath(const std::string &path) {
     // Accepts full URLs, host names without a scheme and local files.
@@ -291,35 +298,137 @@ void WebLayer::reload() {
 }
 
 void WebLayer::sendMouse(int kind, double x, double y, int button, int buttons, int modifiers) {
-    auto holder = m_holder;
-    postToGui([holder, kind, x, y, button, buttons, modifiers]() {
-        if (holder->renderer)
-            holder->renderer->sendMouse(kind, QPointF(x, y), button, buttons, modifiers);
-    });
+    InputEvent event;
+    event.type = InputEvent::Mouse;
+    event.x = static_cast<float>(x);
+    event.y = static_cast<float>(y);
+    event.v[0] = kind;
+    event.v[1] = button;
+    event.v[2] = buttons;
+    event.v[3] = modifiers;
+    queueInput(std::move(event));
 }
 
 void WebLayer::sendWheel(double x, double y, int angleDx, int angleDy, int pixelDx, int pixelDy, int buttons, int modifiers) {
-    auto holder = m_holder;
-    postToGui([holder, x, y, angleDx, angleDy, pixelDx, pixelDy, buttons, modifiers]() {
-        if (holder->renderer)
-            holder->renderer->sendWheel(QPointF(x, y), QPoint(angleDx, angleDy), QPoint(pixelDx, pixelDy), buttons, modifiers);
-    });
+    InputEvent event;
+    event.type = InputEvent::Wheel;
+    event.x = static_cast<float>(x);
+    event.y = static_cast<float>(y);
+    event.v[0] = angleDx;
+    event.v[1] = angleDy;
+    event.v[2] = pixelDx;
+    event.v[3] = pixelDy;
+    event.v[4] = buttons;
+    event.v[5] = modifiers;
+    queueInput(std::move(event));
 }
 
 void WebLayer::sendKey(bool press, int key, int modifiers, const QString &text, bool autoRepeat) {
-    auto holder = m_holder;
-    postToGui([holder, press, key, modifiers, text, autoRepeat]() {
-        if (holder->renderer)
-            holder->renderer->sendKey(press, key, modifiers, text, autoRepeat);
-    });
+    InputEvent event;
+    event.type = InputEvent::Key;
+    event.v[0] = press ? 1 : 0;
+    event.v[1] = key;
+    event.v[2] = modifiers;
+    event.v[3] = autoRepeat ? 1 : 0;
+    event.text = text.toStdString();
+    queueInput(std::move(event));
 }
 
 void WebLayer::setInputFocus(bool focus) {
+    InputEvent event;
+    event.type = InputEvent::Focus;
+    event.v[0] = focus ? 1 : 0;
+    queueInput(std::move(event));
+}
+
+void WebLayer::queueInput(InputEvent event) {
+    // Only the master's input is sent on; it is queued whether or not any node renders the page
+    // (with Node stream on, the nodes show the master's frames and never decode it).
+    if (isMaster()) {
+        const int64_t now = WebFrameExchange::nowMs();
+        event.timeMs = now;
+        std::lock_guard<std::mutex> lock(m_inputMutex);
+        event.seq = ++m_inputSeq;
+        m_inputEvents.push_back(event);
+        while (m_inputEvents.size() > kMaxQueuedInput
+               || (!m_inputEvents.empty() && now - m_inputEvents.front().timeMs > kInputResendMs))
+            m_inputEvents.pop_front();
+    }
+    applyInput(event);
+}
+
+void WebLayer::applyInput(const InputEvent &event) {
     auto holder = m_holder;
-    postToGui([holder, focus]() {
-        if (holder->renderer)
-            holder->renderer->setInputFocus(focus);
+    postToGui([holder, event]() {
+        WebPageRenderer *renderer = holder->renderer;
+        if (!renderer)
+            return;
+        const QPointF pos(event.x, event.y);
+        switch (event.type) {
+        case InputEvent::Mouse:
+            renderer->sendMouse(event.v[0], pos, event.v[1], event.v[2], event.v[3]);
+            break;
+        case InputEvent::Wheel:
+            renderer->sendWheel(pos, QPoint(event.v[0], event.v[1]), QPoint(event.v[2], event.v[3]), event.v[4], event.v[5]);
+            break;
+        case InputEvent::Key:
+            renderer->sendKey(event.v[0] != 0, event.v[1], event.v[2], QString::fromStdString(event.text), event.v[3] != 0);
+            break;
+        case InputEvent::Focus:
+            renderer->setInputFocus(event.v[0] != 0);
+            break;
+        default:
+            break;
+        }
     });
+}
+
+void WebLayer::encodeTypeAlways(std::vector<std::byte>& data) {
+    std::vector<InputEvent> events;
+    {
+        std::lock_guard<std::mutex> lock(m_inputMutex);
+        const int64_t now = WebFrameExchange::nowMs();
+        while (!m_inputEvents.empty() && now - m_inputEvents.front().timeMs > kInputResendMs)
+            m_inputEvents.pop_front();
+        events.assign(m_inputEvents.begin(), m_inputEvents.end());
+        // Lets a node skip the input from before it got the layer, also when none is queued.
+        sgct::serializeObject(data, m_inputSeq);
+    }
+    sgct::serializeObject(data, static_cast<uint32_t>(events.size()));
+    for (const InputEvent &event : events) {
+        sgct::serializeObject(data, event.seq);
+        sgct::serializeObject(data, event.type);
+        sgct::serializeObject(data, event.x);
+        sgct::serializeObject(data, event.y);
+        for (int32_t value : event.v)
+            sgct::serializeObject(data, value);
+        sgct::serializeObject(data, event.text);
+    }
+}
+
+void WebLayer::decodeTypeAlways(const std::vector<std::byte>& data, unsigned int& pos) {
+    uint32_t latestSeq = 0;
+    uint32_t count = 0;
+    sgct::deserializeObject(data, pos, latestSeq);
+    sgct::deserializeObject(data, pos, count);
+    // The first sync only sets where the replay starts: input from before is not replayed.
+    const bool replay = m_lastAppliedInput >= 0;
+    for (uint32_t i = 0; i < count; ++i) {
+        InputEvent event;
+        sgct::deserializeObject(data, pos, event.seq);
+        sgct::deserializeObject(data, pos, event.type);
+        sgct::deserializeObject(data, pos, event.x);
+        sgct::deserializeObject(data, pos, event.y);
+        for (int32_t &value : event.v)
+            sgct::deserializeObject(data, pos, value);
+        sgct::deserializeObject(data, pos, event.text);
+        if (replay && static_cast<int64_t>(event.seq) > m_lastAppliedInput && !isMaster()) {
+            applyInput(event);
+            m_lastAppliedInput = event.seq;
+        }
+    }
+    if (!replay || static_cast<int64_t>(latestSeq) < m_lastAppliedInput)
+        m_lastAppliedInput = latestSeq; // first sync, or the master's layer was recreated
 }
 
 int WebLayer::loadState() const {

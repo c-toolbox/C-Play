@@ -659,7 +659,7 @@ Kirigami.ApplicationWindow {
                     onClicked: layerViewItem.webInteractActive = checked
 
                     ToolTip {
-                        text: qsTr("Use the web page with the mouse and keyboard in this preview (Esc stops). The nodes follow through Node stream.")
+                        text: qsTr("Use the web page with the mouse and keyboard in this preview (Esc stops). With Node stream the nodes show the result; nodes that render the page themselves get the same input.")
                     }
                 }
                 ToolButton {
