@@ -57,6 +57,10 @@ public:
     bool isRunning() const;
     std::string lastError() const;
 
+    // Makes serviceGL() allocate buffers for frames of this size ahead, so that the first
+    // frame is not dropped while its buffers are allocated.
+    void reserve(size_t frameSize);
+
     // Releases slots whose uploads have finished and (re)allocates buffers.
     void serviceGL();
 

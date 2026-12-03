@@ -130,6 +130,53 @@ nodestream::Format NodeStreamSender::activeFormat() const {
     return static_cast<nodestream::Format>(m_activeFormat.load());
 }
 
+nodestream::Format NodeStreamSender::nextFormat() const {
+    return static_cast<nodestream::Format>(m_nextFormat.load());
+}
+
+int NodeStreamSender::nextWidth() const {
+    return m_nextWidth;
+}
+
+int NodeStreamSender::nextHeight() const {
+    return m_nextHeight;
+}
+
+bool NodeStreamSender::prepare(const NodeStreamConfig &config, int width, int height) {
+    if (!m_source.valid() || width <= 0 || height <= 0 || width > nodestream::kMaxDimension || height > nodestream::kMaxDimension)
+        return false;
+    bool didWork = false;
+    if (!m_configured || !(config == m_config)) {
+        if (!restart(config))
+            return false;
+        didWork = true;
+    }
+    if (!m_socketOk)
+        return false;
+
+    const nodestream::Format format = m_config.format == nodestream::Format::Auto
+                                          ? static_cast<nodestream::Format>(m_autoFormat.load())
+                                          : m_config.format;
+    if (static_cast<uint8_t>(format) != m_nextFormat || width != m_nextWidth || height != m_nextHeight) {
+        if (!m_encoder.prepare(format, width, height))
+            return false;
+        // Auto switches to BC3 when the image has alpha, so that program is built as well.
+        if (m_config.format == nodestream::Format::Auto && format == nodestream::Format::BC1)
+            m_encoder.prepare(nodestream::Format::BC3, width, height);
+        const size_t size = NodeStreamEncoder::outputSize(format, width, height);
+        std::lock_guard<std::mutex> lock(m_mutex);
+        for (Slot &slot : m_slots) {
+            if (slot.state == Free && !ensureSlotCapacity(slot, size))
+                return false;
+        }
+        m_nextFormat = static_cast<uint8_t>(format);
+        m_nextWidth = width;
+        m_nextHeight = height;
+        didWork = true;
+    }
+    return didWork;
+}
+
 void NodeStreamSender::stopThread() {
     if (m_thread.joinable()) {
         {
@@ -339,6 +386,9 @@ bool NodeStreamSender::captureAndSend(const NodeStreamConfig &config) {
                                           : m_config.format;
     if (!ensureSlotCapacity(*slot, NodeStreamEncoder::outputSize(format, width, height)))
         return false;
+    m_nextFormat = static_cast<uint8_t>(format);
+    m_nextWidth = width;
+    m_nextHeight = height;
     if (!m_encoder.encode(texture, width, height, format, slot->buffer))
         return false;
 

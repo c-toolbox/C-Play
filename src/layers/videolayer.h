@@ -35,6 +35,13 @@ public:
 
     void updateFbo();
 
+protected:
+    // True on the master. On a node: a frame of the current load was drawn into the FBO.
+    // Part of ready() on the nodes, whose render loop stops preloading a ready layer: a
+    // preloaded layer then has its FBO and first frame before it fades up, so the fade-up
+    // frame does not have to allocate the FBO and set up mpv's renderer.
+    bool nodeFrameReady() const;
+
 private:
     // Index of texId among the primary (0) and ping-pong (1) textures, or -1. Needs m_readMutex.
     int bufferIndex(unsigned int texId) const;
@@ -49,6 +56,9 @@ private:
 
     // Primary FBO texture (always tracks the texture attached to m_data.fboId)
     unsigned int m_primaryTexId = 0;
+
+    // MpvData::loadCount of the last frame drawn into the FBO, -1 = none (see nodeFrameReady()).
+    int m_renderedLoadCount = -1;
 
     // Ping-pong resources (master only)
     unsigned int m_pingPongFboId = 0;

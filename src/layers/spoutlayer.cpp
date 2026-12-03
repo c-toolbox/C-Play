@@ -100,6 +100,7 @@ void SpoutLayer::cleanup() {
 		renderData.texId = 0;
 		renderData.width = 0;
 		renderData.height = 0;
+		m_hasFrame = false;
 		// Release the receiver
 		m_receiver->ReleaseReceiver();
 		// Release the library on exit
@@ -121,11 +122,13 @@ void SpoutLayer::initialize() {
 void SpoutLayer::update(bool updateRendering) {
     resolveSender();
     if (updateMasterPlaceholder()) return;
-	if (!ready()) {
+	if (!senderAvailable()) {
 		return;
 	}
 
-	if (updateRendering) {
+	// Nodes: a preloaded (not yet visible) layer also receives until a frame is in the
+	// texture, since the node render loop stops updating a ready layer until it fades up.
+	if (updateRendering || (!isMaster() && !m_hasFrame)) {
 		updateFrame();
 	}
 }
@@ -140,6 +143,7 @@ bool SpoutLayer::resolveSender() {
         sender = filepath();
     setMasterPlaceholder(placeholder);
     if (sender != m_resolvedSender) {
+        m_hasFrame = false;
         if (m_receiver) {
             m_receiver->ReleaseReceiver();
             if (!sender.empty()) m_receiver->SetReceiverName(sender.c_str());
@@ -153,7 +157,7 @@ void SpoutLayer::updateFrame() {
     resolveSender();
     if (updateMasterPlaceholder()) return;
 	// Let's recieve image or audio
-	if (m_receiver && ready()) {
+	if (m_receiver && senderAvailable()) {
 		unsigned int width = m_receiver->GetSenderWidth();
 		unsigned int height = m_receiver->GetSenderHeight();
 		// If IsUpdated() returns true, the sender size has changed
@@ -181,6 +185,7 @@ void SpoutLayer::updateFrame() {
 		// so the receive texture is kept apart from the one shown.
 		if (m_receiver->ReceiveTexture(m_receiveTexId, GL_TEXTURE_2D, true)) {
 			publishTextureFence();
+			m_hasFrame = true;
 			renderData.texId = m_subdivision->filterControlFrame(m_receiveTexId, renderData.width, renderData.height);
 			m_subdivision->updateSubLayers(renderData.texId, renderData.width, renderData.height);
 		}
@@ -190,6 +195,11 @@ void SpoutLayer::updateFrame() {
 bool SpoutLayer::ready() const {
     if (masterPlaceholderEnabled())
         return masterPlaceholderReady();
+    // A node is ready once a frame is in the texture (see update()).
+    return senderAvailable() && (isMaster() || m_hasFrame);
+}
+
+bool SpoutLayer::senderAvailable() const {
 	if (!captureTargetIsLocal() || !m_receiver || m_resolvedSender.empty())
 		return false;
 

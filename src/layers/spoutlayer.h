@@ -53,7 +53,11 @@ public:
 
 private:
     bool resolveSender();
+    // The resolved sender exists (or is connected) - ready() without the node's first-frame wait.
+    bool senderAvailable() const;
     std::string m_resolvedSender;
+    // A frame of the current sender was received. Nodes report ready only then (see update()).
+    bool m_hasFrame = false;
     void GenerateTexture(unsigned int& id, int width, int height);
 
     SPOUTLIBRARY* m_receiver;

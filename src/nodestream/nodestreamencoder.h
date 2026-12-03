@@ -30,6 +30,10 @@ public:
     // Compresses the texture and copies the result into dstBuffer at offset 0.
     bool encode(GLuint texture, int width, int height, nodestream::Format format, GLuint dstBuffer);
 
+    // Builds the program and allocates the buffers for this format and size ahead of the
+    // first encode, which then has no setup left. Returns false when the program failed.
+    bool prepare(nodestream::Format format, int width, int height);
+
     // GPU time of a recent encode in milliseconds, or a negative value when unknown.
     double lastGpuTimeMs() const;
 
@@ -38,6 +42,7 @@ public:
 private:
     GLuint program(nodestream::Format format);
     void collectTimerQueries();
+    void ensureBuffers(size_t dataSize);
 
     GLuint m_programs[4] = {0, 0, 0, 0};
     bool m_programFailed[4] = {false, false, false, false};

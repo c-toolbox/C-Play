@@ -328,6 +328,20 @@ bool NdiSender::captureAndSend() {
                               /*bInvert=*/false);
 }
 
+bool NdiSender::prepare() {
+    if (!m_enabled || !m_source.valid() || m_senderCreated)
+        return false;
+
+    const int width = m_source.width();
+    const int height = m_source.height();
+    if (width <= 0 || height <= 0)
+        return false;
+
+    // The transfer format follows the request; the first frame switches it with UpdateSender
+    // (which keeps the NDI sender and its receivers) if the GPU conversion is unavailable.
+    return createOrUpdateSender(width, height, m_gpuConversionRequested);
+}
+
 void NdiSender::cleanupGL() {
     m_gpuConversion.cleanup();
     releasePbos();
@@ -355,6 +369,10 @@ unsigned char *NdiSender::readPixels(unsigned int, int, int, bool) {
 }
 
 bool NdiSender::captureAndSend() {
+    return false;
+}
+
+bool NdiSender::prepare() {
     return false;
 }
 

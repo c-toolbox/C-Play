@@ -14,6 +14,8 @@
 #include <cstring>
 #include <climits>
 #include <cmath>
+#include <chrono>
+#include <format>
 #include <utils/texturesubdivision.h>
 #include <layers/texturelayer.h>
 #include <audio/portaudiolock.h>
@@ -160,6 +162,7 @@ void NdiLayer::cleanup() {
     NDIreceiver.SetAudio(false);
     NDIreceiver.ReleaseReceiver();
     m_hasCapturedImage = false;
+    m_nodeWarmedUp = false;
     m_gpuConversion.cleanup();
     m_receiveFormatConfigured = false;
 
@@ -223,6 +226,24 @@ void NdiLayer::releaseReceiver() {
     // Keeps the audio setting and the texture, so receiving resumes where it left off.
     NDIreceiver.ReleaseReceiver();
     m_hasCapturedImage = false;
+    m_nodeWarmedUp = false;
+    m_warmUpStartMs = 0;
+    m_warmUpStage = 0;
+    m_loggedShownCold = false;
+}
+
+namespace {
+int64_t ndiNowMs() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+} // namespace
+
+void NdiLayer::logWarmUpStage(int stage, const char *what) {
+    if (isMaster() || stage <= m_warmUpStage)
+        return;
+    m_warmUpStage = stage;
+    sgct::Log::Info(std::format("NdiLayer {} ({}): {} {} ms after the warm-up started, {}", identifier(), filepath(), what,
+                                ndiNowMs() - m_warmUpStartMs, alpha() > 0.f ? "while shown" : "while hidden (preload)"));
 }
 
 bool NdiLayer::updateNodesOnlyPlaceholder() {
@@ -251,6 +272,19 @@ void NdiLayer::update(bool updateRendering) {
     if (updateNodesOnlyPlaceholder())
         return;
 
+    if (!isMaster() && !m_nodeWarmedUp) {
+        if (m_warmUpStartMs == 0) {
+            m_warmUpStartMs = ndiNowMs();
+            sgct::Log::Info(std::format("NdiLayer {} ({}): warm-up started {}", identifier(), filepath(),
+                                        alpha() > 0.f ? "while shown" : "while hidden (preload)"));
+        }
+        if (alpha() > 0.f && !m_loggedShownCold) {
+            m_loggedShownCold = true;
+            sgct::Log::Info(std::format("NdiLayer {} ({}): shown before warmed up, {} ms after the warm-up started (stage {})",
+                                        identifier(), filepath(), ndiNowMs() - m_warmUpStartMs, m_warmUpStage));
+        }
+    }
+
     // Check sender amount
     int senders = NdiFinder::instance().findSenders();
     if (senders < 1) {
@@ -268,6 +302,7 @@ void NdiLayer::update(bool updateRendering) {
         return;
     }
 
+    logWarmUpStage(1, "sender found");
     NDIreceiver.SetSenderName(filepath());
 
     // Check for receiver creation
@@ -279,10 +314,20 @@ void NdiLayer::update(bool updateRendering) {
     else {
         m_isReady = true;
     }
+    logWarmUpStage(2, "receiver open");
 
     // Let's recieve image or audio
     if (m_isReady) {
-        ReceiveData(updateRendering);
+        // Nodes: a preloaded (not yet visible) layer keeps receiving video until it is warmed up,
+        // i.e. the frame synchronizer runs and the texture holds a frame. The node render loop
+        // stops updating a ready layer until it fades up, and the frame synchronizer then keeps
+        // the latest frame, so the first visible frame is live video instead of no texture.
+        ReceiveData(updateRendering || (!isMaster() && !m_nodeWarmedUp));
+        m_nodeWarmedUp = m_hasCapturedImage && NDIreceiver.FrameSyncOn();
+        if (m_hasCapturedImage)
+            logWarmUpStage(3, "first image");
+        if (m_nodeWarmedUp)
+            logWarmUpStage(4, "warmed up");
     }
 }
 
@@ -301,7 +346,9 @@ void NdiLayer::updateFrame() {
 bool NdiLayer::ready() const {
     if (masterPlaceholderEnabled())
         return masterPlaceholderReady();
-    return m_isReady;
+    // A node only reports ready once warmed up (see update()); otherwise its render loop
+    // would stop preloading, and show the layer at fade-up, before the first frame arrived.
+    return m_isReady && (isMaster() || m_nodeWarmedUp);
 }
 
 bool NdiLayer::hasTexture() const {

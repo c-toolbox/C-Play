@@ -618,7 +618,12 @@ public:
     // changed and the nodes may have to swap between NodeStreamLayer and NdiLayer.
     void markNodeStreamLayerForResync();
     // Encodes and queues the layer texture. Must be called on the render thread.
-    void updateNodeStreamOutput();
+    // preloadAll: the global "preload layers" setting (like shouldPreLoad() for every layer).
+    void updateNodeStreamOutput(bool preloadAll = false);
+    // Master: a hidden, preloaded layer that streams to the nodes but has no texture yet. It is
+    // updated until it has one, so that the stream can be prepared at its size (see updateNodeStreamOutput()).
+    // Some layers report ready before that, e.g. a web page that loaded but has not painted yet.
+    bool nodeStreamNeedsPreloadFrame() const;
     // Stops the stream and releases its OpenGL resources. Requires a current context.
     void cleanupNodeStreamOutput();
 

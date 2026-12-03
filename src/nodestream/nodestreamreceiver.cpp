@@ -281,6 +281,16 @@ void NodeStreamReceiver::reallocateSlot(Slot &slot, size_t capacity) {
     slot.capacity = capacity;
 }
 
+void NodeStreamReceiver::reserve(size_t frameSize) {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    for (const Slot &slot : m_slots) {
+        if (slot.capacity < frameSize) {
+            m_requiredCapacity = std::max(m_requiredCapacity, frameSize);
+            return;
+        }
+    }
+}
+
 void NodeStreamReceiver::serviceGL() {
     std::lock_guard<std::mutex> lock(m_mutex);
     for (Slot &slot : m_slots) {

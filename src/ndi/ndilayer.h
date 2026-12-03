@@ -109,6 +109,14 @@ private:
     int PboIndex = 0;         // Index used for asynchronous pixel load
     int NextPboIndex = 0;
     bool m_hasCapturedImage = false;
+    // Node: the frame synchronizer runs and a frame was uploaded (see update()).
+    bool m_nodeWarmedUp = false;
+    // Diagnostics of the node warm-up: when it started, the last stage logged (1 sender found,
+    // 2 receiver open, 3 first image, 4 warmed up), and whether "shown before warmed up" was logged.
+    int64_t m_warmUpStartMs = 0;
+    int m_warmUpStage = 0;
+    bool m_loggedShownCold = false;
+    void logWarmUpStage(int stage, const char *what);
     bool m_isReady = false;
     bool m_isAudioEnabled = false;
     bool m_typePropertiesDecoded = false;

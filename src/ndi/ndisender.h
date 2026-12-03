@@ -88,6 +88,11 @@ public:
     // Must be called with the OpenGL context of the source current.
     bool captureAndSend();
 
+    // Creates the NDI sender at the source size without sending a frame, so receivers can
+    // discover and connect to it ahead of the first frame. Returns true when it was created.
+    // Must be called with the OpenGL context of the source current.
+    bool prepare();
+
     // Releases the OpenGL resources. Must be called with a current context.
     void cleanupGL();
 

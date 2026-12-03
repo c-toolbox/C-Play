@@ -23,6 +23,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <format>
 #include <map>
 #ifdef AUDIO_LAYER
 #include "audiosettings.h"
@@ -2757,7 +2758,7 @@ bool BaseLayer::nodeStreamOutputIsSending() const {
 #endif
 }
 
-void BaseLayer::updateNodeStreamOutput() {
+void BaseLayer::updateNodeStreamOutput(bool preloadAll) {
 #ifdef NODE_STREAM_SUPPORT
     if (!isMaster())
         return;
@@ -2767,8 +2768,19 @@ void BaseLayer::updateNodeStreamOutput() {
         return;
     }
 
-    if (!shouldUpdate() || !hasTexture() || textureId() == 0 || width() <= 0 || height() <= 0)
+    if (!hasTexture() || textureId() == 0 || width() <= 0 || height() <= 0)
         return;
+
+    // A hidden layer that is preloaded prepares the stream without sending anything: the sender
+    // (socket, thread, encoder, buffers) is set up here instead of on the fade-up frame, and the
+    // nodes get the format and size in the sync data, so they join the stream and allocate their
+    // buffers and texture ahead (see NodeStreamLayer::update()). The first frame is sent at fade-up.
+    bool prepareOnly = false;
+    if (!shouldUpdate()) {
+        if (!(shouldPreLoad() || preloadAll) || !ready())
+            return;
+        prepareOnly = true;
+    }
 
     if (nodeStreamUseNdiEffective()) {
         // NDI mode: the nodes receive this layer with an automatically created NDI layer.
@@ -2800,7 +2812,16 @@ void BaseLayer::updateNodeStreamOutput() {
         }
 
         // Only the render thread replaces the sender, so it can be used without the lock here.
-        m_nodeStreamNdiSender->captureAndSend();
+        // A hidden preloaded layer only creates the NDI sender: the source is advertised and its
+        // name synced, so the nodes discover it and connect their receiver ahead of the fade-up
+        // (NDI discovery of a new source takes seconds), while no frame is sent.
+        if (prepareOnly) {
+            if (m_nodeStreamNdiSender->prepare())
+                sgct::Log::Info(std::format("Node stream: NDI source \"{}\" of layer {} advertised while hidden",
+                                            m_nodeStreamNdiSender->ndiName(), identifier()));
+        } else {
+            m_nodeStreamNdiSender->captureAndSend();
+        }
 
         // The full NDI name (including the machine name) is only known once the sender
         // was created lazily. Re-sync the layer once it appears or changes, so the nodes
@@ -2847,7 +2868,21 @@ void BaseLayer::updateNodeStreamOutput() {
     config.streamId = m_identifier;
 
     // Only the render thread replaces the sender, so it can be used without the lock here.
+    if (prepareOnly) {
+        if (m_nodeStreamSender->prepare(config, width(), height()))
+            sgct::Log::Info(std::format("Node stream: prepared layer {} ({}x{}) while hidden", identifier(), width(), height()));
+        return;
+    }
     m_nodeStreamSender->captureAndSend(config);
+#endif
+}
+
+bool BaseLayer::nodeStreamNeedsPreloadFrame() const {
+#ifdef NODE_STREAM_SUPPORT
+    return isMaster() && nodeStreamOutputEnabled() && !masterPlaceholderEnabled() && !shouldUpdate()
+           && (!hasTexture() || textureId() == 0);
+#else
+    return false;
 #endif
 }
 
@@ -2955,6 +2990,10 @@ void BaseLayer::encodeNodeStreamTypeAlways(std::vector<std::byte>& data) const {
     uint32_t sessionId = 0;
     uint32_t targetFrameId = 0;
     bool sending = false;
+    // The format and size of the next frame, so that the nodes can allocate before it arrives.
+    uint8_t nextFormat = 0;
+    int nextWidth = 0;
+    int nextHeight = 0;
     const int64_t guardNs = static_cast<int64_t>(std::max(nodeStreamSettings().latencyGuardMs, 0)) * 1'000'000;
     {
         std::lock_guard<std::mutex> lock(m_nodeStreamMutex);
@@ -2962,11 +3001,17 @@ void BaseLayer::encodeNodeStreamTypeAlways(std::vector<std::byte>& data) const {
             sessionId = m_nodeStreamSender->sessionId();
             targetFrameId = m_nodeStreamSender->targetFrameId(guardNs);
             sending = m_nodeStreamSender->isSending();
+            nextFormat = static_cast<uint8_t>(m_nodeStreamSender->nextFormat());
+            nextWidth = m_nodeStreamSender->nextWidth();
+            nextHeight = m_nodeStreamSender->nextHeight();
         }
     }
     sgct::serializeObject(data, sessionId);
     sgct::serializeObject(data, targetFrameId);
     sgct::serializeObject(data, sending);
+    sgct::serializeObject(data, nextFormat);
+    sgct::serializeObject(data, nextWidth);
+    sgct::serializeObject(data, nextHeight);
 #else
     (void)data;
 #endif

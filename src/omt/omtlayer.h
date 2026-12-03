@@ -79,6 +79,8 @@ private:
 
     omt_receive_t* m_receiver = nullptr;
     bool m_isReady = false;
+    // A frame of the current receiver is in the texture. Nodes report ready only then (see update()).
+    bool m_hasFrame = false;
 
     // Audio members
     PaStreamParameters m_audioOutputParameters;

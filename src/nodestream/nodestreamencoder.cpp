@@ -383,18 +383,7 @@ double NodeStreamEncoder::lastGpuTimeMs() const {
     return m_lastGpuTimeMs;
 }
 
-bool NodeStreamEncoder::encode(GLuint texture, int width, int height, nodestream::Format format, GLuint dstBuffer) {
-    if (texture == 0 || dstBuffer == 0 || width <= 0 || height <= 0)
-        return false;
-
-    const GLuint prog = program(format);
-    if (!prog)
-        return false;
-
-    const size_t dataSize = nodestream::frameBytes(format, width, height);
-    const uint32_t blocksX = nodestream::blocksAcross(width);
-    const uint32_t blocksY = nodestream::blocksAcross(height);
-
+void NodeStreamEncoder::ensureBuffers(size_t dataSize) {
     if (m_blockBufferSize < dataSize) {
         if (m_blockBuffer)
             glDeleteBuffers(1, &m_blockBuffer);
@@ -408,13 +397,36 @@ bool NodeStreamEncoder::encode(GLuint texture, int width, int height, nodestream
         glBindBuffer(GL_SHADER_STORAGE_BUFFER, m_alphaBuffer);
         glBufferData(GL_SHADER_STORAGE_BUFFER, sizeof(GLuint), nullptr, GL_DYNAMIC_COPY);
     }
+    if (!m_queries[0])
+        glGenQueries(kQueryCount * 2, m_queries);
+}
+
+bool NodeStreamEncoder::prepare(nodestream::Format format, int width, int height) {
+    if (width <= 0 || height <= 0 || !program(format))
+        return false;
+    ensureBuffers(nodestream::frameBytes(format, width, height));
+    glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
+    return true;
+}
+
+bool NodeStreamEncoder::encode(GLuint texture, int width, int height, nodestream::Format format, GLuint dstBuffer) {
+    if (texture == 0 || dstBuffer == 0 || width <= 0 || height <= 0)
+        return false;
+
+    const GLuint prog = program(format);
+    if (!prog)
+        return false;
+
+    const size_t dataSize = nodestream::frameBytes(format, width, height);
+    const uint32_t blocksX = nodestream::blocksAcross(width);
+    const uint32_t blocksY = nodestream::blocksAcross(height);
+
+    ensureBuffers(dataSize);
     const GLuint zero = 0;
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, m_alphaBuffer);
     glBufferSubData(GL_SHADER_STORAGE_BUFFER, 0, sizeof(GLuint), &zero);
     glBindBuffer(GL_SHADER_STORAGE_BUFFER, 0);
 
-    if (!m_queries[0])
-        glGenQueries(kQueryCount * 2, m_queries);
     collectTimerQueries();
     const int query = m_queryIndex;
     const bool timeThisFrame = !m_queryPending[query];

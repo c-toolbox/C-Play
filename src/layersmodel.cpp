@@ -3093,7 +3093,7 @@ void LayersModel::decodeTrack(const QJsonObject &o, LayerTimeline &track) const 
     }
 }
 
-bool LayersModel::runRenderOnLayersThatShouldUpdate(bool updateRendering, bool preload) {
+bool LayersModel::runRenderOnLayersThatShouldUpdate(bool updateRendering, bool preload, bool outputsOnly) {
     bool statusHasUpdated = false;
     // The GUI thread adds/removes layers here (drag-and-drop), which used to realloc
     // m_layers underneath this loop: the render thread kept a reference into the freed
@@ -3101,10 +3101,14 @@ bool LayersModel::runRenderOnLayersThatShouldUpdate(bool updateRendering, bool p
     std::lock_guard<std::recursive_mutex> layersLock(m_layersMutex);
     for (int i = 0; i < m_layers.size(); i++) {
         auto& layer = m_layers[i].first;
+        if (outputsOnly && layer
+            && !(layer->shouldUpdate() && (layer->nodeStreamOutputEnabled() || layer->ndiOutputEnabled())))
+            continue;
         if (layer && layer->isEnabled()) {
             if (layer->shouldUpdate()
                 || (preload && !layer->ready()) 
                 || (layer->shouldPreLoad() && !layer->ready())
+                || ((layer->shouldPreLoad() || preload) && layer->nodeStreamNeedsPreloadFrame())
                 || m_draggedLayersAwaitingGridGuess.contains(layer.get())) {
                 if (!layer->hasInitialized()) {
                     layer->initialize();
@@ -3134,7 +3138,7 @@ bool LayersModel::runRenderOnLayersThatShouldUpdate(bool updateRendering, bool p
             // previously allocated resources, when the mode is off.
             layer->updateNdiOutput();
             // Same for streaming the texture to the nodes.
-            layer->updateNodeStreamOutput();
+            layer->updateNodeStreamOutput(preload);
             if (m_layers.size() > i && m_layers[i].first->type() != BaseLayer::REST) {
                 int currentStatus = m_layers[i].second;
                 if (layer && layer->type() == BaseLayer::TCP) {

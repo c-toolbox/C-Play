@@ -81,6 +81,11 @@ public:
     // socket and starts a new session when the config changed.
     bool captureAndSend(const NodeStreamConfig &config);
 
+    // Sets up everything captureAndSend needs for this size (socket, worker thread, encoder,
+    // staging buffers) without encoding or sending anything. For a hidden, preloaded layer.
+    // Returns true when it did any work, false when already prepared or on failure.
+    bool prepare(const NodeStreamConfig &config, int width, int height);
+
     // Stops the worker thread and releases all OpenGL resources.
     void cleanupGL();
 
@@ -90,6 +95,12 @@ public:
     // backwards within a session.
     uint32_t targetFrameId(int64_t guardNs);
     nodestream::Format activeFormat() const;
+    // The format and size the next frame is sent with (0 until prepared or captured), so that
+    // the nodes can allocate their buffers before it arrives.
+    nodestream::Format nextFormat() const;
+    int nextWidth() const;
+    int nextHeight() const;
+
 
 private:
     enum SlotState : int {
@@ -161,6 +172,10 @@ private:
     int64_t m_lastCaptureNs = 0;
     std::atomic<uint8_t> m_autoFormat = static_cast<uint8_t>(nodestream::Format::BC1);
     int m_framesWithoutAlpha = 0;
+    std::atomic<uint8_t> m_nextFormat = 0;
+    std::atomic<int> m_nextWidth = 0;
+    std::atomic<int> m_nextHeight = 0;
+
 
     // Send thread only.
     uint32_t m_nextFrameId = 0;

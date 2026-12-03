@@ -707,6 +707,7 @@ void MpvLayer::initializeAndLoad(std::string filePath) {
 void MpvLayer::unload() {
     if (m_data.loadedFile.empty())
         return;
+    m_data.loadCount++;
 
     sgct::Log::Info(std::format("Unloading file from mpv: {}", m_data.loadedFile));
     if (m_data.mpvInitialized && m_data.handle) {
@@ -1107,6 +1108,7 @@ void MpvLayer::decodeTypeProperties(const std::vector<std::byte>& data, unsigned
 void MpvLayer::loadFile(std::string filePath, bool reload) {
     if (m_data.mpvInitialized && !filePath.empty() && (reload || m_data.loadedFile != filePath)) {
         sgct::Log::Info(std::format("Loading new file with mpv: {}", filePath));
+        m_data.loadCount++;
         m_data.reconfigs = 0;
         m_data.updateRendering = false;
         {

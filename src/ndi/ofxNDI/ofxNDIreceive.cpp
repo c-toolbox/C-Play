@@ -328,14 +328,15 @@ bool ofxNDIreceive::FindSenders(int& sendercount)
 	// If a finder was created, use it to find senders on the network
 	if (pNDI_find) {
 		//
-		// This may be called for every frame so has to be fast.
+		// This is called several times per rendered frame by every visible NDI layer
+		// (NdiLayer::update, OpenReceiver, ReceiveImageOnlyFrameSync), so it must not block.
+		// A 1 msec find_wait_for_sources() here stalled the render thread at least 1 ms per
+		// call - more with the default Windows timer resolution - which made the nodes drop
+		// frames as soon as an NDI layer faded up. Without a timeout the current sources are
+		// returned every call; the comparison below still only rebuilds the list on a change.
+		// The sender names as well as the sender count are saved locally.
 		//
-		// Specify a delay (1 msec) so that p_sources is returned only for a network change.
-		// If there was no network change, p_sources is NULL and no_sources = 0 
-		// and can't be used for other functions, so the sender names as well as 
-		// the sender count need to be saved locally.
-		// 
-		p_sources = FindGetSources(pNDI_find, &nsources, 1);
+		p_sources = FindGetSources(pNDI_find, &nsources, 0);
 		if (p_sources) {
 			std::vector<std::string> updatedSenders;
 			for (int i = 0; i < (int)nsources; i++) {

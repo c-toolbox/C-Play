@@ -369,7 +369,9 @@ public:
     QJsonObject encodeLayerToJSON(const std::shared_ptr<BaseLayer> &layer, const QStringList &forRelativePaths);
     int decodeLayerFromJSON(const QJsonObject &o, const QStringList &forRelativePaths);
 
-    bool runRenderOnLayersThatShouldUpdate(bool updateRendering, bool preload);
+    // outputsOnly: only the shown layers that send their texture to the nodes or as NDI
+    // (used while SlidesModel::pauseLayerUpdate() pauses the other layers).
+    bool runRenderOnLayersThatShouldUpdate(bool updateRendering, bool preload, bool outputsOnly = false);
 
     // ---- Timeline --------------------------------------------------------
 

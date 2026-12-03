@@ -98,6 +98,9 @@ public:
         unsigned int fboId = 0;
         int reconfigs = 0;
         int reconfigsBeforeUpdate = 0;
+        // Incremented by every loadFile() and unload(), so a frame drawn for an earlier load
+        // is not taken for one of the current load (see VideoLayer::nodeFrameReady()).
+        int loadCount = 0;
         int advancedControl = 0;
         int eofMode = -1;
         int eofMode_Dec = -1;

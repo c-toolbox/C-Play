@@ -62,5 +62,6 @@ bool YoutubeLayer::ready() const {
     // an error (MPV_EVENT_END_FILE reason=error - e.g. an invalid URL, a removed video, or a
     // missing yt-dlp on this machine) is never "ready", so the layer status drops to 0 and
     // the LayerView error overlay is shown instead of a frozen frame.
-    return !m_data.loadedFile.empty() && !m_data.loadFailed && m_data.updateRendering;
+    // Nodes also wait for the first drawn frame (see VideoLayer::nodeFrameReady()).
+    return !m_data.loadedFile.empty() && !m_data.loadFailed && m_data.updateRendering && nodeFrameReady();
 }

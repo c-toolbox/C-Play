@@ -166,6 +166,7 @@ void OmtLayer::releaseReceiver() {
         omt_receive_destroy(m_receiver);
         m_receiver = nullptr;
     }
+    m_hasFrame = false;
 }
 
 bool OmtLayer::updateNodesOnlyPlaceholder() {
@@ -198,6 +199,7 @@ void OmtLayer::update(bool updateRendering) {
             omt_receive_destroy(m_receiver);
             m_receiver = nullptr;
         }
+        m_hasFrame = false;
         return;
     }
 
@@ -224,8 +226,10 @@ void OmtLayer::update(bool updateRendering) {
         m_isReady = true;
     }
 
-    // Receive video frame
-    if (updateRendering) {
+    // Receive video frame. Nodes: a preloaded (not yet visible) layer also receives until a
+    // frame is in the texture, since the node render loop stops updating a ready layer until
+    // it fades up - the fade-up then shows video instead of setting up the texture first.
+    if (updateRendering || (!isMaster() && !m_hasFrame)) {
         updateFrame();
     }
 
@@ -279,6 +283,7 @@ void OmtLayer::updateFrame() {
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, width, height,
         GL_BGRA, GL_UNSIGNED_BYTE, frame->Data);
     publishTextureFence();
+    m_hasFrame = true;
 
     m_subdivision->updateSubLayers(renderData.texId, renderData.width, renderData.height);
 }
@@ -428,7 +433,8 @@ PaDeviceIndex OmtLayer::GetChosenApplicationAudioDevice() {
 bool OmtLayer::ready() const {
     if (masterPlaceholderEnabled())
         return masterPlaceholderReady();
-    return m_isReady;
+    // A node is ready once a frame is in the texture (see update()).
+    return m_isReady && (isMaster() || m_hasFrame);
 }
 
 bool OmtLayer::hasTexture() const {

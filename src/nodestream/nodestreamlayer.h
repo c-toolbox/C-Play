@@ -35,6 +35,9 @@ public:
 private:
     void ensureReceiver();
     bool upload(const NodeStreamReceiver::Frame &frame);
+    void allocateTexture(nodestream::Format format, int width, int height);
+    // Allocates the receive buffers and the texture for the master's next frame while hidden.
+    void prepareForNextFrame();
 
     std::unique_ptr<NodeStreamReceiver> m_receiver;
 
@@ -48,6 +51,11 @@ private:
     uint32_t m_sessionId = 0;
     uint32_t m_targetFrameId = 0;
     bool m_masterSending = false;
+    // The format and size of the master's next frame (0 when unknown), to allocate ahead.
+    uint8_t m_nextFormat = 0;
+    int m_nextWidth = 0;
+    int m_nextHeight = 0;
+
 
     // Receiver state.
     std::string m_activeGroup;
@@ -67,6 +75,10 @@ private:
     uint32_t m_lastUploadedSession = 0;
     uint32_t m_lastUploadedFrameId = 0;
     int64_t m_lastCompleteUploadNs = 0;
+    // Diagnostics: when the receiver was started, and whether "shown without a frame" was logged.
+    int64_t m_receiverStartNs = 0;
+    bool m_loggedShownWithoutFrame = false;
+    bool m_loggedPrepared = false;
 };
 
 #endif // NODESTREAMLAYER_H

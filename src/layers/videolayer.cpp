@@ -106,6 +106,7 @@ void VideoLayer::cleanup() {
         m_primaryTexId = 0;
         renderData.texId = 0;
     }
+    m_renderedLoadCount = -1;
 
     if (m_pingPongCreated) {
         m_pingPongCreated = false;
@@ -119,9 +120,19 @@ void VideoLayer::update(bool updateRendering) {
     MpvLayer::update(updateRendering);
 
     if (!updateRendering) {
-        std::lock_guard<std::mutex> lock(m_updateFrameMutex);
-        applyPendingVideoSize();
+        {
+            std::lock_guard<std::mutex> lock(m_updateFrameMutex);
+            applyPendingVideoSize();
+        }
+        // Nodes: once mpv has the first video frame, draw it so the layer is warmed up
+        // (see nodeFrameReady()). Virtual, so Stream/YouTube filter it like any frame.
+        if (!isMaster() && !m_data.loadedFile.empty() && m_data.updateRendering && !nodeFrameReady())
+            updateFrame();
     }
+}
+
+bool VideoLayer::nodeFrameReady() const {
+    return isMaster() || m_renderedLoadCount == m_data.loadCount;
 }
 
 void VideoLayer::updateFrame() {
@@ -179,6 +190,7 @@ void VideoLayer::updateFrame() {
             mpv_render_context_render(m_data.renderContext, params);
         }
         m_redrawNeeded = false;
+        m_renderedLoadCount = m_data.loadCount;
 
         // Swap ping-pong buffers: the just-rendered buffer becomes the display
         // buffer and the previously displayed buffer becomes the next render target.
@@ -275,7 +287,7 @@ void VideoLayer::applyPendingVideoSize() {
 }
 
 bool VideoLayer::ready() const {
-    return !m_data.loadedFile.empty() && m_data.updateRendering;
+    return !m_data.loadedFile.empty() && m_data.updateRendering && nodeFrameReady();
 }
 
 unsigned int VideoLayer::textureInternalFormat() const {

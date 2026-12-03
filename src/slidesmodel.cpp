@@ -1809,16 +1809,17 @@ void SlidesModel::runRenderOnLayersThatShouldUpdate(bool updateRendering) {
     CaptureLayer::processPendingGLCleanup();
 #endif
 
-    if (pauseLayerUpdate()) {
-        return;
-    }
+    // A slide fade pauses the layer updates, so they do not hold up the fade. The shown layers
+    // that send their texture to the nodes (node stream, or NDI) are still updated: the nodes
+    // only get their frames from here, and would otherwise show nothing until the fade is done.
+    const bool outputsOnly = pauseLayerUpdate();
 
     const bool preload = preLoadLayers();
 
     // Master slide: m_masterSlide is a stable member, never removed from the model
     // while the app runs, so it is safe to use directly from the render thread.
     if (m_masterSlide) {
-        m_masterSlide->runRenderOnLayersThatShouldUpdate(updateRendering, preload);
+        m_masterSlide->runRenderOnLayersThatShouldUpdate(updateRendering, preload, outputsOnly);
     }
 
     // The slides themselves must not be reached through slide(i)/numberOfSlides():
@@ -1837,10 +1838,10 @@ void SlidesModel::runRenderOnLayersThatShouldUpdate(bool updateRendering) {
         return;
     }
     for (int i = 0; i < slides.size(); i++) {
-        if (pauseLayerUpdate()) {
+        if (pauseLayerUpdate() && !outputsOnly) {
             break;
         }
-        if (slides[i] && slides[i]->runRenderOnLayersThatShouldUpdate(updateRendering, preload)) {
+        if (slides[i] && slides[i]->runRenderOnLayersThatShouldUpdate(updateRendering, preload, outputsOnly || pauseLayerUpdate())) {
             updateSlide(i);
         }
     }

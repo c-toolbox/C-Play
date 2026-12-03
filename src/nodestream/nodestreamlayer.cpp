@@ -73,6 +73,8 @@ void NodeStreamLayer::cleanup() {
     m_texHeight = 0;
     m_hasFrame = false;
     m_hasLastUploaded = false;
+    m_loggedShownWithoutFrame = false;
+    m_loggedPrepared = false;
     m_textureExact = false;
     m_activeGroup.clear();
     m_activePort = 0;
@@ -100,6 +102,7 @@ void NodeStreamLayer::ensureReceiver() {
     m_activeGroup = m_group;
     m_activePort = m_port;
     m_activeStreamId = m_streamId;
+    m_receiverStartNs = now;
     m_receiver->start(m_group, static_cast<uint16_t>(m_port), nodeInterfaceAddress(), m_streamId);
 }
 
@@ -108,6 +111,14 @@ void NodeStreamLayer::update(bool) {
     if (!m_receiver || !m_receiver->isRunning())
         return;
 
+    if (!m_hasFrame && alpha() > 0.f && !m_loggedShownWithoutFrame) {
+        m_loggedShownWithoutFrame = true;
+        sgct::Log::Info(std::format("NodeStreamLayer {}: shown without a frame, {:.0f} ms after the receiver started (master sending: {}, session {:08x}, target frame {})",
+                                    identifier(), static_cast<double>(nowNs() - m_receiverStartNs) / 1.0e6,
+                                    m_masterSending, m_sessionId, m_targetFrameId));
+    }
+
+    prepareForNextFrame();
     m_receiver->serviceGL();
 
     std::vector<NodeStreamReceiver::Frame> frames;
@@ -146,21 +157,12 @@ bool NodeStreamLayer::upload(const NodeStreamReceiver::Frame &frame) {
         // A partial frame or a delta on a fresh texture would show uninitialized blocks.
         if (!frame.complete || frame.baseFrameId != 0)
             return false;
-        if (m_texture)
-            glDeleteTextures(1, &m_texture);
-        glGenTextures(1, &m_texture);
+        allocateTexture(frame.format, frame.width, frame.height);
         glBindTexture(GL_TEXTURE_2D, m_texture);
-        glTexStorage2D(GL_TEXTURE_2D, 1, internalFormat, frame.width, frame.height);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        m_texFormat = frame.format;
-        m_texWidth = frame.width;
-        m_texHeight = frame.height;
     } else {
+        // A texture allocated ahead (see prepareForNextFrame()) has no content until a keyframe.
+        if (!m_hasFrame && (!frame.complete || frame.baseFrameId != 0))
+            return false;
         glBindTexture(GL_TEXTURE_2D, m_texture);
     }
 
@@ -208,12 +210,55 @@ bool NodeStreamLayer::upload(const NodeStreamReceiver::Frame &frame) {
     renderData.texId = m_texture;
     renderData.width = m_texWidth;
     renderData.height = m_texHeight;
+    if (!m_hasFrame) {
+        sgct::Log::Info(std::format("NodeStreamLayer {}: first frame {} ({}x{}, {}) {:.0f} ms after the receiver started, {}",
+                                    identifier(), frame.frameId, frame.width, frame.height,
+                                    frame.baseFrameId == 0 ? "keyframe" : "delta",
+                                    static_cast<double>(nowNs() - m_receiverStartNs) / 1.0e6,
+                                    alpha() > 0.f ? "while shown" : "while hidden (preload)"));
+    }
     if (!m_hasFrame || resized) {
         m_hasFrame = true;
         if (gridMode() == BaseLayer::GridMode::Plane)
             updatePlane();
     }
     return true;
+}
+
+void NodeStreamLayer::allocateTexture(nodestream::Format format, int width, int height) {
+    if (m_texture)
+        glDeleteTextures(1, &m_texture);
+    glGenTextures(1, &m_texture);
+    glBindTexture(GL_TEXTURE_2D, m_texture);
+    glTexStorage2D(GL_TEXTURE_2D, 1, glFormat(format), width, height);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    m_texFormat = format;
+    m_texWidth = width;
+    m_texHeight = height;
+}
+
+void NodeStreamLayer::prepareForNextFrame() {
+    if (!nodestream::isConcreteFormat(m_nextFormat) || m_nextWidth <= 0 || m_nextHeight <= 0
+        || m_nextWidth > nodestream::kMaxDimension || m_nextHeight > nodestream::kMaxDimension)
+        return;
+    const auto format = static_cast<nodestream::Format>(m_nextFormat);
+    m_receiver->reserve(nodestream::frameBytes(format, m_nextWidth, m_nextHeight));
+    if (m_hasFrame || (m_texture && format == m_texFormat && m_nextWidth == m_texWidth && m_nextHeight == m_texHeight))
+        return;
+    allocateTexture(format, m_nextWidth, m_nextHeight);
+    if (!m_loggedPrepared) {
+        m_loggedPrepared = true;
+        sgct::Log::Info(std::format("NodeStreamLayer {}: prepared for {}x{} {:.0f} ms after the receiver started, {}",
+                                    identifier(), m_nextWidth, m_nextHeight,
+                                    static_cast<double>(nowNs() - m_receiverStartNs) / 1.0e6,
+                                    alpha() > 0.f ? "while shown" : "while hidden (preload)"));
+    }
 }
 
 bool NodeStreamLayer::ready() const {
@@ -245,6 +290,9 @@ void NodeStreamLayer::decodeTypeAlways(const std::vector<std::byte> &data, unsig
     sgct::deserializeObject(data, pos, m_sessionId);
     sgct::deserializeObject(data, pos, m_targetFrameId);
     sgct::deserializeObject(data, pos, m_masterSending);
+    sgct::deserializeObject(data, pos, m_nextFormat);
+    sgct::deserializeObject(data, pos, m_nextWidth);
+    sgct::deserializeObject(data, pos, m_nextHeight);
 }
 
 void NodeStreamLayer::decodeTypeProperties(const std::vector<std::byte> &, unsigned int &) {
