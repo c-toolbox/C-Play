@@ -691,6 +691,26 @@ Kirigami.ApplicationWindow {
                     ToolTip.text: qsTr("When on, stepping to the next or previous slide (keys, clicker, presenter or remote) first sends this key to the page. The slide only changes when the page does not use the key, so a page with its own steps goes through them first. Alt+Right / Alt+Left step the slide without asking the page. A page can also step the slide itself by calling window.cplay.next() or window.cplay.previous() (while it is shown on the current slide).")
                 }
 
+                // Nodes that render the page themselves (Node stream off) keep its timing in step.
+                ToolButton {
+                    id: webSyncTimingButton
+
+                    visible: layerViewItem.layerTypeName === "Web" && !layerViewItem.layerNodeStreamOutputEnabled
+                    checkable: true
+                    checked: layerViewItem.layerWebSyncTiming
+                    focusPolicy: Qt.NoFocus
+                    icon.name: "chronometer"
+                    text: qsTr("Sync timing")
+
+                    onToggled: {
+                        layerViewItem.layerWebSyncTiming = checked;
+                        checked = Qt.binding(() => layerViewItem.layerWebSyncTiming);
+                    }
+
+                    ToolTip.visible: hovered
+                    ToolTip.text: qsTr("With Node stream off every node renders its own copy of the page. When on, the copies are kept in step even if the page was not written for C-Play: the page's clock (performance.now, requestAnimationFrame, Date.now) runs on C-Play's shared clock and starts on every node at the same moment, a little after the master has loaded the page; random numbers are the same on every node; video, audio, CSS animations and the scroll position follow the master. Close for most animated pages (within about a frame); a node that loads the page later joins it running. Timers, web workers, iframes and data the page fetches itself are not synced. Changing it reloads the page. Pages using window.cplay sync themselves either way.")
+                }
+
                 ToolButton {
                     id: nodeStreamButton
 

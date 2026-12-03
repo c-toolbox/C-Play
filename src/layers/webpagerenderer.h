@@ -38,12 +38,20 @@ public:
     Q_INVOKABLE void sync(const QString &json);
     // The newest shared state (JSON), empty when there is none.
     Q_INVOKABLE QString currentState() const;
+    // Timing sync: the master's page reports its media, animation and scroll positions (JSON).
+    Q_INVOKABLE void reportTiming(const QString &json);
+    // Timing sync: the pages' time 0 in master time (ms), 0 while it is not known.
+    Q_INVOKABLE double currentPageStart() const;
 
 Q_SIGNALS:
-    // The master's presentation time in milliseconds, at the moment of sending.
-    void clock(double masterMs);
+    // The master's presentation time in milliseconds at the moment of sending, and the master's
+    // wall clock minus it.
+    void clock(double masterMs, double wallOffsetMs);
     // A new shared state (JSON).
     void stateReceived(const QString &json);
+    // Timing sync: a new page start moment, and the master page's newest timing report.
+    void pageStart(double masterMs);
+    void timingReport(const QString &json);
 
 private:
     WebPageRenderer *m_renderer;
@@ -81,9 +89,17 @@ public:
     void setIsMaster(bool master);
 
     // The shared clock and state of window.cplay (see WebLayer).
-    void sendClock(double masterMs);
+    void sendClock(double masterMs, double wallOffsetMs);
     void setPageState(const QString &json);
     QString pageState() const;
+
+    // Timing sync for pages that do not use window.cplay (see WebLayer::syncPageTiming()): the
+    // page's clock follows the shared clock from the page start moment, and so on. Changing it
+    // reloads the page.
+    void setTimingSync(bool sync);
+    void setPageStart(double masterMs);
+    double pageStart() const;
+    void setTimingReport(const QString &json);
     // Shared states are at most this long (JSON characters).
     static constexpr int kMaxPageStateLength = 65536;
 
@@ -107,6 +123,8 @@ Q_SIGNALS:
     void pageSlideStepRequested(bool forward);
     // The page called window.cplay.sync(state): the state as JSON.
     void pageStateShared(const QString &json);
+    // Timing sync, master: the page's media, animation and scroll positions (JSON).
+    void pageTimingReported(const QString &json);
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
@@ -138,6 +156,8 @@ private:
     WebPageBridge *m_bridge = nullptr;
     bool m_isMaster = true;
     QString m_pageState;
+    bool m_timingSync = false;
+    double m_pageStart = 0;
     QTimer *m_timer = nullptr;
 
     unsigned int m_renderTexture = 0;

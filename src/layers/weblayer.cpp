@@ -9,6 +9,7 @@
 #include "webframeexchange.h"
 #include "webpagerenderer.h"
 
+#include <sgct/clustermanager.h>
 #include <sgct/opengl.h>
 #include <sgct/log.h>
 #include <sgct/shareddata.h>
@@ -27,8 +28,10 @@
 struct WebRendererHolder {
     WebPageRenderer *renderer = nullptr;
     uint64_t layerId = 0;
-    // The newest shared state handed to this machine's page, for a renderer started later.
+    // The newest shared state and page start moment handed to this machine's page, for a
+    // renderer started later.
     QString pageState;
+    double pageStartMs = 0;
     WebLayer::UnusedKeyHandler unusedKey;
     // A slide step key waiting for the page's answer (offerSlideStep()).
     int stepKey = 0;
@@ -59,8 +62,8 @@ constexpr int64_t kInputResendMs = 500;
 // At most this many events are kept (a fast mouse produces a few hundred per second).
 constexpr size_t kMaxQueuedInput = 256;
 
-// A new shared state is sent to the nodes with every frame for this long, then once a second (a
-// node whose layer is created later still gets it).
+// A shared state (or timing report) is sent to the nodes when it changed, and again once a second
+// for a node whose layer is created later.
 constexpr int64_t kStateResendMs = 1000;
 // Pages get a clock sample this often.
 constexpr int64_t kClockIntervalUs = 100'000;
@@ -69,6 +72,45 @@ int64_t steadyUs() {
     return std::chrono::duration_cast<std::chrono::microseconds>(
                std::chrono::steady_clock::now().time_since_epoch())
         .count();
+}
+
+int64_t systemUs() {
+    return std::chrono::duration_cast<std::chrono::microseconds>(
+               std::chrono::system_clock::now().time_since_epoch())
+        .count();
+}
+
+// A state box in the sync data: its seq, then its JSON when it changed since it was last sent
+// or a second has passed.
+void encodeStateBox(std::vector<std::byte> &data, WebPageStateBox &box, uint32_t &sentSeq, int64_t &sentMs) {
+    uint32_t seq = 0;
+    bool full = false;
+    std::string json;
+    {
+        std::lock_guard<std::mutex> lock(box.mutex);
+        const int64_t now = WebFrameExchange::nowMs();
+        seq = box.seq;
+        full = seq != 0 && (seq != sentSeq || now - sentMs >= kStateResendMs);
+        if (full) {
+            json = box.json;
+            sentSeq = seq;
+            sentMs = now;
+        }
+    }
+    sgct::serializeObject(data, seq);
+    sgct::serializeObject(data, full);
+    if (full)
+        sgct::serializeObject(data, json);
+}
+
+// False when the box was not sent in full this frame.
+bool decodeStateBox(const std::vector<std::byte> &data, unsigned int &pos, uint32_t &seq, std::string &json) {
+    bool full = false;
+    sgct::deserializeObject(data, pos, seq);
+    sgct::deserializeObject(data, pos, full);
+    if (full)
+        sgct::deserializeObject(data, pos, json);
+    return full;
 }
 
 // Microseconds since the first call (the master's presentation time base).
@@ -94,7 +136,8 @@ QUrl urlFromPath(const std::string &path) {
 WebLayer::WebLayer()
     : m_holder(std::make_shared<WebRendererHolder>())
     , m_webLayerId(s_nextWebLayerId++)
-    , m_pageState(std::make_shared<WebPageStateBox>()) {
+    , m_pageState(std::make_shared<WebPageStateBox>())
+    , m_timingReport(std::make_shared<WebPageStateBox>()) {
     m_holder->layerId = m_webLayerId;
     setType(BaseLayer::LayerType::WEB);
 }
@@ -139,7 +182,8 @@ void WebLayer::update(bool updateRendering) {
         // The master's page gets the clock and states from here, the nodes' pages from the sync
         // data (decodeTypeAlways()), in the same frame.
         const int64_t now = steadyUs();
-        sendClockToPage(sinceStartUs(now), now);
+        const int64_t masterUs = sinceStartUs(now);
+        sendClockToPage(masterUs, now, systemUs() - masterUs);
         uint32_t seq = 0;
         std::string json;
         {
@@ -158,11 +202,15 @@ void WebLayer::update(bool updateRendering) {
         m_appliedWidth = width;
         m_appliedHeight = height;
         m_appliedMaxFps = fps;
+        if (isMaster())
+            resetPageStart();
         startRenderer();
     } else {
         auto holder = m_holder;
         if (url != m_appliedUrl) {
             m_appliedUrl = url;
+            if (isMaster())
+                resetPageStart();
             const QUrl qurl = urlFromPath(url);
             postToGui([holder, qurl]() {
                 if (holder->renderer)
@@ -177,9 +225,22 @@ void WebLayer::update(bool updateRendering) {
             });
         }
         if (m_reloadRequested.exchange(false)) {
+            if (isMaster())
+                resetPageStart();
             postToGui([holder]() {
                 if (holder->renderer)
                     holder->renderer->reload();
+            });
+        }
+        // Turning the timing sync on or off changes the script the page gets: it reloads.
+        const bool timing = pageTimingSyncActive();
+        if (timing != m_appliedTimingSync) {
+            m_appliedTimingSync = timing;
+            if (isMaster())
+                resetPageStart();
+            postToGui([holder, timing]() {
+                if (holder->renderer)
+                    holder->renderer->setTimingSync(timing);
             });
         }
     }
@@ -188,6 +249,21 @@ void WebLayer::update(bool updateRendering) {
         m_exchange->lastDemandMs = WebFrameExchange::nowMs();
         m_loadState = m_exchange->loadState.load();
         m_loadProgress = m_exchange->loadProgress.load();
+    }
+
+    // The page start moment: chosen on the master, synced to the nodes (decodeTypeAlways()).
+    if (isMaster())
+        updatePageStart();
+    const int64_t pageStartUs = m_pageStartUs.load();
+    if (pageStartUs != m_deliveredPageStartUs) {
+        m_deliveredPageStartUs = pageStartUs;
+        auto holder = m_holder;
+        const double pageStartMs = static_cast<double>(pageStartUs) / 1000.0;
+        postToGui([holder, pageStartMs]() {
+            holder->pageStartMs = pageStartMs;
+            if (holder->renderer)
+                holder->renderer->setPageStart(pageStartMs);
+        });
     }
 
     // The first frame is taken even while the layer is hidden, so it is ready to fade in.
@@ -207,6 +283,9 @@ void WebLayer::startRenderer() {
 
     auto holder = m_holder;
     auto stateBox = m_pageState;
+    auto timingBox = m_timingReport;
+    const bool timing = pageTimingSyncActive();
+    m_appliedTimingSync = timing;
     const QUrl url = urlFromPath(m_appliedUrl);
     const QSize size(m_appliedWidth, m_appliedHeight);
     const int fps = m_appliedMaxFps;
@@ -219,13 +298,15 @@ void WebLayer::startRenderer() {
         exchange->loadState = -1;
         return;
     }
-    const bool posted = postToGui([holder, stateBox, exchange, url, size, fps, node, shareWith]() {
+    const bool posted = postToGui([holder, stateBox, timingBox, timing, exchange, url, size, fps, node, shareWith]() {
         delete holder->renderer;
         holder->renderer = nullptr;
         auto *renderer = new WebPageRenderer(exchange, size, fps);
         renderer->setAudioMuted(node);
         renderer->setIsMaster(!node);
         renderer->setPageState(holder->pageState);
+        renderer->setTimingSync(timing);
+        renderer->setPageStart(holder->pageStartMs);
         if (!WebPageRenderer::isAvailable() || !renderer->initialize(url, shareWith)) {
             delete renderer;
             exchange->loadState = -1;
@@ -269,6 +350,17 @@ void WebLayer::startRenderer() {
                 ++box->seq;
                 box->changedMs = WebFrameExchange::nowMs();
             });
+            // Timing sync: the master's page reports its media, animation and scroll positions.
+            std::weak_ptr<WebPageStateBox> weakTiming = timingBox;
+            QObject::connect(renderer, &WebPageRenderer::pageTimingReported, renderer, [weakTiming](const QString &json) {
+                auto box = weakTiming.lock();
+                if (!box)
+                    return;
+                std::lock_guard<std::mutex> lock(box->mutex);
+                box->json = json.toStdString();
+                ++box->seq;
+                box->changedMs = WebFrameExchange::nowMs();
+            });
         }
     });
     if (!posted) {
@@ -281,16 +373,62 @@ int64_t WebLayer::masterTimeUs() {
     return sinceStartUs(steadyUs());
 }
 
-void WebLayer::sendClockToPage(int64_t masterUs, int64_t capturedSteadyUs) {
+void WebLayer::sendClockToPage(int64_t masterUs, int64_t capturedSteadyUs, int64_t wallOffsetUs) {
     if (capturedSteadyUs - m_clockSentUs < kClockIntervalUs)
         return;
     m_clockSentUs = capturedSteadyUs;
     auto holder = m_holder;
-    postToGui([holder, masterUs, capturedSteadyUs]() {
+    postToGui([holder, masterUs, capturedSteadyUs, wallOffsetUs]() {
         // The time it took to get here counts: the sample is the master's time now.
         if (holder->renderer)
-            holder->renderer->sendClock(static_cast<double>(masterUs + (steadyUs() - capturedSteadyUs)) / 1000.0);
+            holder->renderer->sendClock(static_cast<double>(masterUs + (steadyUs() - capturedSteadyUs)) / 1000.0,
+                                        static_cast<double>(wallOffsetUs) / 1000.0);
     });
+}
+
+void WebLayer::deliverTimingReport(uint32_t seq, const std::string &json) {
+    if (seq == m_deliveredTimingSeq)
+        return;
+    m_deliveredTimingSeq = seq;
+    auto holder = m_holder;
+    const QString report = QString::fromStdString(json);
+    postToGui([holder, report]() {
+        if (holder->renderer)
+            holder->renderer->setTimingReport(report);
+    });
+}
+
+void WebLayer::resetPageStart() {
+    m_pageStartUs = 0;
+    m_pageStartWaiting = true;
+    m_pageStartSawLoading = false;
+}
+
+void WebLayer::updatePageStart() {
+    if (!m_pageStartWaiting)
+        return;
+    // Once the master's page has loaded (after it was seen loading): the pages start a moment
+    // later, so the nodes' copies, which load at about the same time, are ready too.
+    const int state = m_exchange ? m_exchange->loadState.load() : 0;
+    if (state == 0) {
+        m_pageStartSawLoading = true;
+    } else if (state == 1 && m_pageStartSawLoading) {
+        m_pageStartUs = masterTimeUs() + kPageStartDelayMs * 1000;
+        m_pageStartWaiting = false;
+    }
+}
+
+bool WebLayer::syncPageTiming() const {
+    return m_syncPageTiming.load();
+}
+
+void WebLayer::setSyncPageTiming(bool sync) {
+    if (m_syncPageTiming.exchange(sync) != sync && isMaster())
+        setNeedSync();
+}
+
+bool WebLayer::pageTimingSyncActive() const {
+    return m_syncPageTiming.load() && !nodeStreamOutputEnabled() && sgct::ClusterManager::instance().numberOfNodes() > 1;
 }
 
 void WebLayer::deliverPageState(uint32_t seq, const std::string &json) {
@@ -608,25 +746,14 @@ void WebLayer::encodeTypeAlways(std::vector<std::byte>& data) {
         sgct::serializeObject(data, event.text);
     }
 
-    // window.cplay: the master's time for this frame and the shared state.
-    sgct::serializeObject(data, masterTimeUs());
-    uint32_t stateSeq = 0;
-    bool stateFull = false;
-    std::string stateJson;
-    {
-        std::lock_guard<std::mutex> lock(m_pageState->mutex);
-        const int64_t now = WebFrameExchange::nowMs();
-        stateSeq = m_pageState->seq;
-        stateFull = stateSeq != 0 && (now - m_pageState->changedMs < kStateResendMs || now - m_stateSentMs >= kStateResendMs);
-        if (stateFull) {
-            stateJson = m_pageState->json;
-            m_stateSentMs = now;
-        }
-    }
-    sgct::serializeObject(data, stateSeq);
-    sgct::serializeObject(data, stateFull);
-    if (stateFull)
-        sgct::serializeObject(data, stateJson);
+    // window.cplay: the master's time for this frame (and its wall clock offset), the shared
+    // state, the page start moment and the master page's timing report.
+    const int64_t masterUs = masterTimeUs();
+    sgct::serializeObject(data, masterUs);
+    sgct::serializeObject(data, systemUs() - masterUs);
+    encodeStateBox(data, *m_pageState, m_stateSentSeq, m_stateSentMs);
+    sgct::serializeObject(data, m_pageStartUs.load());
+    encodeStateBox(data, *m_timingReport, m_timingSentSeq, m_timingSentMs);
 }
 
 void WebLayer::decodeTypeAlways(const std::vector<std::byte>& data, unsigned int& pos) {
@@ -654,18 +781,24 @@ void WebLayer::decodeTypeAlways(const std::vector<std::byte>& data, unsigned int
         m_lastAppliedInput = latestSeq; // first sync, or the master's layer was recreated
 
     int64_t masterUs = 0;
+    int64_t wallOffsetUs = 0;
+    int64_t pageStartUs = 0;
     uint32_t stateSeq = 0;
-    bool stateFull = false;
+    uint32_t timingSeq = 0;
     std::string stateJson;
+    std::string timingJson;
     sgct::deserializeObject(data, pos, masterUs);
-    sgct::deserializeObject(data, pos, stateSeq);
-    sgct::deserializeObject(data, pos, stateFull);
-    if (stateFull)
-        sgct::deserializeObject(data, pos, stateJson);
+    sgct::deserializeObject(data, pos, wallOffsetUs);
+    const bool stateFull = decodeStateBox(data, pos, stateSeq, stateJson);
+    sgct::deserializeObject(data, pos, pageStartUs);
+    const bool timingFull = decodeStateBox(data, pos, timingSeq, timingJson);
     if (!isMaster()) {
-        sendClockToPage(masterUs, steadyUs());
+        sendClockToPage(masterUs, steadyUs(), wallOffsetUs);
         if (stateFull)
             deliverPageState(stateSeq, stateJson);
+        m_pageStartUs = pageStartUs; // handed to the page in update()
+        if (timingFull)
+            deliverTimingReport(timingSeq, timingJson);
     }
 }
 
@@ -682,6 +815,7 @@ void WebLayer::encodeTypeProperties(std::vector<std::byte>& data) {
     sgct::serializeObject(data, m_pageHeight.load());
     sgct::serializeObject(data, m_maxFps.load());
     sgct::serializeObject(data, m_reloadCount.load());
+    sgct::serializeObject(data, m_syncPageTiming.load());
 }
 
 void WebLayer::decodeTypeProperties(const std::vector<std::byte>& data, unsigned int& pos) {
@@ -689,10 +823,13 @@ void WebLayer::decodeTypeProperties(const std::vector<std::byte>& data, unsigned
     int height = kDefaultSize;
     int fps = kDefaultMaxFps;
     int reloadCount = 0;
+    bool syncTiming = true;
     sgct::deserializeObject(data, pos, width);
     sgct::deserializeObject(data, pos, height);
     sgct::deserializeObject(data, pos, fps);
     sgct::deserializeObject(data, pos, reloadCount);
+    sgct::deserializeObject(data, pos, syncTiming);
+    m_syncPageTiming = syncTiming;
     // The first count received is the starting point, not a reload.
     if (m_syncedReloadCount >= 0 && reloadCount != m_syncedReloadCount)
         m_reloadRequested = true;

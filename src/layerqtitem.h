@@ -162,6 +162,8 @@ class LayerQtItem : public QQuickItem {
     Q_PROPERTY(int layerWebMaxFps READ layerWebMaxFps WRITE setLayerWebMaxFps NOTIFY layerValueChanged)
     // Slide keys (WebLayer::SlideStepKeys): 0 off, 1 Left/Right, 2 PgUp/PgDown, 3 Up/Down.
     Q_PROPERTY(int layerWebSlideStepKeys READ layerWebSlideStepKeys WRITE setLayerWebSlideStepKeys NOTIFY layerValueChanged)
+    // Sort-of sync of the page's timing on nodes that render it themselves (WebLayer::syncPageTiming()).
+    Q_PROPERTY(bool layerWebSyncTiming READ layerWebSyncTiming WRITE setLayerWebSyncTiming NOTIFY layerValueChanged)
     Q_PROPERTY(int layerWebLoadState READ layerWebLoadState NOTIFY layerValueChanged)
     Q_PROPERTY(int layerWebLoadProgress READ layerWebLoadProgress NOTIFY layerValueChanged)
     Q_PROPERTY(QString layerTextFontName READ layerTextFontName WRITE setLayerTextFontName NOTIFY layerValueChanged)
@@ -463,6 +465,8 @@ public:
     void setLayerWebMaxFps(int fps);
     int layerWebSlideStepKeys() const;
     void setLayerWebSlideStepKeys(int keys);
+    bool layerWebSyncTiming() const;
+    void setLayerWebSyncTiming(bool sync);
     int layerWebLoadState() const;
     int layerWebLoadProgress() const;
     Q_INVOKABLE void reloadWebPage();

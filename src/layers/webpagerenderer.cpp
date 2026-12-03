@@ -76,6 +76,8 @@ constexpr const char *kBridgeName = "cplayBridge";
 //   cplay.sync(state)       master: shares a JSON value with every machine's copy of the page
 //   cplay.onSync(fn)        fn(state) on every machine (master included) for each shared state,
 //                           and right away with the newest one (also after a reload)
+// With TIMING_SYNC (WebLayer::syncPageTiming()) it also syncs pages that do not use window.cplay:
+// see the comment above pageTime() in the script.
 // Qt's qwebchannel.js (from the Qt WebChannel library) is placed inside the function, so the
 // page gets no other globals. Calls made before the channel is connected are kept and sent once
 // it is.
@@ -84,6 +86,8 @@ constexpr const char *kBridgeScriptBefore = R"JS((function () {
 var module = undefined;
 )JS";
 constexpr const char *kBridgeScriptAfter = R"JS(
+var perfNow = performance.now.bind(performance);
+var dateNow = Date.now;
 var bridge = null, queue = [];
 function call(name, arg) {
     if (bridge) { if (arg === undefined) bridge[name](); else bridge[name](arg); return; }
@@ -91,20 +95,21 @@ function call(name, arg) {
 }
 
 // Shared clock: samples of the master's time arrive about 10 times a second, each a little
-// late (delivery). The least late sample of the last few seconds gives the offset to
-// performance.now(); now() never goes backwards.
-var offsets = [], offset = null, lastNow = -Infinity, readyResolve = null;
+// late (delivery). The least late sample of the last few seconds gives the offset to the
+// browser's own clock; now() never goes backwards.
+var offsets = [], offset = null, wallOffset = null, lastNow = -Infinity, readyResolve = null;
 var ready = new Promise(function (resolve) { readyResolve = resolve; });
 function resolveReady() { if (readyResolve) { var r = readyResolve; readyResolve = null; r(); } }
 setTimeout(resolveReady, 2000);
-function onClock(masterMs) {
-    offsets.push(masterMs - performance.now());
+function onClock(masterMs, wallOffsetMs) {
+    offsets.push(masterMs - perfNow());
     if (offsets.length > 30) offsets.shift();
     offset = Math.max.apply(null, offsets);
+    if (typeof wallOffsetMs === 'number') wallOffset = wallOffsetMs;
     resolveReady();
 }
 function now() {
-    var t = performance.now() + (offset === null ? 0 : offset);
+    var t = perfNow() + (offset === null ? 0 : offset);
     if (t < lastNow) t = lastNow;
     lastNow = t;
     return t;
@@ -139,6 +144,113 @@ function onSync(fn) {
     }
 }
 
+// Timing sync for pages not written for C-Play (TIMING_SYNC, set by C-Play per layer).
+// The page's clock (performance.now, requestAnimationFrame, Date.now) runs on the shared clock:
+// it stands at 0 until the page start moment the master sets after its page loaded, so copies
+// that loaded by then start together. Math.random is seeded from the URL. The master's page
+// reports its media, animation and scroll positions twice a second; the nodes' pages follow.
+var pageStartMs = 0;
+function onPageStart(ms) { pageStartMs = ms > 0 ? ms : 0; }
+var pageNow = 0;
+function pageTime() {
+    // Moves on by a microsecond per call while it stands, so a page waiting in a loop for time
+    // to pass still gets out; never goes backwards.
+    var t = pageNow + 0.001;
+    if (pageStartMs > 0 && offset !== null) {
+        var real = now() - pageStartMs;
+        if (real > t) t = real;
+    }
+    pageNow = t;
+    return t;
+}
+if (TIMING_SYNC) {
+    try {
+        Object.defineProperty(performance, 'now', { value: pageTime, configurable: true, writable: true });
+    } catch (e) { console.warn('cplay: performance.now could not be synced.'); }
+    Date.now = function () { return wallOffset === null ? dateNow() : Math.floor(now() + wallOffset); };
+    var rafOriginal = window.requestAnimationFrame.bind(window);
+    var frameStamp = -1, frameTime = 0;
+    window.requestAnimationFrame = function (callback) {
+        return rafOriginal(function (stamp) {
+            if (stamp !== frameStamp) { frameStamp = stamp; frameTime = pageTime(); }
+            callback(frameTime);
+        });
+    };
+    var seed = 2166136261 | 0;
+    var href = location.href.split('#')[0];
+    for (var i = 0; i < href.length; i++) seed = Math.imul(seed ^ href.charCodeAt(i), 16777619);
+    Math.random = function () {
+        seed = (seed + 0x6D2B79F5) | 0;
+        var t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+}
+function animName(a) { return a.animationName || a.transitionProperty || a.id || ''; }
+function mediaList() { return document.querySelectorAll('video, audio'); }
+function animList() { return document.getAnimations ? document.getAnimations() : []; }
+function reportTiming() {
+    if (!bridge || offset === null || !document.documentElement) return;
+    var media = [], anims = [];
+    var els = mediaList();
+    for (var i = 0; i < els.length && i < 64; i++) {
+        var m = els[i];
+        media.push([m.currentSrc || '', m.currentTime, m.paused ? 1 : 0, m.playbackRate]);
+    }
+    var list = animList();
+    for (var j = 0; j < list.length && j < 256; j++) {
+        var a = list[j];
+        // Animations on scroll timelines have no time in ms (and follow the scroll position anyway).
+        var time = typeof a.currentTime === 'number' ? a.currentTime : null;
+        var playing = a.playState === 'running' ? 1 : (a.playState === 'paused' ? 0 : -1);
+        anims.push([animName(a), time, playing, a.playbackRate]);
+    }
+    bridge.reportTiming(JSON.stringify({ at: now(), scroll: [window.scrollX, window.scrollY], media: media, anims: anims }));
+}
+var scrollReport = null;
+function onScroll() {
+    if (scrollReport === null) scrollReport = setTimeout(function () { scrollReport = null; reportTiming(); }, 100);
+}
+function applyTiming(json) {
+    var s;
+    try { s = JSON.parse(json); } catch (e) { return; }
+    if (!s || offset === null) return;
+    var elapsed = now() - s.at; // ms since the master measured
+    if (s.scroll && (Math.abs(window.scrollX - s.scroll[0]) > 1 || Math.abs(window.scrollY - s.scroll[1]) > 1))
+        window.scrollTo({ left: s.scroll[0], top: s.scroll[1], behavior: 'instant' });
+    var els = mediaList();
+    (s.media || []).forEach(function (r, i) {
+        var m = els[i];
+        if (!m || (m.currentSrc || '') !== r[0]) return;
+        var rate = r[3];
+        if (r[2] === 1) {
+            if (!m.paused) m.pause();
+            if (Math.abs(m.currentTime - r[1]) > 0.05) m.currentTime = r[1];
+            if (m.playbackRate !== rate) m.playbackRate = rate;
+            return;
+        }
+        if (m.paused) { var p = m.play(); if (p && p.catch) p.catch(function () {}); }
+        var expected = r[1] + elapsed / 1000 * rate;
+        var diff = m.currentTime - expected;
+        // Far off: jump. Close: play a little faster or slower until in step (no audible jumps).
+        if (Math.abs(diff) > 0.5) { m.currentTime = expected; m.playbackRate = rate; }
+        else if (Math.abs(diff) > 0.02) m.playbackRate = rate * (1 - Math.max(-0.1, Math.min(0.1, diff)));
+        else if (m.playbackRate !== rate) m.playbackRate = rate;
+    });
+    var list = animList();
+    (s.anims || []).forEach(function (r, i) {
+        var a = list[i];
+        if (!a || animName(a) !== r[0] || r[1] === null || r[2] < 0) return;
+        if (a.currentTime !== null && typeof a.currentTime !== 'number') return;
+        var rate = r[3];
+        if (a.playbackRate !== rate) a.playbackRate = rate;
+        if (r[2] === 1 && a.playState === 'paused') a.play();
+        if (r[2] === 0 && a.playState === 'running') a.pause();
+        var expected = r[1] + (r[2] === 1 ? elapsed * rate : 0);
+        if (a.currentTime === null || Math.abs(a.currentTime - expected) > 20) a.currentTime = expected;
+    });
+}
+
 function connect() {
     if (typeof qt === 'undefined' || !qt.webChannelTransport) return;
     new QWebChannel(qt.webChannelTransport, function (channel) {
@@ -147,6 +259,13 @@ function connect() {
         bridge.clock.connect(onClock);
         bridge.stateReceived.connect(onState);
         bridge.currentState(onState);
+        bridge.pageStart.connect(onPageStart);
+        bridge.currentPageStart(onPageStart);
+        if (TIMING_SYNC && IS_MASTER) {
+            setInterval(reportTiming, 500);
+            window.addEventListener('scroll', onScroll, { passive: true });
+        }
+        if (TIMING_SYNC && !IS_MASTER) bridge.timingReport.connect(applyTiming);
         var pending = queue; queue = [];
         pending.forEach(function (c) { call(c[0], c[1]); });
     });
@@ -168,14 +287,16 @@ else document.addEventListener('DOMContentLoaded', connect, { once: true });
 })();
 )JS";
 
-QString bridgeScript(bool isMaster) {
+QString bridgeScript(bool isMaster, bool timingSync) {
     QFile file(QStringLiteral(":/qtwebchannel/qwebchannel.js"));
     if (!file.open(QIODevice::ReadOnly)) {
         sgct::Log::Warning("WebLayer: qwebchannel.js was not found, pages get no window.cplay.");
         return {};
     }
     return QString::fromUtf8(kBridgeScriptBefore) + QString::fromUtf8(file.readAll()) +
-           QStringLiteral("\nvar IS_MASTER = %1;\n").arg(isMaster ? QStringLiteral("true") : QStringLiteral("false")) +
+           QStringLiteral("\nvar IS_MASTER = %1, TIMING_SYNC = %2;\n")
+               .arg(isMaster ? QStringLiteral("true") : QStringLiteral("false"),
+                    timingSync ? QStringLiteral("true") : QStringLiteral("false")) +
            QString::fromUtf8(kBridgeScriptAfter);
 }
 
@@ -233,6 +354,15 @@ void WebPageBridge::sync(const QString &json) {
 
 QString WebPageBridge::currentState() const {
     return m_renderer->pageState();
+}
+
+void WebPageBridge::reportTiming(const QString &json) {
+    if (json.size() <= 4 * WebPageRenderer::kMaxPageStateLength)
+        Q_EMIT m_renderer->pageTimingReported(json);
+}
+
+double WebPageBridge::currentPageStart() const {
+    return m_renderer->pageStart();
 }
 
 WebPageRenderer::WebPageRenderer(std::shared_ptr<WebFrameExchange> exchange, QSize pixelSize, int maxFps, QObject *parent)
@@ -387,7 +517,7 @@ bool WebPageRenderer::initialize(const QUrl &url, const WebNativeGLContext &shar
     m_engine = new QQmlEngine(this);
     QQmlComponent component(m_engine);
     component.setData(QByteArray(kViewQml), QUrl(QStringLiteral("qrc:/cplay/WebLayerView.qml")));
-    const QString script = bridgeScript(m_isMaster);
+    const QString script = bridgeScript(m_isMaster, m_timingSync);
     QObject *object = component.createWithInitialProperties({{QStringLiteral("cplayScript"), script}});
     m_view = qobject_cast<QQuickItem *>(object);
     if (!m_view) {
@@ -462,9 +592,39 @@ void WebPageRenderer::setIsMaster(bool master) {
     m_isMaster = master;
 }
 
-void WebPageRenderer::sendClock(double masterMs) {
+void WebPageRenderer::sendClock(double masterMs, double wallOffsetMs) {
     if (m_bridge)
-        Q_EMIT m_bridge->clock(masterMs);
+        Q_EMIT m_bridge->clock(masterMs, wallOffsetMs);
+}
+
+void WebPageRenderer::setTimingSync(bool sync) {
+    if (sync == m_timingSync)
+        return;
+    m_timingSync = sync;
+    // Before initialize() the script is built with it; afterwards the page gets the new script
+    // when it loads again.
+    if (!m_view)
+        return;
+    const QString script = bridgeScript(m_isMaster, m_timingSync);
+    if (!script.isEmpty()) {
+        m_view->setProperty("cplayScript", script);
+        reload();
+    }
+}
+
+void WebPageRenderer::setPageStart(double masterMs) {
+    m_pageStart = masterMs;
+    if (m_bridge)
+        Q_EMIT m_bridge->pageStart(masterMs);
+}
+
+double WebPageRenderer::pageStart() const {
+    return m_pageStart;
+}
+
+void WebPageRenderer::setTimingReport(const QString &json) {
+    if (m_bridge)
+        Q_EMIT m_bridge->timingReport(json);
 }
 
 void WebPageRenderer::setPageState(const QString &json) {

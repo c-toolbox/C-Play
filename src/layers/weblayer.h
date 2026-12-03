@@ -39,6 +39,11 @@ struct WebPageStateBox;
 // off) it carries a shared clock, the master's presentation time sent with every frame, and a
 // shared state: the master's page shares a JSON value, which reaches every machine's page (the
 // master's too) in the frame it is sent to the nodes, and again after a page (re)loads.
+//
+// Pages that were not written for C-Play get a sort-of sync instead (syncPageTiming(), on by
+// default, active with Node stream off in a cluster): every copy's page clock runs on the shared
+// clock from a start moment the master sets after its page loaded, Math.random is seeded from the
+// URL, and the nodes follow the master's media, CSS/Web Animations and scroll position.
 class WebLayer : public BaseLayer {
 public:
     WebLayer();
@@ -96,6 +101,15 @@ public:
     // Unique for each web layer of this run.
     uint64_t webLayerId() const;
 
+    // Sort-of sync for pages that do not use window.cplay (see the class comment).
+    bool syncPageTiming() const;
+    void setSyncPageTiming(bool sync);
+    // Whether it applies now: on, Node stream off, and a cluster with nodes.
+    bool pageTimingSyncActive() const;
+    // The pages' time 0 comes this long after the master's page loaded, so the nodes' copies
+    // can load too (a copy that loads later than that joins running pages).
+    static constexpr int64_t kPageStartDelayMs = 2000;
+
     // 0 = loading, 1 = loaded, -1 = failed or no renderer.
     int loadState() const;
     int loadProgress() const;
@@ -133,8 +147,12 @@ private:
     void startRenderer();
     void stopRenderer();
     // Render thread: hands the page a clock sample (about 10 per second) and new shared states.
-    void sendClockToPage(int64_t masterUs, int64_t capturedSteadyUs);
+    void sendClockToPage(int64_t masterUs, int64_t capturedSteadyUs, int64_t wallOffsetUs);
     void deliverPageState(uint32_t seq, const std::string &json);
+    void deliverTimingReport(uint32_t seq, const std::string &json);
+    // Master render thread: the page start moment is chosen again once the page has loaded.
+    void resetPageStart();
+    void updatePageStart();
     void copyNewestFrame();
     void releaseOwnTexture();
 
@@ -163,9 +181,27 @@ private:
     // Render thread: the newest state handed to this machine's page, the last clock sample sent.
     uint32_t m_deliveredStateSeq = 0;
     int64_t m_clockSentUs = 0;
-    // Master render thread: when the state was last sent in full, and the URL it belongs to.
+    // Master render thread: what was last sent of the state, and the URL it belongs to.
+    uint32_t m_stateSentSeq = 0;
     int64_t m_stateSentMs = 0;
     std::string m_stateUrl;
+
+    // Sort-of sync (syncPageTiming()).
+    std::atomic_bool m_syncPageTiming{true};
+    // Render thread: whether the renderer was told to sync the page's timing.
+    bool m_appliedTimingSync = false;
+    // The page start moment in master time (us), 0 while the master's page loads. Set on the
+    // master, synced to the nodes.
+    std::atomic<int64_t> m_pageStartUs{0};
+    int64_t m_deliveredPageStartUs = -1;
+    bool m_pageStartWaiting = true;
+    bool m_pageStartSawLoading = false;
+    // The master's page reports its media, animation and scroll positions (JSON); the nodes'
+    // pages follow them.
+    std::shared_ptr<WebPageStateBox> m_timingReport;
+    uint32_t m_timingSentSeq = 0;
+    int64_t m_timingSentMs = 0;
+    uint32_t m_deliveredTimingSeq = 0;
     // Copied from the exchange on the render thread, for the UI.
     std::atomic_int m_loadState{0};
     std::atomic_int m_loadProgress{0};

@@ -1377,6 +1377,27 @@ void LayerQtItem::setLayerWebSlideStepKeys(int keys) {
 #endif
 }
 
+bool LayerQtItem::layerWebSyncTiming() const {
+#ifdef WEB_LAYER
+    if (WebLayer *web = asWebLayer(m_layer))
+        return web->syncPageTiming();
+#endif
+    return false;
+}
+
+void LayerQtItem::setLayerWebSyncTiming(bool sync) {
+#ifdef WEB_LAYER
+    WebLayer *web = asWebLayer(m_layer);
+    if (web && web->syncPageTiming() != sync) {
+        web->setSyncPageTiming(sync);
+        Q_EMIT layerValueChanged();
+        Q_EMIT layerNeedsSave();
+    }
+#else
+    Q_UNUSED(sync)
+#endif
+}
+
 void LayerQtItem::setLayerWebMaxFps(int fps) {
 #ifdef WEB_LAYER
     WebLayer *web = asWebLayer(m_layer);
