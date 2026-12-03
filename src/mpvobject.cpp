@@ -2903,9 +2903,10 @@ QOpenGLFramebufferObject* MpvRenderer::createFramebufferObject(const QSize& size
     MpvView* view = m_link->view;
     if (view && view->obj) {
         if (!view->obj->mpv_gl) {
-            // The wrapped lookup lets C-Play delete the vsync fences libmpv leaks (see utils/mpvglsync.h).
+            // On libmpv versions that leak their vsync fences, the GL lookup is wrapped so C-Play
+            // can delete them (see utils/mpvglsync.h); otherwise mpv gets get_proc_address_mpv unchanged.
             MpvGlSync::InitContext glInit{get_proc_address_mpv, nullptr};
-            mpv_opengl_init_params gl_init_params[1] = { MpvGlSync::getProcAddress, &glInit };
+            mpv_opengl_init_params gl_init_params[1] = { MpvGlSync::initParams(view->obj->m_mpvFences, glInit) };
             const char* renderApiType = MPV_RENDER_API_TYPE_OPENGL;
 #ifdef MPV_RENDER_API_TYPE_OPENGL_NEXT
             // Command-line override takes priority, then fall back to PlaybackSettings

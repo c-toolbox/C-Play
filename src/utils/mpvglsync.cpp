@@ -7,8 +7,11 @@
 
 #include "mpvglsync.h"
 
+#include <client.h>
+
 #include <algorithm>
 #include <atomic>
+#include <cstdlib>
 #include <cstring>
 
 #if defined(_WIN32) && !defined(_WIN64)
@@ -52,20 +55,7 @@ void deleteSync(void *sync) {
         real(sync);
 }
 
-} // namespace
-
-void trackDeletedSync(void *sync) {
-    if (!sync)
-        return;
-    if (t_lastCreated == sync)
-        t_lastCreated = nullptr;
-    if (FenceTracker *tracker = t_tracker) {
-        auto &fences = tracker->m_fences;
-        fences.erase(std::remove(fences.begin(), fences.end(), sync), fences.end());
-    }
-}
-
-void *getProcAddress(void *initContext, const char *name) {
+void *wrappedGetProcAddress(void *initContext, const char *name) {
     const auto *init = static_cast<const InitContext *>(initContext);
     if (!init || !init->getProcAddress || !name)
         return nullptr;
@@ -83,21 +73,58 @@ void *getProcAddress(void *initContext, const char *name) {
     return real;
 }
 
+bool computeNeeded() {
+    // CPLAY_MPV_FENCE_FIX=0/1 overrides the version check (for testing other mpv builds).
+    if (const char *env = std::getenv("CPLAY_MPV_FENCE_FIX")) {
+        if (env[0] == '0')
+            return false;
+        if (env[0] == '1')
+            return true;
+    }
+    // The runtime library, not the headers C-Play was compiled against.
+    const unsigned long version = mpv_client_api_version();
+    return version > MPV_MAKE_VERSION(2, 1) && version <= MPV_MAKE_VERSION(2, 5);
+}
+
+} // namespace
+
+bool isNeeded() {
+    static const bool needed = computeNeeded();
+    return needed;
+}
+
+mpv_opengl_init_params initParams(FenceTracker &tracker, InitContext &init) {
+    tracker.m_enabled = isNeeded();
+    if (!tracker.m_enabled)
+        return {init.getProcAddress, init.ctx};
+    return {wrappedGetProcAddress, &init};
+}
+
+void trackDeletedSync(void *sync) {
+    if (!sync)
+        return;
+    if (t_lastCreated == sync)
+        t_lastCreated = nullptr;
+    if (FenceTracker *tracker = t_tracker) {
+        auto &fences = tracker->m_fences;
+        fences.erase(std::remove(fences.begin(), fences.end(), sync), fences.end());
+    }
+}
+
 void FenceTracker::deleteAll() {
     for (void *sync : m_fences)
         deleteSync(sync);
     m_fences.clear();
 }
 
-RenderScope::RenderScope(FenceTracker &tracker)
-    : m_tracker(tracker),
-      m_previousTracker(t_tracker),
-      m_previousLast(t_lastCreated) {
-    t_tracker = &tracker;
+void RenderScope::begin() {
+    m_previousTracker = t_tracker;
+    m_previousLast = t_lastCreated;
+    t_tracker = &m_tracker;
     t_lastCreated = nullptr;
 }
 
-RenderScope::~RenderScope() {
+void RenderScope::end() {
     if (t_lastCreated) {
         m_tracker.m_fences.push_back(t_lastCreated);
         while (m_tracker.m_fences.size() > kKeptFences) {
@@ -109,13 +136,12 @@ RenderScope::~RenderScope() {
     t_lastCreated = m_previousLast;
 }
 
-FreeScope::FreeScope(FenceTracker &tracker)
-    : m_tracker(tracker),
-      m_previousTracker(t_tracker) {
-    t_tracker = &tracker;
+void FreeScope::begin() {
+    m_previousTracker = t_tracker;
+    t_tracker = &m_tracker;
 }
 
-FreeScope::~FreeScope() {
+void FreeScope::end() {
     t_tracker = m_previousTracker;
     m_tracker.deleteAll();
 }

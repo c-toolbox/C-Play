@@ -37,9 +37,10 @@ void VideoLayer::initialize() {
 
 void VideoLayer::initializeGL() {
     // Setup OpenGL MPV settings
-    // The wrapped lookup lets C-Play delete the vsync fences libmpv leaks (see utils/mpvglsync.h).
+    // On libmpv versions that leak their vsync fences, the GL lookup is wrapped so C-Play can
+    // delete them (see utils/mpvglsync.h); otherwise mpv gets m_openglProcAdr unchanged.
     MpvGlSync::InitContext glInit{m_openglProcAdr, nullptr};
-    mpv_opengl_init_params gl_init_params[1] = {MpvGlSync::getProcAddress, &glInit};
+    mpv_opengl_init_params gl_init_params[1] = {MpvGlSync::initParams(m_mpvFences, glInit)};
     const char* renderApiType = MPV_RENDER_API_TYPE_OPENGL;
 #ifdef MPV_RENDER_API_TYPE_OPENGL_NEXT
     if (PlaybackSettings::renderApiType() == 1) {
