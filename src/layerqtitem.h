@@ -155,6 +155,13 @@ class LayerQtItem : public QQuickItem {
     Q_PROPERTY(QSize roiTexSize READ roiTexSize WRITE setRoiTexSize NOTIFY roiChanged)
     Q_PROPERTY(TracksModel* audioTracksModel READ audioTracksModel NOTIFY audioTracksModelChanged)
     Q_PROPERTY(QString layerText READ layerText WRITE setLayerText NOTIFY layerValueChanged)
+    // Web layer: page size in pixels (the texture size), frame rate cap and page load state
+    // (0 = loading, 1 = loaded, -1 = failed or not rendering).
+    Q_PROPERTY(int layerWebWidth READ layerWebWidth WRITE setLayerWebWidth NOTIFY layerValueChanged)
+    Q_PROPERTY(int layerWebHeight READ layerWebHeight WRITE setLayerWebHeight NOTIFY layerValueChanged)
+    Q_PROPERTY(int layerWebMaxFps READ layerWebMaxFps WRITE setLayerWebMaxFps NOTIFY layerValueChanged)
+    Q_PROPERTY(int layerWebLoadState READ layerWebLoadState NOTIFY layerValueChanged)
+    Q_PROPERTY(int layerWebLoadProgress READ layerWebLoadProgress NOTIFY layerValueChanged)
     Q_PROPERTY(QString layerTextFontName READ layerTextFontName WRITE setLayerTextFontName NOTIFY layerValueChanged)
     Q_PROPERTY(int layerTextFontSize READ layerTextFontSize WRITE setLayerTextFontSize NOTIFY layerValueChanged)
     Q_PROPERTY(QColor layerTextFontColor READ layerTextFontColor WRITE setLayerTextFontColor NOTIFY layerValueChanged)
@@ -445,6 +452,16 @@ public:
     Q_INVOKABLE void loadTracks();
 
     QString layerText() const;
+
+    int layerWebWidth() const;
+    void setLayerWebWidth(int width);
+    int layerWebHeight() const;
+    void setLayerWebHeight(int height);
+    int layerWebMaxFps() const;
+    void setLayerWebMaxFps(int fps);
+    int layerWebLoadState() const;
+    int layerWebLoadProgress() const;
+    Q_INVOKABLE void reloadWebPage();
     void setLayerText(QString name);
 
     QString layerTextFontName() const;

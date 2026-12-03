@@ -92,6 +92,10 @@ Kirigami.ApplicationWindow {
             if (p.whepUrlField.text.trim() === "")
                 missing.push(qsTr("WHEP URL"));
             break;
+        case "Web":
+            if (p.webUrlField.text.trim() === "")
+                missing.push(qsTr("URL"));
+            break;
         default:
             if (p.fileForLayer.text === "")
                 missing.push(qsTr("File"));
@@ -329,6 +333,19 @@ Kirigami.ApplicationWindow {
                             layersAddNew.visible = false;
                             app.slides.updateSelectedSlide();
                             mpv.focus = true;
+                        } else if (layerCoreProps.typeComboBox.currentText === "Web") {
+                            if (layerCoreProps.webUrlField.text.trim() !== "") {
+                                layerView.layerItem.layerIdx = root.placeNewLayer(app.slides.selected.addLayer(layerCoreProps.layerTitle.text, layerCoreProps.typeComboBox.currentIndex + 1, layerCoreProps.webUrlField.text.trim(), layerCoreProps.stereoscopicModeForLayer.currentIndex, layerCoreProps.gridModeForLayer.currentIndex));
+                                layerView.layerItem.layerWebWidth = layerCoreProps.webWidthSpinBox.value;
+                                layerView.layerItem.layerWebHeight = layerCoreProps.webHeightSpinBox.value;
+                                // "Master sends content to nodes" enables Node stream on the new layer immediately.
+                                if (layerCoreProps.nodeSourceComboBox.currentIndex === 1) {
+                                    layerView.layerItem.layerNodeStreamOutputEnabled = true;
+                                }
+                                layersAddNew.visible = false;
+                                app.slides.updateSelectedSlide();
+                                mpv.focus = true;
+                            }
                         } else if (layerCoreProps.typeComboBox.currentText === "WebRTC") {
                             if (layerCoreProps.whepUrlField.text.trim() !== "") {
                                 layerView.layerItem.layerIdx = root.placeNewLayer(app.slides.selected.addLayer(layerCoreProps.layerTitle.text, layerCoreProps.typeComboBox.currentIndex + 1, layerCoreProps.whepUrlField.text.trim(), layerCoreProps.stereoscopicModeForLayer.currentIndex, layerCoreProps.gridModeForLayer.currentIndex));

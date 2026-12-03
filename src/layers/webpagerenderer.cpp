@@ -1,0 +1,462 @@
+/*
+ * SPDX-FileCopyrightText:
+ * 2026 Erik Sunden <eriksunden85@gmail.com>
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+#include "webpagerenderer.h"
+#include "webframeexchange.h"
+
+#include <QCoreApplication>
+#include <QGuiApplication>
+#include <QOffscreenSurface>
+#include <QOpenGLContext>
+#include <QOpenGLExtraFunctions>
+#include <QQmlComponent>
+#include <QQmlEngine>
+#include <QQuickGraphicsDevice>
+#include <QQuickItem>
+#include <QQuickRenderControl>
+#include <QQuickRenderTarget>
+#include <QQuickWindow>
+#include <QThread>
+#include <QTimer>
+#include <QtGui/private/qwindow_p.h>
+#include <QtGui/qopenglcontext_platform.h>
+
+#ifdef Q_OS_WIN
+#include <Windows.h>
+#elif defined(Q_OS_LINUX)
+#include <dlfcn.h>
+#endif
+
+#include <sgct/log.h>
+#include <algorithm>
+#include <format>
+
+namespace {
+// The page fills the whole layer texture. Scroll bars and focus rings make no sense on a dome,
+// and media has to start without a click.
+constexpr const char *kViewQml = R"(
+import QtQuick
+import QtWebEngine
+
+WebEngineView {
+    backgroundColor: "black"
+    settings.showScrollBars: false
+    settings.playbackRequiresUserGesture: false
+    settings.focusOnNavigationEnabled: false
+}
+)";
+
+// Frames are produced only while the layer asked for one within this time (it is shown).
+constexpr int64_t kDemandTimeoutMs = 2000;
+
+using CopyImageSubDataFn = void(QOPENGLF_APIENTRYP)(GLuint, GLenum, GLint, GLint, GLint, GLint, GLuint, GLenum,
+                                                     GLint, GLint, GLint, GLint, GLsizei, GLsizei, GLsizei);
+
+GLuint createTexture(QOpenGLExtraFunctions *f, const QSize &size) {
+    GLuint id = 0;
+    f->glGenTextures(1, &id);
+    f->glBindTexture(GL_TEXTURE_2D, id);
+    f->glTexStorage2D(GL_TEXTURE_2D, 1, GL_RGBA8, size.width(), size.height());
+    f->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    f->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    f->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    f->glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    f->glBindTexture(GL_TEXTURE_2D, 0);
+    return id;
+}
+} // namespace
+
+WebPageRenderer::WebPageRenderer(std::shared_ptr<WebFrameExchange> exchange, QSize pixelSize, int maxFps, QObject *parent)
+    : QObject(parent)
+    , m_exchange(std::move(exchange))
+    , m_pixelSize(pixelSize)
+    , m_maxFps(std::clamp(maxFps, 1, 240)) {
+}
+
+WebPageRenderer::~WebPageRenderer() {
+    releaseGL();
+}
+
+bool WebPageRenderer::isAvailable() {
+    // Qt Quick needs a GUI application (the master's, or the node's when built with the Web layer).
+    auto *app = qobject_cast<QGuiApplication *>(QCoreApplication::instance());
+    return app && QThread::currentThread() == app->thread();
+}
+
+WebNativeGLContext WebPageRenderer::currentNativeContext() {
+    WebNativeGLContext native;
+#ifdef Q_OS_WIN
+    native.context = wglGetCurrentContext();
+    if (native.context) {
+        HDC dc = wglGetCurrentDC();
+        native.window = dc ? WindowFromDC(dc) : nullptr;
+        native.api = 1;
+    }
+#elif defined(Q_OS_LINUX)
+    // Looked up at run time, so neither libGL nor libEGL has to be linked for this.
+    using GetPtr = void *(*)();
+    if (auto eglContext = reinterpret_cast<GetPtr>(dlsym(RTLD_DEFAULT, "eglGetCurrentContext"))) {
+        native.context = eglContext();
+        if (native.context) {
+            auto eglDisplay = reinterpret_cast<GetPtr>(dlsym(RTLD_DEFAULT, "eglGetCurrentDisplay"));
+            native.display = eglDisplay ? eglDisplay() : nullptr;
+            native.api = 3;
+            return native;
+        }
+    }
+    if (auto glxContext = reinterpret_cast<GetPtr>(dlsym(RTLD_DEFAULT, "glXGetCurrentContext"))) {
+        native.context = glxContext();
+        if (native.context)
+            native.api = 2;
+    }
+#endif
+    return native;
+}
+
+namespace {
+QOpenGLContext *adoptNativeContext(const WebNativeGLContext &native) {
+    using namespace QNativeInterface;
+#ifdef Q_OS_WIN
+    if (native.api == 1)
+        return QWGLContext::fromNative(static_cast<HGLRC>(native.context), static_cast<HWND>(native.window));
+#endif
+#if QT_CONFIG(xcb_glx_plugin)
+    if (native.api == 2)
+        return QGLXContext::fromNative(static_cast<GLXContext>(native.context));
+#endif
+#if QT_CONFIG(egl)
+    if (native.api == 3)
+        return QEGLContext::fromNative(native.context, native.display);
+#endif
+    Q_UNUSED(native);
+    return nullptr;
+}
+} // namespace
+
+bool WebPageRenderer::initialize(const QUrl &url, const WebNativeGLContext &shareWith) {
+    if (m_initialized)
+        return true;
+    if (!isAvailable()) {
+        sgct::Log::Error("WebLayer: the web renderer needs the C-Play GUI thread and a shared OpenGL context.");
+        return false;
+    }
+    if (m_pixelSize.isEmpty()) {
+        sgct::Log::Error("WebLayer: invalid page size.");
+        return false;
+    }
+
+    QOpenGLContext *share = QOpenGLContext::globalShareContext();
+    if (shareWith.valid()) {
+        // A node: the layer copies the frames with the GLFW context, so share with that.
+        m_adoptedShare = adoptNativeContext(shareWith);
+        if (!m_adoptedShare) {
+            sgct::Log::Error("WebLayer: could not use the node's OpenGL context to share the web page with.");
+            return false;
+        }
+        share = m_adoptedShare;
+    }
+    if (!share) {
+        sgct::Log::Error("WebLayer: no OpenGL context to share the web page with.");
+        return false;
+    }
+    m_context = new QOpenGLContext();
+    m_context->setShareContext(share);
+    m_context->setFormat(share->format());
+    if (!m_context->create()) {
+        sgct::Log::Error("WebLayer: could not create the OpenGL context of the web renderer.");
+        releaseGL();
+        return false;
+    }
+    m_surface = new QOffscreenSurface();
+    m_surface->setFormat(m_context->format());
+    m_surface->create();
+    if (!m_surface->isValid() || !m_context->makeCurrent(m_surface)) {
+        sgct::Log::Error("WebLayer: could not make the web renderer's OpenGL context current.");
+        releaseGL();
+        return false;
+    }
+
+    m_copyImageSubData = reinterpret_cast<void *>(m_context->getProcAddress("glCopyImageSubData"));
+    if (!m_copyImageSubData) {
+        sgct::Log::Error("WebLayer: glCopyImageSubData (OpenGL 4.3) is not available.");
+        releaseGL();
+        return false;
+    }
+
+    QOpenGLExtraFunctions *f = m_context->extraFunctions();
+    m_renderTexture = createTexture(f, m_pixelSize);
+    {
+        std::lock_guard<std::mutex> lock(m_exchange->mutex);
+        for (unsigned int &tex : m_exchange->textures)
+            tex = createTexture(f, m_pixelSize);
+        m_exchange->width = m_pixelSize.width();
+        m_exchange->height = m_pixelSize.height();
+        m_exchange->rendererGone = false;
+    }
+    f->glFlush();
+
+    m_renderControl = new QQuickRenderControl();
+    m_window = new QQuickWindow(m_renderControl);
+    m_window->setColor(Qt::black);
+    m_window->setGraphicsDevice(QQuickGraphicsDevice::fromOpenGLContext(m_context));
+    if (!m_renderControl->initialize()) {
+        sgct::Log::Error("WebLayer: QQuickRenderControl could not be initialized.");
+        releaseGL();
+        return false;
+    }
+
+    // The page is laid out in device independent pixels, so the window gets the pixel size
+    // divided by the screen's scale and is rendered at that scale into the full size texture.
+    const qreal dpr = m_window->devicePixelRatio() > 0 ? m_window->devicePixelRatio() : 1.0;
+    const QSize logicalSize(qMax(1, qRound(m_pixelSize.width() / dpr)), qMax(1, qRound(m_pixelSize.height() / dpr)));
+    m_window->resize(logicalSize);
+    QQuickRenderTarget target = QQuickRenderTarget::fromOpenGLTexture(m_renderTexture, m_pixelSize);
+    target.setDevicePixelRatio(dpr);
+    m_window->setRenderTarget(target);
+
+    m_engine = new QQmlEngine(this);
+    QQmlComponent component(m_engine);
+    component.setData(QByteArray(kViewQml), QUrl(QStringLiteral("qrc:/cplay/WebLayerView.qml")));
+    QObject *object = component.create();
+    m_view = qobject_cast<QQuickItem *>(object);
+    if (!m_view) {
+        sgct::Log::Error(std::format("WebLayer: could not create the web view (is Qt WebEngine deployed?): {}",
+                                     component.errorString().toStdString()));
+        delete object;
+        releaseGL();
+        return false;
+    }
+    m_view->setParentItem(m_window->contentItem());
+    m_view->setSize(logicalSize);
+    // CSS pixels equal texture pixels: a 4096 px wide domemaster is a 4096 px wide page.
+    m_view->setProperty("zoomFactor", 1.0 / dpr);
+    m_view->setProperty("audioMuted", m_audioMuted);
+
+    // Chromium stops producing frames for pages in hidden windows. This window is never
+    // shown, so it is marked visible the same way QQuickWidget does for its offscreen window.
+    markWindowVisible();
+
+    connect(m_renderControl, &QQuickRenderControl::renderRequested, this, &WebPageRenderer::scheduleRender);
+    connect(m_renderControl, &QQuickRenderControl::sceneChanged, this, &WebPageRenderer::scheduleRender);
+
+    m_timer = new QTimer(this);
+    m_timer->setTimerType(Qt::PreciseTimer);
+    m_timer->setInterval(1000 / m_maxFps);
+    connect(m_timer, &QTimer::timeout, this, &WebPageRenderer::renderFrame);
+    m_timer->start();
+
+    m_initialized = true;
+    m_context->doneCurrent();
+
+    setUrl(url);
+    sgct::Log::Info(std::format("WebLayer: rendering {} at {}x{} pixels (scale {}).", url.toString().toStdString(),
+                                m_pixelSize.width(), m_pixelSize.height(), dpr));
+    return true;
+}
+
+void WebPageRenderer::setUrl(const QUrl &url) {
+    if (!m_view)
+        return;
+    m_exchange->loadState = 0;
+    m_exchange->loadProgress = 0;
+    m_lastLoggedLoadState = -2;
+    m_sawLoading = false;
+    m_view->setProperty("url", url);
+    scheduleRender();
+}
+
+void WebPageRenderer::reload() {
+    if (m_view)
+        QMetaObject::invokeMethod(m_view, "reload");
+}
+
+void WebPageRenderer::setAudioMuted(bool muted) {
+    m_audioMuted = muted;
+    if (m_view)
+        m_view->setProperty("audioMuted", muted);
+}
+
+void WebPageRenderer::setMaxFps(int fps) {
+    m_maxFps = std::clamp(fps, 1, 240);
+    if (m_timer)
+        m_timer->setInterval(1000 / m_maxFps);
+}
+
+void WebPageRenderer::scheduleRender() {
+    m_dirty = true;
+}
+
+void WebPageRenderer::updateLoadState() {
+    if (!m_view)
+        return;
+    const bool loading = m_view->property("loading").toBool();
+    const int progress = m_view->property("loadProgress").toInt();
+    m_exchange->loadProgress = progress;
+    // Before the load has started the view is neither loading nor done.
+    m_sawLoading = m_sawLoading || loading;
+    int state = 0;
+    if (!loading && m_sawLoading)
+        state = progress >= 100 ? 1 : -1;
+    m_exchange->loadState = state;
+    if (state != m_lastLoggedLoadState) {
+        m_lastLoggedLoadState = state;
+        const std::string url = m_view->property("url").toUrl().toString().toStdString();
+        if (state == 1)
+            sgct::Log::Info(std::format("WebLayer: loaded {}", url));
+        else if (state == -1)
+            sgct::Log::Warning(std::format("WebLayer: failed to load {}", url));
+    }
+}
+
+void WebPageRenderer::renderFrame() {
+    if (!m_initialized)
+        return;
+    updateLoadState();
+
+    if (WebFrameExchange::nowMs() - m_exchange->lastDemandMs.load() > kDemandTimeoutMs)
+        return; // the layer is not shown
+    if (!m_dirty)
+        return;
+    m_dirty = false;
+
+    if (!m_context->makeCurrent(m_surface))
+        return;
+
+    m_renderControl->polishItems();
+    m_renderControl->beginFrame();
+    m_renderControl->sync();
+    m_renderControl->render();
+    m_renderControl->endFrame();
+
+    QOpenGLExtraFunctions *f = m_context->extraFunctions();
+
+    int write = -1;
+    void *release = nullptr;
+    void *stale = nullptr;
+    GLuint target = 0;
+    {
+        std::lock_guard<std::mutex> lock(m_exchange->mutex);
+        for (int i = 0; i < WebFrameExchange::kBuffers; ++i) {
+            if (i != m_exchange->ready && i != m_exchange->reading) {
+                write = i;
+                break;
+            }
+        }
+        if (write >= 0) {
+            release = m_exchange->releaseFence[write];
+            m_exchange->releaseFence[write] = nullptr;
+            stale = m_exchange->readyFence[write];
+            m_exchange->readyFence[write] = nullptr;
+            target = m_exchange->textures[write];
+        }
+    }
+    if (write < 0) {
+        m_context->doneCurrent();
+        return;
+    }
+
+    // The layer's last copy out of this buffer has to be done before it is overwritten.
+    if (release) {
+        f->glWaitSync(static_cast<GLsync>(release), 0, GL_TIMEOUT_IGNORED);
+        f->glDeleteSync(static_cast<GLsync>(release));
+    }
+    if (stale)
+        f->glDeleteSync(static_cast<GLsync>(stale));
+
+    reinterpret_cast<CopyImageSubDataFn>(m_copyImageSubData)(
+        m_renderTexture, GL_TEXTURE_2D, 0, 0, 0, 0,
+        target, GL_TEXTURE_2D, 0, 0, 0, 0,
+        m_pixelSize.width(), m_pixelSize.height(), 1);
+
+    GLsync fence = f->glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+    // The flush makes the fence visible to the layer's context.
+    f->glFlush();
+
+    {
+        std::lock_guard<std::mutex> lock(m_exchange->mutex);
+        m_exchange->readyFence[write] = fence;
+        m_exchange->ready = write;
+        m_exchange->fresh = true;
+        ++m_exchange->frameCounter;
+    }
+    m_context->doneCurrent();
+}
+
+void WebPageRenderer::markWindowVisible() {
+    if (!m_window)
+        return;
+    QWindowPrivate *d = QWindowPrivate::get(m_window);
+    if (d->visible)
+        return;
+    d->visible = true;
+    d->updateVisibility();
+    Q_EMIT m_window->visibleChanged(true);
+}
+
+void WebPageRenderer::releaseGL() {
+    m_initialized = false;
+    if (m_timer)
+        m_timer->stop();
+
+    // Same order as Qt's render control examples, with the context current for the scene graph.
+    const bool current = m_context && m_surface && m_surface->isValid() && m_context->makeCurrent(m_surface);
+
+    if (m_window) {
+        QWindowPrivate *d = QWindowPrivate::get(m_window);
+        if (d->visible) {
+            d->visible = false;
+            d->updateVisibility();
+        }
+    }
+    delete m_renderControl;
+    m_renderControl = nullptr;
+    delete m_view;
+    m_view = nullptr;
+    delete m_window;
+    m_window = nullptr;
+    delete m_engine;
+    m_engine = nullptr;
+
+    if (current) {
+        QOpenGLExtraFunctions *f = m_context->extraFunctions();
+        {
+            std::lock_guard<std::mutex> lock(m_exchange->mutex);
+            for (int i = 0; i < WebFrameExchange::kBuffers; ++i) {
+                if (m_exchange->textures[i])
+                    f->glDeleteTextures(1, &m_exchange->textures[i]);
+                m_exchange->textures[i] = 0;
+                if (m_exchange->readyFence[i])
+                    f->glDeleteSync(static_cast<GLsync>(m_exchange->readyFence[i]));
+                m_exchange->readyFence[i] = nullptr;
+                if (m_exchange->releaseFence[i])
+                    f->glDeleteSync(static_cast<GLsync>(m_exchange->releaseFence[i]));
+                m_exchange->releaseFence[i] = nullptr;
+            }
+            m_exchange->ready = -1;
+            m_exchange->fresh = false;
+            m_exchange->rendererGone = true;
+        }
+        if (m_renderTexture)
+            f->glDeleteTextures(1, &m_renderTexture);
+        m_renderTexture = 0;
+        m_context->doneCurrent();
+    } else {
+        std::lock_guard<std::mutex> lock(m_exchange->mutex);
+        m_exchange->rendererGone = true;
+    }
+
+    delete m_context;
+    m_context = nullptr;
+    // Wraps a context owned by GLFW: deleting the wrapper leaves the native context alone.
+    delete m_adoptedShare;
+    m_adoptedShare = nullptr;
+    if (m_surface) {
+        m_surface->destroy();
+        delete m_surface;
+    }
+    m_surface = nullptr;
+}

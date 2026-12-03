@@ -125,6 +125,9 @@
 #ifdef WEBVIEW_SUPPORT
 #include <QtWebView/QtWebView>
 #endif
+#ifdef WEB_LAYER
+#include <QtWebEngineQuick/qtwebenginequickglobal.h>
+#endif
 #include <QQuickView>
 #include <QQuickWindow>
 #include <QSurfaceFormat>
@@ -200,6 +203,10 @@ static QApplication *createApplication(int &argc, char **argv, const QString &ap
     QApplication::setHighDpiScaleFactorRoundingPolicy(Qt::HighDpiScaleFactorRoundingPolicy::PassThrough);
 #endif
 
+#ifdef WEB_LAYER
+    // The Web layer renders pages offscreen with Qt WebEngine; has to be set up before the application.
+    QtWebEngineQuick::initialize();
+#endif
 #ifdef WEBVIEW_SUPPORT
     // The presenter view window (PresenterWebView.qml); has to be set up before the application.
     QtWebView::initialize();

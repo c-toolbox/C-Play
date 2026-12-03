@@ -1,0 +1,97 @@
+/*
+ * SPDX-FileCopyrightText:
+ * 2026 Erik Sunden <eriksunden85@gmail.com>
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+#ifndef WEBLAYER_H
+#define WEBLAYER_H
+
+#include <layers/baselayer.h>
+#include <atomic>
+#include <memory>
+#include <string>
+
+struct WebFrameExchange;
+struct WebRendererHolder;
+
+// Shows a web page (an URL, for instance a WebGL dome application drawing a fisheye
+// domemaster or an equirectangular frame) as a layer. The page is rendered offscreen with
+// Qt WebEngine (WebPageRenderer, GUI thread); this layer copies its newest frame into its own
+// texture on the render thread.
+//
+// By default (set when the layer is created) the nodes get the master's frames through Node
+// stream (UDP or NDI), which BaseLayer handles for any layer with a texture. With Node stream
+// off, every node renders the page itself, muted: sharper and without stream latency, but each
+// node runs its own browser, so only static pages or pages that synchronize themselves (for
+// instance over a WebSocket) look the same on all nodes.
+//
+// The URL is the layer's file path. The page size in pixels is the texture size, so a
+// domemaster page is typically square (2048, 4096).
+class WebLayer : public BaseLayer {
+public:
+    WebLayer();
+    ~WebLayer();
+
+    void cleanup() override;
+    void initialize() override;
+    void update(bool updateRendering = true) override;
+    void updateFrame() override;
+    bool ready() const override;
+    bool hasTexture() const override;
+
+    int pageWidth() const;
+    int pageHeight() const;
+    void setPageSize(int width, int height);
+
+    int maxFps() const;
+    void setMaxFps(int fps);
+
+    void reload();
+
+    // 0 = loading, 1 = loaded, -1 = failed or no renderer.
+    int loadState() const;
+    int loadProgress() const;
+
+    void encodeTypeProperties(std::vector<std::byte>& data) override;
+    void decodeTypeProperties(const std::vector<std::byte>& data, unsigned int& pos) override;
+
+    static constexpr int kDefaultSize = 2048;
+    static constexpr int kMaxSize = 8192;
+    static constexpr int kDefaultMaxFps = 60;
+
+private:
+    void startRenderer();
+    void stopRenderer();
+    void copyNewestFrame();
+    void releaseOwnTexture();
+
+    // Only touched on the GUI thread (in posted functions).
+    std::shared_ptr<WebRendererHolder> m_holder;
+    // Swapped on the render thread only.
+    std::shared_ptr<WebFrameExchange> m_exchange;
+
+    std::atomic_int m_pageWidth{kDefaultSize};
+    std::atomic_int m_pageHeight{kDefaultSize};
+    std::atomic_int m_maxFps{kDefaultMaxFps};
+    std::atomic_bool m_reloadRequested{false};
+    // Counts reloads on the master; a node reloads when the synced count changes.
+    std::atomic_int m_reloadCount{0};
+    int m_syncedReloadCount = -1;
+    // Copied from the exchange on the render thread, for the UI.
+    std::atomic_int m_loadState{0};
+    std::atomic_int m_loadProgress{0};
+
+    // What the renderer currently shows (render thread).
+    std::string m_appliedUrl;
+    int m_appliedWidth = 0;
+    int m_appliedHeight = 0;
+    int m_appliedMaxFps = 0;
+    bool m_rendererStarted = false;
+
+    unsigned int m_texture = 0;
+    std::atomic_bool m_hasFrame{false};
+};
+
+#endif // WEBLAYER_H

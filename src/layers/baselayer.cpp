@@ -76,6 +76,9 @@
 #include <layers/restlayer.h>
 #endif
 #include <layers/tcplayer.h>
+#ifdef WEB_LAYER
+#include <layers/weblayer.h>
+#endif
 #ifdef WEBRTC_LAYER
 #include <webrtc/webrtclayer.h>
 #endif
@@ -180,6 +183,10 @@ std::string BaseLayer::typeDescription(BaseLayer::LayerType e) {
 #ifdef WEBRTC_LAYER
     case WEBRTC:
         return "WebRTC";
+#endif
+#ifdef WEB_LAYER
+    case WEB:
+        return "Web";
 #endif
 #ifdef TEXT_LAYER
     case TEXT:
@@ -332,6 +339,12 @@ BaseLayer *BaseLayer::createLayer(bool isMaster, int layerType, FUNC_V1, FUNC_V2
         newLayer = new TcpLayer();
         break;
     }
+#ifdef WEB_LAYER
+    case static_cast<int>(BaseLayer::LayerType::WEB): {
+        newLayer = new WebLayer();
+        break;
+    }
+#endif
 #ifdef WEBRTC_LAYER
     case static_cast<int>(BaseLayer::LayerType::WEBRTC): {
         WebRTCLayer* newWebRtc = new WebRTCLayer();

@@ -8,7 +8,7 @@ set(CPLAY_VERSION_MAJOR 2)
 set(CPLAY_VERSION_MINOR 4)
 set(CPLAY_VERSION_PATCH 1)
 set(CPLAY_VERSION_PR_NAME "Beta")
-set(CPLAY_VERSION_PR_VERS 5)
+set(CPLAY_VERSION_PR_VERS 6)
 
 qt_add_executable(${TARGET_NAME})
 set_compile_options(${TARGET_NAME})
@@ -279,6 +279,14 @@ if(BUILD_CPLAY_WITH_OMT)
     list(APPEND SOURCE_FILES omt/omtmodel.cpp)
     list(APPEND SOURCE_FILES omt/omtmodel.h)
     target_include_directories(${TARGET_NAME} PRIVATE omt)
+endif()
+
+if(BUILD_CPLAY_WITH_WEB_LAYER AND TARGET Qt6::WebEngineQuick)
+    list(APPEND SOURCE_FILES layers/weblayer.cpp)
+    list(APPEND SOURCE_FILES layers/weblayer.h)
+    list(APPEND SOURCE_FILES layers/webframeexchange.h)
+    list(APPEND SOURCE_FILES layers/webpagerenderer.cpp)
+    list(APPEND SOURCE_FILES layers/webpagerenderer.h)
 endif()
 
 if(BUILD_CPLAY_WITH_WEBRTC)
@@ -767,6 +775,14 @@ if(BUILD_CPLAY_WITH_WEBVIEW)
     target_compile_definitions(${TARGET_NAME} PUBLIC WEBVIEW_SUPPORT)
 endif()
 
+if(BUILD_CPLAY_WITH_WEB_LAYER AND TARGET Qt6::WebEngineQuick)
+    # GuiPrivate: the offscreen window of the web renderer is marked visible like QQuickWidget does.
+    list(APPEND TARGET_LIBRARIES Qt6::WebEngineQuick Qt6::GuiPrivate)
+    # dlsym() finds the node's EGL/GLX context to share web pages with (webpagerenderer.cpp).
+    list(APPEND TARGET_LIBRARIES ${CMAKE_DL_LIBS})
+    target_compile_definitions(${TARGET_NAME} PUBLIC WEB_LAYER)
+endif()
+
 if(BUILD_CPLAY_WITH_NODE_STREAM)
     target_compile_definitions(${TARGET_NAME} PUBLIC NODE_STREAM_SUPPORT NODE_STREAM_LAYER)
     if(WIN32)
@@ -915,9 +931,9 @@ if(CPLAY_INSTALL_DEPENDENCIES)
     endif()
 
     # The web views open in a C-Play window through Qt WebView, which runs on Qt WebEngine on
-    # Windows: it needs its helper process, resources and locales next to C-Play. Not installed
-    # without Qt WebView (also off when the web views are off or Qt WebView is not found).
-    if(BUILD_CPLAY_WITH_WEBVIEW)
+    # Windows, and the Web layer renders with Qt WebEngine: both need its helper process,
+    # resources and locales next to C-Play. Not installed without either of them.
+    if(BUILD_CPLAY_WITH_WEBVIEW OR BUILD_CPLAY_WITH_WEB_LAYER)
         if(WIN32)
             # These libraries are loaded through QML/backend plugins, so scanning
             # C-Play.exe alone misses them. Some only exist in newer Qt versions.

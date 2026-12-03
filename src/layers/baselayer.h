@@ -77,6 +77,9 @@ public:
 #ifdef WEBRTC_LAYER
         WEBRTC,
 #endif
+#ifdef WEB_LAYER
+        WEB,
+#endif
 #ifdef TEXT_LAYER
         TEXT,
 #endif

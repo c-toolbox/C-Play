@@ -35,6 +35,12 @@
 #include <capture/nodecaptureinventory.h>
 #include <layersmodel.h>
 #include <QCoreApplication>
+#ifdef WEB_LAYER
+#include <QGuiApplication>
+#include <QQuickWindow>
+#include <QSurfaceFormat>
+#include <QtWebEngineQuick/qtwebenginequickglobal.h>
+#endif
 #include <QFileInfo>
 #include <QImage>
 #include <KConfig>
@@ -280,7 +286,17 @@ static void initOGL(GLFWwindow *) {
 
 static void preSync() {
     if (!Engine::instance().isMaster()) {
+        // Qt events may render web pages (Web layers rendered on the node) with their own
+        // OpenGL context on this thread, so SGCT's context is made current again afterwards.
+#ifdef WEB_LAYER
+        GLFWwindow *current = glfwGetCurrentContext();
+#endif
         QCoreApplication::processEvents();
+#ifdef WEB_LAYER
+        // GLFW still believes its context is current, so this always rebinds it.
+        if (current)
+            glfwMakeContextCurrent(current);
+#endif
     }
 }
 
@@ -2389,7 +2405,24 @@ int main(int argc, char *argv[]) {
 
         char *nodeAppArgv[] = { argv[0], nullptr };
         int nodeAppArgc = 1;
+#ifdef WEB_LAYER
+        // Web layers with Node stream off render their page on the node with Qt WebEngine,
+        // which needs a GUI application, set up like the master's (see createApplication()).
+        QCoreApplication::setAttribute(Qt::AA_ShareOpenGLContexts);
+        {
+            QSurfaceFormat format;
+            format.setVersion(4, 6);
+            format.setProfile(QSurfaceFormat::CoreProfile);
+            format.setDepthBufferSize(24);
+            format.setStencilBufferSize(8);
+            QSurfaceFormat::setDefaultFormat(format);
+        }
+        QQuickWindow::setGraphicsApi(QSGRendererInterface::OpenGL);
+        QtWebEngineQuick::initialize();
+        QGuiApplication nodeApp(nodeAppArgc, nodeAppArgv);
+#else
         QCoreApplication nodeApp(nodeAppArgc, nodeAppArgv);
+#endif
 
         // Speaker setup for the spatial audio mapping of PortAudio layers (audio on nodes).
         cplay::audio::loadSpeakerSetupFromSettings();

@@ -29,6 +29,9 @@
 #include <layers/pdflayer.h>
 #endif
 #include <layers/textlayer.h>
+#ifdef WEB_LAYER
+#include <layers/weblayer.h>
+#endif
 #include <layers/mpvlayer.h>
 #include <layers/controllayer.h>
 #include <layers/restlayer.h>
@@ -1288,6 +1291,102 @@ void LayerQtItem::loadTracks() {
     }
 
     Q_EMIT audioTracksModelChanged();
+}
+
+namespace {
+#ifdef WEB_LAYER
+WebLayer *asWebLayer(BaseLayer *layer) {
+    if (layer && layer->type() == BaseLayer::WEB)
+        return static_cast<WebLayer *>(layer);
+    return nullptr;
+}
+#endif
+} // namespace
+
+int LayerQtItem::layerWebWidth() const {
+#ifdef WEB_LAYER
+    if (WebLayer *web = asWebLayer(m_layer))
+        return web->pageWidth();
+#endif
+    return 0;
+}
+
+void LayerQtItem::setLayerWebWidth(int width) {
+#ifdef WEB_LAYER
+    WebLayer *web = asWebLayer(m_layer);
+    if (web && web->pageWidth() != width) {
+        web->setPageSize(width, web->pageHeight());
+        Q_EMIT layerValueChanged();
+        Q_EMIT layerNeedsSave();
+    }
+#else
+    Q_UNUSED(width)
+#endif
+}
+
+int LayerQtItem::layerWebHeight() const {
+#ifdef WEB_LAYER
+    if (WebLayer *web = asWebLayer(m_layer))
+        return web->pageHeight();
+#endif
+    return 0;
+}
+
+void LayerQtItem::setLayerWebHeight(int height) {
+#ifdef WEB_LAYER
+    WebLayer *web = asWebLayer(m_layer);
+    if (web && web->pageHeight() != height) {
+        web->setPageSize(web->pageWidth(), height);
+        Q_EMIT layerValueChanged();
+        Q_EMIT layerNeedsSave();
+    }
+#else
+    Q_UNUSED(height)
+#endif
+}
+
+int LayerQtItem::layerWebMaxFps() const {
+#ifdef WEB_LAYER
+    if (WebLayer *web = asWebLayer(m_layer))
+        return web->maxFps();
+#endif
+    return 0;
+}
+
+void LayerQtItem::setLayerWebMaxFps(int fps) {
+#ifdef WEB_LAYER
+    WebLayer *web = asWebLayer(m_layer);
+    if (web && web->maxFps() != fps) {
+        web->setMaxFps(fps);
+        Q_EMIT layerValueChanged();
+        Q_EMIT layerNeedsSave();
+    }
+#else
+    Q_UNUSED(fps)
+#endif
+}
+
+int LayerQtItem::layerWebLoadState() const {
+#ifdef WEB_LAYER
+    if (WebLayer *web = asWebLayer(m_layer))
+        return web->loadState();
+#endif
+    return -1;
+}
+
+int LayerQtItem::layerWebLoadProgress() const {
+#ifdef WEB_LAYER
+    if (WebLayer *web = asWebLayer(m_layer))
+        return web->loadProgress();
+#endif
+    return 0;
+}
+
+void LayerQtItem::reloadWebPage() {
+#ifdef WEB_LAYER
+    if (WebLayer *web = asWebLayer(m_layer))
+        web->reload();
+#endif
 }
 
 QString LayerQtItem::layerText() const {

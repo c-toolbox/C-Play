@@ -31,6 +31,9 @@
 #include <capture/capturelayer.h>
 #endif
 #include <layers/textlayer.h>
+#ifdef WEB_LAYER
+#include <layers/weblayer.h>
+#endif
 #include <layers/mpvlayer.h>
 #include <layers/streamlayer.h>
 #include <layers/controllayer.h>
@@ -1893,6 +1896,15 @@ int LayersModel::decodeLayerFromJSON(const QJsonObject &o, const QStringList &fo
             if (idx < 0)
                 return -1;
 
+#ifdef WEB_LAYER
+            if (type == BaseLayer::WEB) {
+                std::shared_ptr<WebLayer> webLayer = std::static_pointer_cast<WebLayer>(m_layers[idx].first);
+                if (o.contains(QStringLiteral("width")) && o.contains(QStringLiteral("height")))
+                    webLayer->setPageSize(o.value(QStringLiteral("width")).toInt(), o.value(QStringLiteral("height")).toInt());
+                if (o.contains(QStringLiteral("maxFps")))
+                    webLayer->setMaxFps(o.value(QStringLiteral("maxFps")).toInt());
+            }
+#endif
 #ifdef TEXT_LAYER
             if (type == BaseLayer::TEXT) {
                 std::shared_ptr<TextLayer> textLayer = std::static_pointer_cast<TextLayer>(m_layers[idx].first);
@@ -2484,6 +2496,15 @@ QJsonObject LayersModel::encodeLayerToJSON(const std::shared_ptr<BaseLayer> &lay
             layerData.insert(QStringLiteral("capturePreset"), QJsonValue(QString::fromStdString(captureLayer->presetKey())));
         }
         layerData.insert(QStringLiteral("volume"), QJsonValue(layer->volume()));
+    }
+#endif
+
+#ifdef WEB_LAYER
+    if (layer->type() == BaseLayer::WEB) {
+        std::shared_ptr<WebLayer> webLayer = std::static_pointer_cast<WebLayer>(layer);
+        layerData.insert(QStringLiteral("width"), QJsonValue(webLayer->pageWidth()));
+        layerData.insert(QStringLiteral("height"), QJsonValue(webLayer->pageHeight()));
+        layerData.insert(QStringLiteral("maxFps"), QJsonValue(webLayer->maxFps()));
     }
 #endif
 

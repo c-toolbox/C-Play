@@ -76,6 +76,9 @@ GridLayout {
     property alias directShowPresetsLayout: directShowPresetsLayout
     property alias directShowPresetsComboBox: directShowPresetsComboBox
     property alias whepUrlField: whepUrlField
+    property alias webUrlField: webUrlField
+    property alias webWidthSpinBox: webWidthSpinBox
+    property alias webHeightSpinBox: webHeightSpinBox
     property alias masterRelayCheckBox: masterRelayCheckBox
     property alias stereoscopicModeForLayer: stereoscopicModeForLayer
     property alias gridModeForLayer: gridModeForLayer
@@ -194,6 +197,9 @@ GridLayout {
             case "Spout": enabled = StreamSettings.nodeStreamDefaultSpout; break;
             case "Stream": enabled = StreamSettings.nodeStreamDefaultStream; break;
             case "YouTube": enabled = StreamSettings.nodeStreamDefaultYouTube; break;
+            // The master renders the page once and streams it, so all nodes show the same frame.
+            // Each node can render the page itself instead (see the hint under the combo box).
+            case "Web": enabled = true; break;
             }
         }
         nodeSourceComboBox.currentIndex = enabled ? 1 : 0;
@@ -594,6 +600,10 @@ GridLayout {
             else if (typeComboBox.currentText === "WebRTC") {
                 whepUrlField.text = "";
             }
+            else if (typeComboBox.currentText === "Web") {
+                webUrlField.text = "";
+                layerTitle.text = "";
+            }
             else if (typeComboBox.currentText === "YouTube") {
                 youtubeUrlField.text = "";
                 layerTitle.text = "";
@@ -613,11 +623,11 @@ GridLayout {
         Layout.alignment: Qt.AlignRight
         font.pointSize: 9
         text: qsTr("File:")
-        visible: typeComboBox.currentText != "Stream" && typeComboBox.currentText != "YouTube" && typeComboBox.currentText != "DirectShow"&& typeComboBox.currentText != "NDI" && typeComboBox.currentText != "Spout" && typeComboBox.currentText != "OMT" && typeComboBox.currentText != "WebRTC" && typeComboBox.currentText != "Text" && typeComboBox.currentText != "Control" && typeComboBox.currentText != "REST" && typeComboBox.currentText != "TCP" && typeComboBox.currentText != "Capture"
+        visible: typeComboBox.currentText != "Stream" && typeComboBox.currentText != "YouTube" && typeComboBox.currentText != "DirectShow"&& typeComboBox.currentText != "NDI" && typeComboBox.currentText != "Spout" && typeComboBox.currentText != "OMT" && typeComboBox.currentText != "WebRTC" && typeComboBox.currentText != "Text" && typeComboBox.currentText != "Control" && typeComboBox.currentText != "REST" && typeComboBox.currentText != "TCP" && typeComboBox.currentText != "Capture" && typeComboBox.currentText != "Web"
     }
     RowLayout {
         Layout.fillWidth: true
-        visible: typeComboBox.currentText != "Stream" && typeComboBox.currentText != "YouTube" && typeComboBox.currentText != "DirectShow" && typeComboBox.currentText != "NDI" && typeComboBox.currentText != "Spout" && typeComboBox.currentText != "OMT" && typeComboBox.currentText != "WebRTC" && typeComboBox.currentText != "Text" && typeComboBox.currentText != "Control" && typeComboBox.currentText != "REST" && typeComboBox.currentText != "TCP" && typeComboBox.currentText != "Capture"
+        visible: typeComboBox.currentText != "Stream" && typeComboBox.currentText != "YouTube" && typeComboBox.currentText != "DirectShow" && typeComboBox.currentText != "NDI" && typeComboBox.currentText != "Spout" && typeComboBox.currentText != "OMT" && typeComboBox.currentText != "WebRTC" && typeComboBox.currentText != "Text" && typeComboBox.currentText != "Control" && typeComboBox.currentText != "REST" && typeComboBox.currentText != "TCP" && typeComboBox.currentText != "Capture" && typeComboBox.currentText != "Web"
 
         TextField {
             id: fileForLayer
@@ -1614,6 +1624,81 @@ GridLayout {
     Label {
         Layout.alignment: Qt.AlignRight
         font.pointSize: 9
+        text: qsTr("URL:")
+        visible: typeComboBox.currentText === "Web"
+    }
+    TextField {
+        id: webUrlField
+
+        Layout.fillWidth: true
+        Layout.preferredWidth: font.pointSize * 17
+        placeholderText: "https://example.com/dome-app/"
+        text: ""
+        visible: typeComboBox.currentText === "Web"
+
+        onEditingFinished: {
+            // Default the layer title to the page's host when the user did not set one.
+            if (layerTitle.text === "" && text.trim() !== "") {
+                var noScheme = text.trim().replace(/^[a-zA-Z]+:\/\//, "");
+                layerTitle.text = noScheme.split(/[/?#]/)[0];
+            }
+        }
+
+        ToolTip {
+            text: qsTr("Web page to show, rendered with Qt WebEngine. By default the master renders it and streams it to the nodes.")
+        }
+    }
+    Item {
+        visible: root.showSpacers && typeComboBox.currentText === "Web"
+        Layout.fillWidth: true
+    }
+
+    Label {
+        Layout.alignment: Qt.AlignRight
+        font.pointSize: 9
+        text: qsTr("Page size:")
+        visible: typeComboBox.currentText === "Web"
+    }
+    RowLayout {
+        Layout.fillWidth: true
+        visible: typeComboBox.currentText === "Web"
+
+        SpinBox {
+            id: webWidthSpinBox
+
+            ToolTip.visible: hovered
+            ToolTip.text: qsTr("Texture size in pixels. Square for a fisheye domemaster, 2:1 for equirectangular.")
+
+            editable: true
+            from: 16
+            to: 8192
+            stepSize: 256
+            value: 2048
+        }
+        Label {
+            text: "x"
+        }
+        SpinBox {
+            id: webHeightSpinBox
+
+            ToolTip.visible: hovered
+            ToolTip.text: qsTr("Texture size in pixels. Square for a fisheye domemaster, 2:1 for equirectangular.")
+
+            editable: true
+            from: 16
+            to: 8192
+            stepSize: 256
+            value: 2048
+        }
+    }
+    Item {
+        visible: root.showSpacers && typeComboBox.currentText === "Web"
+        Layout.fillWidth: true
+    }
+
+    Label {
+        Layout.alignment: Qt.AlignRight
+        font.pointSize: 9
         text: qsTr("WHEP URL:")
         visible: typeComboBox.currentText === "WebRTC"
     }
@@ -2181,11 +2266,36 @@ GridLayout {
         visible: root.showNodeSourceParams && NODE_STREAM_SUPPORT && !root.captureNodeTargeted && !root.captureMasterOnly
             && (typeComboBox.currentText === "DirectShow" || typeComboBox.currentText === "Spout"
                 || typeComboBox.currentText === "Stream" || typeComboBox.currentText === "YouTube"
-                || typeComboBox.currentText === "Capture")
+                || typeComboBox.currentText === "Capture" || typeComboBox.currentText === "Web")
 
         ToolTip {
             text: qsTr("Choose where the nodes get this layer's content from. 'Nodes read from original source' loads and decodes the layer on every node; 'Master sends content to nodes' enables Node stream, so the master renders the layer once and streams its texture to all nodes.")
         }
+    }
+    Item {
+        visible: root.showSpacers && webNodeSourceHint.visible
+        Layout.fillWidth: true
+    }
+
+    // Web layers stream from the master by default; tells what turning that off means.
+    Label {
+        id: webNodeSourceHint
+
+        Layout.columnSpan: 2
+        Layout.fillWidth: true
+        Layout.leftMargin: 4
+        font.pointSize: 9
+        font.italic: true
+        wrapMode: Text.WordWrap
+        color: Kirigami.Theme.neutralTextColor
+        visible: nodeSourceComboBox.visible && typeComboBox.currentText === "Web"
+        text: nodeSourceComboBox.currentIndex === 1
+            ? qsTr("Default: the master renders the page and streams it to the nodes (Node stream), so every node shows the same frame. You can turn this off (choose 'Nodes read from original source' here, or the Nodes button in the layer's properties later) to let each node render the page itself: sharper and without stream delay, but each node then runs its own browser, so only static pages or pages that synchronize themselves look the same on all nodes.")
+            : qsTr("Each node renders the page itself (muted, only the master plays sound). Animations, video and interaction are not synchronized between the nodes: use this only for static pages or pages that synchronize themselves. The URL has to be reachable from every node.")
+    }
+    Item {
+        visible: root.showSpacers && webNodeSourceHint.visible
+        Layout.fillWidth: true
     }
 
     function controlNeedsParam() {
