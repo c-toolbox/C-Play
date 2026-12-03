@@ -659,7 +659,7 @@ Kirigami.ApplicationWindow {
                     onClicked: layerViewItem.webInteractActive = checked
 
                     ToolTip {
-                        text: qsTr("Use the web page with the mouse and keyboard in this preview (Esc stops). With Node stream the nodes show the result; nodes that render the page themselves get the same input.")
+                        text: qsTr("Use the web page with the mouse and keyboard in this preview (Esc stops). With Node stream the nodes show the result; nodes that render the page themselves get the same input. Keys the page does not use run C-Play's shortcuts.")
                     }
                 }
                 ToolButton {
@@ -672,6 +672,23 @@ Kirigami.ApplicationWindow {
                     ToolTip {
                         text: qsTr("Reload the web page")
                     }
+                }
+                // Pages with their own steps (e.g. a web presentation) take the slide steps first.
+                ComboBox {
+                    id: webSlideStepKeysComboBox
+
+                    visible: layerViewItem.layerTypeName === "Web"
+                    focusPolicy: Qt.NoFocus
+                    model: [qsTr("Slide keys: off"), qsTr("Slide keys: ← →"), qsTr("Slide keys: PgUp PgDn"), qsTr("Slide keys: ↑ ↓")]
+                    currentIndex: layerViewItem.layerWebSlideStepKeys
+
+                    onActivated: index => {
+                        layerViewItem.layerWebSlideStepKeys = index;
+                        currentIndex = Qt.binding(() => layerViewItem.layerWebSlideStepKeys);
+                    }
+
+                    ToolTip.visible: hovered
+                    ToolTip.text: qsTr("When on, stepping to the next or previous slide (keys, clicker, presenter or remote) first sends this key to the page. The slide only changes when the page does not use the key, so a page with its own steps goes through them first. Alt+Right / Alt+Left step the slide without asking the page.")
                 }
 
                 ToolButton {
@@ -998,6 +1015,11 @@ Kirigami.ApplicationWindow {
             }
         }
         Rectangle {
+            id: webInteractBanner
+
+            // Second line: what the last key did (used by the page, or passed on to C-Play).
+            property string keyFeedback: ""
+
             anchors.horizontalCenter: parent.horizontalCenter
             anchors.top: parent.top
             anchors.topMargin: 12
@@ -1011,9 +1033,35 @@ Kirigami.ApplicationWindow {
             Label {
                 id: webInteractLabel
                 anchors.centerIn: parent
+                horizontalAlignment: Text.AlignHCenter
                 color: webInteractArea.activeFocus ? "lime" : "white"
-                text: webInteractArea.activeFocus ? qsTr("Interacting with the page (Esc stops)")
-                                                  : qsTr("Click the page to interact (Esc stops)")
+                text: (webInteractArea.activeFocus ? qsTr("Interacting with the page (Esc stops)")
+                                                   : qsTr("Click the page to interact (Esc stops)"))
+                      + (webInteractBanner.keyFeedback !== "" ? "\n" + webInteractBanner.keyFeedback : "")
+            }
+            Timer {
+                id: webKeyFeedbackTimer
+                interval: 3000
+                onTriggered: webInteractBanner.keyFeedback = ""
+            }
+            Connections {
+                target: layerViewItem
+                function onWebKeyFeedback(text) {
+                    webInteractBanner.keyFeedback = text;
+                    webKeyFeedbackTimer.restart();
+                }
+                // The QML Actions (Actions.qml) do the work of C-Play's shortcuts; actions that
+                // have none (connected in C++) are triggered directly.
+                function onWebKeyShortcut(actionName) {
+                    const action = actions.list[actionName + "Action"];
+                    // The page already did not use the key: a slide step is not offered to it again.
+                    if (action && action.skipWebStep !== undefined)
+                        action.skipWebStep = true;
+                    if (action)
+                        action.trigger();
+                    else
+                        app.action(actionName).trigger();
+                }
             }
         }
 

@@ -54,6 +54,20 @@ WebEngineView {
 }
 )";
 
+// Qt Quick gives keyboard focus to items of a window only while that window counts as focused:
+// for an offscreen window, while the window it is shown in (renderWindow()) is the application's
+// focus window, or no window has focus. The page is shown in C-Play's windows, so the focused one
+// is reported, as QQuickWidget reports its own window. Without this the web view never gets
+// active focus while C-Play has a focused window, and key events go nowhere.
+class WebRenderControl : public QQuickRenderControl {
+public:
+    QWindow *renderWindow(QPoint *offset) override {
+        if (offset)
+            *offset = QPoint();
+        return QGuiApplication::focusWindow();
+    }
+};
+
 // Frames are produced only while the layer asked for one within this time (it is shown).
 constexpr int64_t kDemandTimeoutMs = 2000;
 
@@ -204,7 +218,7 @@ bool WebPageRenderer::initialize(const QUrl &url, const WebNativeGLContext &shar
     }
     f->glFlush();
 
-    m_renderControl = new QQuickRenderControl();
+    m_renderControl = new WebRenderControl();
     m_window = new QQuickWindow(m_renderControl);
     m_window->setColor(Qt::black);
     m_window->setGraphicsDevice(QQuickGraphicsDevice::fromOpenGLContext(m_context));
@@ -236,6 +250,8 @@ bool WebPageRenderer::initialize(const QUrl &url, const WebNativeGLContext &shar
         return false;
     }
     m_view->setParentItem(m_window->contentItem());
+    // The web view hands key presses the page did not use back to its parent item.
+    m_window->contentItem()->installEventFilter(this);
     m_view->setSize(logicalSize);
     // CSS pixels equal texture pixels: a 4096 px wide domemaster is a 4096 px wide page.
     m_view->setProperty("zoomFactor", 1.0 / dpr);
@@ -283,6 +299,14 @@ void WebPageRenderer::setAudioMuted(bool muted) {
     m_audioMuted = muted;
     if (m_view)
         m_view->setProperty("audioMuted", muted);
+}
+
+bool WebPageRenderer::eventFilter(QObject *watched, QEvent *event) {
+    if (m_window && watched == m_window->contentItem() && event->type() == QEvent::KeyPress) {
+        const auto *key = static_cast<QKeyEvent *>(event);
+        Q_EMIT keyUnused(key->key(), key->modifiers().toInt(), key->text(), key->isAutoRepeat());
+    }
+    return QObject::eventFilter(watched, event);
 }
 
 QPointF WebPageRenderer::toPage(QPointF pos) const {

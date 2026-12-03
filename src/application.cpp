@@ -821,6 +821,20 @@ void Application::copyToClipboard(const QString &text) {
     QGuiApplication::clipboard()->setText(text);
 }
 
+QAction *Application::actionForShortcut(const QKeySequence &sequence) const {
+    if (sequence.isEmpty() || !m_collection)
+        return nullptr;
+    for (QAction *candidate : m_collection->actions()) {
+        if (!candidate || !candidate->isEnabled())
+            continue;
+        for (const QKeySequence &shortcut : candidate->shortcuts()) {
+            if (shortcut.matches(sequence) == QKeySequence::ExactMatch)
+                return candidate;
+        }
+    }
+    return nullptr;
+}
+
 int Application::heldActionModifierCount(const QString &name) {
     QAction *a = action(name);
     if (!a)
@@ -1712,6 +1726,21 @@ void Application::setupActions(const QString &actionName) {
         slideNextShortcuts.push_back(QKeySequence(QStringLiteral("PgDown")));
         slideNextShortcuts.push_back(QKeySequence(QKeySequence::MoveToNextChar));
         m_collection->setDefaultShortcuts(action, slideNextShortcuts);
+        m_collection->addAction(actionName, action);
+    }
+    // Slide steps that do not offer the step to Web layers' pages first (slide keys).
+    if (actionName == QStringLiteral("slidePreviousSkipWeb")) {
+        auto action = new HAction(this);
+        action->setText(QStringLiteral("Slide backwards/previous (skip web page steps)"));
+        action->setIcon(QIcon::fromTheme(QStringLiteral("go-previous")));
+        m_collection->setDefaultShortcut(action, QKeySequence(QStringLiteral("Alt+Left")));
+        m_collection->addAction(actionName, action);
+    }
+    if (actionName == QStringLiteral("slideNextSkipWeb")) {
+        auto action = new HAction(this);
+        action->setText(QStringLiteral("Slide forwards/next (skip web page steps)"));
+        action->setIcon(QIcon::fromTheme(QStringLiteral("go-next")));
+        m_collection->setDefaultShortcut(action, QKeySequence(QStringLiteral("Alt+Right")));
         m_collection->addAction(actionName, action);
     }
     if (actionName == QStringLiteral("layerCopy")) {

@@ -701,6 +701,8 @@ QtObject {
         id: slidePreviousAction
 
         property var qaction: app.action("slidePrevious")
+        // Set for one trigger: the Web layers' pages are not offered the step (already asked).
+        property bool skipWebStep: false
 
         enabled: qaction.enabled
         icon.name: qaction.iconName()
@@ -710,6 +712,12 @@ QtObject {
         Component.onCompleted: list["slidePreviousAction"] = slidePreviousAction
         function updateShortcuts() { shortcut = root.isPrimary ? qaction.shortcutName() : qaction.alternateName() }
         onTriggered: {
+            const offerWeb = !skipWebStep;
+            skipWebStep = false;
+            // Pages with own steps (Web layers with slide keys) step back first; the slide
+            // steps when none of them used the key (webStepNotUsed below).
+            if(enabled && offerWeb && app.slides.selectedSlideIdx === app.slides.triggeredSlideIdx && app.slides.offerStepToWebLayers(false))
+                return;
             if(enabled && app.slides.selectedSlideIdx === app.slides.triggeredSlideIdx && app.slides.previousAnimationStep())
                 return;
             if(enabled && (app.slides.selectedSlideIdx > -2)){
@@ -734,6 +742,8 @@ QtObject {
         id: slideNextAction
 
         property var qaction: app.action("slideNext")
+        // Set for one trigger: the Web layers' pages are not offered the step (already asked).
+        property bool skipWebStep: false
 
         enabled: qaction.enabled
         icon.name: qaction.iconName()
@@ -743,6 +753,12 @@ QtObject {
         Component.onCompleted: list["slideNextAction"] = slideNextAction
         function updateShortcuts() { shortcut = root.isPrimary ? qaction.shortcutName() : qaction.alternateName() }
         onTriggered: {
+            const offerWeb = !skipWebStep;
+            skipWebStep = false;
+            // Pages with own steps (Web layers with slide keys) step first; the slide steps
+            // when none of them used the key (webStepNotUsed below).
+            if(enabled && offerWeb && app.slides.selectedSlideIdx === app.slides.triggeredSlideIdx && app.slides.offerStepToWebLayers(true))
+                return;
             if(enabled && app.slides.selectedSlideIdx === app.slides.triggeredSlideIdx && app.slides.nextAnimationStep())
                 return;
             if(enabled && app.slides.selectedSlideIdx === app.slides.triggeredSlideIdx){
@@ -759,6 +775,52 @@ QtObject {
                 app.slides.slideFadeTime = PresentationSettings.fadeDurationToNextSlide;
                 app.slides.triggeredSlideIdx = app.slides.selectedSlideIdx;
             }
+        }
+    }
+    // Steps without offering the step to the Web layers' pages first (a way out of a page that
+    // uses the slide keys on every step).
+    property Action slidePreviousSkipWebAction: Action {
+        id: slidePreviousSkipWebAction
+
+        property var qaction: app.action("slidePreviousSkipWeb")
+
+        enabled: slidePreviousAction.enabled
+        icon.name: qaction.iconName()
+        shortcut: root.isPrimary ? qaction.shortcutName() : qaction.alternateName()
+        text: qaction.text
+
+        Component.onCompleted: list["slidePreviousSkipWebAction"] = slidePreviousSkipWebAction
+        function updateShortcuts() { shortcut = root.isPrimary ? qaction.shortcutName() : qaction.alternateName() }
+        onTriggered: {
+            slidePreviousAction.skipWebStep = true;
+            slidePreviousAction.trigger();
+        }
+    }
+    property Action slideNextSkipWebAction: Action {
+        id: slideNextSkipWebAction
+
+        property var qaction: app.action("slideNextSkipWeb")
+
+        enabled: slideNextAction.enabled
+        icon.name: qaction.iconName()
+        shortcut: root.isPrimary ? qaction.shortcutName() : qaction.alternateName()
+        text: qaction.text
+
+        Component.onCompleted: list["slideNextSkipWebAction"] = slideNextSkipWebAction
+        function updateShortcuts() { shortcut = root.isPrimary ? qaction.shortcutName() : qaction.alternateName() }
+        onTriggered: {
+            slideNextAction.skipWebStep = true;
+            slideNextAction.trigger();
+        }
+    }
+    // No page used the step key: step the slide (once, from the primary set of actions).
+    property Connections webStepConnections: Connections {
+        target: app.slides
+        enabled: root.isPrimary
+        function onWebStepNotUsed(forward) {
+            const action = forward ? slideNextAction : slidePreviousAction;
+            action.skipWebStep = true;
+            action.trigger();
         }
     }
     property Action visibilityFadeDownAction: Action {
@@ -885,6 +947,8 @@ QtObject {
         undoRemoveAction.updateShortcuts();
         slidePreviousAction.updateShortcuts();
         slideNextAction.updateShortcuts();
+        slidePreviousSkipWebAction.updateShortcuts();
+        slideNextSkipWebAction.updateShortcuts();
         visibilityFadeDownAction.updateShortcuts();
         visibilityFadeUpAction.updateShortcuts();
         volumeDownAction.updateShortcuts();

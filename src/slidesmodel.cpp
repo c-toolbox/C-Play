@@ -10,6 +10,9 @@
 #include "locationsettings.h"
 #include "presentationsettings.h"
 #include "layers/baselayer.h"
+#ifdef WEB_LAYER
+#include "layers/weblayer.h"
+#endif
 #include "utils/autosave.h"
 #include "utils/pathutils.h"
 #ifdef CAPTURE_SUPPORT
@@ -21,6 +24,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QPointer>
 #include <QSaveFile>
 #include <QTimer>
 #include <QThread>
@@ -2038,6 +2042,56 @@ bool SlidesModel::hasPendingAnimationStep() const {
     if (m_triggeredSlideIdx < 0 || m_triggeredSlideIdx >= m_slides.size() || !m_slides[m_triggeredSlideIdx])
         return false;
     return m_slides[m_triggeredSlideIdx]->hasPendingAnimationStep();
+}
+
+bool SlidesModel::offerStepToWebLayers(bool forward) {
+#ifdef WEB_LAYER
+    if (m_triggeredSlideIdx < 0 || m_triggeredSlideIdx >= m_slides.size() || !m_slides[m_triggeredSlideIdx])
+        return false;
+    QSharedPointer<LayersModel> slide = m_slides[m_triggeredSlideIdx];
+    std::vector<std::shared_ptr<BaseLayer>> webLayers;
+    const int rows = slide->rowCount();
+    for (int row = 0; row < rows; ++row) {
+        std::shared_ptr<BaseLayer> layer = slide->rowLayerShared(row);
+        if (!layer || layer->type() != BaseLayer::WEB || !layer->isEnabled() || layer->alpha() <= 0.f)
+            continue;
+        if (static_cast<WebLayer *>(layer.get())->takesSlideSteps())
+            webLayers.push_back(std::move(layer));
+    }
+    if (webLayers.empty())
+        return false;
+
+    // The slide steps once every page has handed the key back. A page that used it never
+    // answers "not used", so the slide stays (the page took its own step).
+    struct Offer {
+        size_t waiting = 0;
+        bool used = false;
+    };
+    auto offer = std::make_shared<Offer>();
+    offer->waiting = webLayers.size();
+    const quint64 id = ++m_webStepOfferId;
+    const int slideIdx = m_triggeredSlideIdx;
+    QPointer<SlidesModel> self(this);
+    for (const auto &layer : webLayers) {
+        static_cast<WebLayer *>(layer.get())->offerSlideStep(forward, [self, id, offer, forward, slideIdx](bool used) {
+            if (!self || self->m_webStepOfferId != id)
+                return;
+            offer->used = offer->used || used;
+            if (--offer->waiting != 0 || offer->used)
+                return;
+            // Queued: an answer can come right away (no renderer), and the step must not
+            // re-enter the action that made the offer. Dropped if the slide changed meanwhile.
+            QMetaObject::invokeMethod(self, [self, id, forward, slideIdx]() {
+                if (self && self->m_webStepOfferId == id && self->m_triggeredSlideIdx == slideIdx)
+                    Q_EMIT self->webStepNotUsed(forward);
+            }, Qt::QueuedConnection);
+        });
+    }
+    return true;
+#else
+    Q_UNUSED(forward);
+    return false;
+#endif
 }
 
 int SlidesModel::slideTimelineVisibility(int slideIdx) const {

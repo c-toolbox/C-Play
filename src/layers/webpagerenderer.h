@@ -65,6 +65,14 @@ public:
     // The native OpenGL context current on this thread (to share with), if any.
     static WebNativeGLContext currentNativeContext();
 
+Q_SIGNALS:
+    // A key press the page did not use (no focused field or key handler took it), a few
+    // milliseconds after sendKey(). Releases are not reported: they all come back.
+    void keyUnused(int key, int modifiers, const QString &text, bool autoRepeat);
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override;
+
 private:
     void scheduleRender();
     void renderFrame();

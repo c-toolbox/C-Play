@@ -22,6 +22,7 @@
 
 class QAbstractItemModel;
 class QAction;
+class QKeySequence;
 class QApplication;
 class QElapsedTimer;
 class QObject;
@@ -229,6 +230,9 @@ public:
     Q_INVOKABLE QString argument(int key);
     Q_INVOKABLE void addArgument(int key, const QString &value);
     Q_INVOKABLE QAction *action(const QString &name);
+    // The enabled action with this (single key) shortcut, or nullptr; its objectName() is its
+    // name. Used for keys a Web layer's page did not use while interacting with it.
+    QAction *actionForShortcut(const QKeySequence &sequence) const;
     Q_INVOKABLE QString getFileContent(const QString &file);
     Q_INVOKABLE QStringList availableGuiStyles();
     Q_INVOKABLE void setGuiStyle(const QString &style);

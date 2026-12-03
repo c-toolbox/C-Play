@@ -1903,6 +1903,8 @@ int LayersModel::decodeLayerFromJSON(const QJsonObject &o, const QStringList &fo
                     webLayer->setPageSize(o.value(QStringLiteral("width")).toInt(), o.value(QStringLiteral("height")).toInt());
                 if (o.contains(QStringLiteral("maxFps")))
                     webLayer->setMaxFps(o.value(QStringLiteral("maxFps")).toInt());
+                if (o.contains(QStringLiteral("slideStepKeys")))
+                    webLayer->setSlideStepKeys(o.value(QStringLiteral("slideStepKeys")).toInt());
             }
 #endif
 #ifdef TEXT_LAYER
@@ -2505,6 +2507,8 @@ QJsonObject LayersModel::encodeLayerToJSON(const std::shared_ptr<BaseLayer> &lay
         layerData.insert(QStringLiteral("width"), QJsonValue(webLayer->pageWidth()));
         layerData.insert(QStringLiteral("height"), QJsonValue(webLayer->pageHeight()));
         layerData.insert(QStringLiteral("maxFps"), QJsonValue(webLayer->maxFps()));
+        if (webLayer->slideStepKeys() != WebLayer::SlideStepOff)
+            layerData.insert(QStringLiteral("slideStepKeys"), QJsonValue(webLayer->slideStepKeys()));
     }
 #endif
 

@@ -160,6 +160,8 @@ class LayerQtItem : public QQuickItem {
     Q_PROPERTY(int layerWebWidth READ layerWebWidth WRITE setLayerWebWidth NOTIFY layerValueChanged)
     Q_PROPERTY(int layerWebHeight READ layerWebHeight WRITE setLayerWebHeight NOTIFY layerValueChanged)
     Q_PROPERTY(int layerWebMaxFps READ layerWebMaxFps WRITE setLayerWebMaxFps NOTIFY layerValueChanged)
+    // Slide keys (WebLayer::SlideStepKeys): 0 off, 1 Left/Right, 2 PgUp/PgDown, 3 Up/Down.
+    Q_PROPERTY(int layerWebSlideStepKeys READ layerWebSlideStepKeys WRITE setLayerWebSlideStepKeys NOTIFY layerValueChanged)
     Q_PROPERTY(int layerWebLoadState READ layerWebLoadState NOTIFY layerValueChanged)
     Q_PROPERTY(int layerWebLoadProgress READ layerWebLoadProgress NOTIFY layerValueChanged)
     Q_PROPERTY(QString layerTextFontName READ layerTextFontName WRITE setLayerTextFontName NOTIFY layerValueChanged)
@@ -459,6 +461,8 @@ public:
     void setLayerWebHeight(int height);
     int layerWebMaxFps() const;
     void setLayerWebMaxFps(int fps);
+    int layerWebSlideStepKeys() const;
+    void setLayerWebSlideStepKeys(int keys);
     int layerWebLoadState() const;
     int layerWebLoadProgress() const;
     Q_INVOKABLE void reloadWebPage();
@@ -623,8 +627,21 @@ Q_SIGNALS:
     void colorPickActiveChanged();
     void showPostEffectsChanged();
     void colorPicked(const QColor &color);
+    // What happened to a key sent to a Web layer's page: used by the page, or not used and
+    // triggered a C-Play shortcut (or nothing). Shown while interacting.
+    void webKeyFeedback(const QString &text);
+    // A key the page did not use is the shortcut of this C-Play action (its name, as for
+    // app.action()). The QML Action of that name does the work, so the view triggers it.
+    void webKeyShortcut(const QString &actionName);
 
 private:
+    // A key press the Web layer's page did not use: runs the C-Play action with that shortcut.
+    void webKeyUnused(int key, int modifiers, bool autoRepeat);
+    // The last key press sent to the page that has not come back unused yet (0 when none).
+    int m_webKeyPending = 0;
+    QString m_webKeyPendingName;
+    quint64 m_webKeyPendingId = 0;
+
     struct SourceIdentifiers {
         QString input;
         QString audio;

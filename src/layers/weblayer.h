@@ -11,6 +11,7 @@
 #include <layers/baselayer.h>
 #include <atomic>
 #include <deque>
+#include <functional>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -61,6 +62,25 @@ public:
     void sendWheel(double x, double y, int angleDx, int angleDy, int pixelDx, int pixelDy, int buttons, int modifiers);
     void sendKey(bool press, int key, int modifiers, const QString &text, bool autoRepeat);
     void setInputFocus(bool focus);
+    // Called (GUI thread) with each key press this machine's page did not use. Set from the GUI
+    // thread; replaces the previous handler, an empty function removes it.
+    using UnusedKeyHandler = std::function<void(int key, int modifiers, const QString &text, bool autoRepeat)>;
+    void setUnusedKeyHandler(UnusedKeyHandler handler);
+
+    // Slide keys: stepping to the next/previous slide first sends this key pair to the page;
+    // the slide only changes when the page does not use the key (for pages with own steps).
+    enum SlideStepKeys { SlideStepOff = 0, SlideStepLeftRight = 1, SlideStepPageUpDown = 2, SlideStepUpDown = 3 };
+    int slideStepKeys() const;
+    void setSlideStepKeys(int keys);
+    // The key sent for a step forward or backward, 0 when off.
+    static int slideStepKey(int keys, bool forward);
+    // On (master), and the page has loaded.
+    bool takesSlideSteps() const;
+    // GUI thread: sends the step key to the page and calls done(used) once: false a few
+    // milliseconds later if the page did not use the key, true if it did (no answer in time).
+    void offerSlideStep(bool forward, std::function<void(bool used)> done);
+    // Without an answer by then, the page used the key (unused keys come back within a few ms).
+    static constexpr int kKeyUsedAfterMs = 150;
 
     // 0 = loading, 1 = loaded, -1 = failed or no renderer.
     int loadState() const;
@@ -106,6 +126,7 @@ private:
     std::atomic_int m_pageHeight{kDefaultSize};
     std::atomic_int m_maxFps{kDefaultMaxFps};
     std::atomic_bool m_reloadRequested{false};
+    std::atomic_int m_slideStepKeys{SlideStepOff};
     // Counts reloads on the master; a node reloads when the synced count changes.
     std::atomic_int m_reloadCount{0};
     int m_syncedReloadCount = -1;

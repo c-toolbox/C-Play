@@ -18,12 +18,18 @@
 #include <QUrl>
 
 #include <QString>
+#include <QTimer>
 
 #include <algorithm>
 #include <format>
 
 struct WebRendererHolder {
     WebPageRenderer *renderer = nullptr;
+    WebLayer::UnusedKeyHandler unusedKey;
+    // A slide step key waiting for the page's answer (offerSlideStep()).
+    int stepKey = 0;
+    uint64_t stepOfferId = 0;
+    std::function<void(bool used)> stepDone;
 };
 
 namespace {
@@ -156,6 +162,23 @@ void WebLayer::startRenderer() {
             return;
         }
         holder->renderer = renderer;
+        std::weak_ptr<WebRendererHolder> weakHolder = holder;
+        QObject::connect(renderer, &WebPageRenderer::keyUnused, renderer,
+                         [weakHolder](int key, int modifiers, const QString &text, bool autoRepeat) {
+                             auto h = weakHolder.lock();
+                             if (!h)
+                                 return;
+                             // The answer to a slide step offer is not interaction input.
+                             if (h->stepDone && key == h->stepKey) {
+                                 auto done = std::move(h->stepDone);
+                                 h->stepDone = nullptr;
+                                 h->stepKey = 0;
+                                 done(false);
+                                 return;
+                             }
+                             if (h->unusedKey)
+                                 h->unusedKey(key, modifiers, text, autoRepeat);
+                         });
     });
     if (!posted) {
         sgct::Log::Error("WebLayer: no application to render the web page in.");
@@ -339,6 +362,58 @@ void WebLayer::setInputFocus(bool focus) {
     event.type = InputEvent::Focus;
     event.v[0] = focus ? 1 : 0;
     queueInput(std::move(event));
+}
+
+void WebLayer::setUnusedKeyHandler(UnusedKeyHandler handler) {
+    // The holder is only used on the GUI thread, which this is called on.
+    m_holder->unusedKey = std::move(handler);
+}
+
+int WebLayer::slideStepKeys() const {
+    return m_slideStepKeys.load();
+}
+
+void WebLayer::setSlideStepKeys(int keys) {
+    m_slideStepKeys = std::clamp(keys, static_cast<int>(SlideStepOff), static_cast<int>(SlideStepUpDown));
+}
+
+int WebLayer::slideStepKey(int keys, bool forward) {
+    switch (keys) {
+    case SlideStepLeftRight: return forward ? Qt::Key_Right : Qt::Key_Left;
+    case SlideStepPageUpDown: return forward ? Qt::Key_PageDown : Qt::Key_PageUp;
+    case SlideStepUpDown: return forward ? Qt::Key_Down : Qt::Key_Up;
+    default: return 0;
+    }
+}
+
+bool WebLayer::takesSlideSteps() const {
+    return isMaster() && m_slideStepKeys.load() != SlideStepOff && m_loadState.load() == 1;
+}
+
+void WebLayer::offerSlideStep(bool forward, std::function<void(bool used)> done) {
+    const int key = slideStepKey(m_slideStepKeys.load(), forward);
+    if (key == 0 || !m_holder->renderer) {
+        if (done)
+            done(false);
+        return;
+    }
+    // A newer offer replaces one still waiting (its done is not called).
+    const uint64_t id = ++m_holder->stepOfferId;
+    m_holder->stepKey = key;
+    m_holder->stepDone = std::move(done);
+    // Through the input queue: nodes that render the page themselves step with it.
+    sendKey(true, key, 0, QString(), false);
+    sendKey(false, key, 0, QString(), false);
+    std::weak_ptr<WebRendererHolder> weakHolder = m_holder;
+    QTimer::singleShot(kKeyUsedAfterMs, QCoreApplication::instance(), [weakHolder, id]() {
+        auto h = weakHolder.lock();
+        if (!h || h->stepOfferId != id || !h->stepDone)
+            return;
+        auto pending = std::move(h->stepDone);
+        h->stepDone = nullptr;
+        h->stepKey = 0;
+        pending(true);
+    });
 }
 
 void WebLayer::queueInput(InputEvent event) {

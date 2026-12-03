@@ -55,7 +55,10 @@
 #include <QOpenGLVersionFunctionsFactory>
 #include <QQuickGraphicsDevice>
 #include <QTimer>
+#include <QAction>
 #include <QCoreApplication>
+#include <QKeySequence>
+#include <QPointer>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFileInfo>
@@ -1353,6 +1356,27 @@ int LayerQtItem::layerWebMaxFps() const {
     return 0;
 }
 
+int LayerQtItem::layerWebSlideStepKeys() const {
+#ifdef WEB_LAYER
+    if (WebLayer *web = asWebLayer(m_layer))
+        return web->slideStepKeys();
+#endif
+    return 0;
+}
+
+void LayerQtItem::setLayerWebSlideStepKeys(int keys) {
+#ifdef WEB_LAYER
+    WebLayer *web = asWebLayer(m_layer);
+    if (web && web->slideStepKeys() != keys) {
+        web->setSlideStepKeys(keys);
+        Q_EMIT layerValueChanged();
+        Q_EMIT layerNeedsSave();
+    }
+#else
+    Q_UNUSED(keys)
+#endif
+}
+
 void LayerQtItem::setLayerWebMaxFps(int fps) {
 #ifdef WEB_LAYER
     WebLayer *web = asWebLayer(m_layer);
@@ -1425,13 +1449,67 @@ void LayerQtItem::webWheelEvent(qreal x, qreal y, int angleDx, int angleDy, int 
 #endif
 }
 
+namespace {
+bool isModifierKey(int key) {
+    return key == Qt::Key_Shift || key == Qt::Key_Control || key == Qt::Key_Alt || key == Qt::Key_Meta
+        || key == Qt::Key_AltGr || key == Qt::Key_CapsLock || key == Qt::Key_NumLock;
+}
+
+// The key as a shortcut, e.g. "Shift+Right". Keypad and group switch flags are no part of shortcuts.
+QKeySequence keySequence(int key, int modifiers) {
+    const Qt::KeyboardModifiers mods = Qt::KeyboardModifiers(modifiers) & ~(Qt::KeypadModifier | Qt::GroupSwitchModifier);
+    return QKeySequence(QKeyCombination(mods, Qt::Key(key)));
+}
+
+// A press that has not come back unused by then was used by the page (it comes back within
+// a few milliseconds when unused).
+constexpr int kWebKeyUsedAfterMs = 150;
+} // namespace
+
 void LayerQtItem::webKeyEvent(bool press, int key, int modifiers, const QString &text, bool autoRepeat) {
 #ifdef WEB_LAYER
-    if (WebLayer *web = asWebLayer(m_layer))
-        web->sendKey(press, key, modifiers, text, autoRepeat);
+    WebLayer *web = asWebLayer(m_layer);
+    if (!web)
+        return;
+    if (press) {
+        // The preview the user types in gets the keys its page does not use.
+        QPointer<LayerQtItem> self(this);
+        web->setUnusedKeyHandler([self](int unusedKey, int unusedModifiers, const QString &, bool unusedRepeat) {
+            if (self)
+                self->webKeyUnused(unusedKey, unusedModifiers, unusedRepeat);
+        });
+        if (!autoRepeat && !isModifierKey(key)) {
+            const quint64 id = ++m_webKeyPendingId;
+            m_webKeyPending = key;
+            m_webKeyPendingName = keySequence(key, modifiers).toString(QKeySequence::NativeText);
+            QTimer::singleShot(kWebKeyUsedAfterMs, this, [this, id]() {
+                if (m_webKeyPendingId != id || m_webKeyPending == 0)
+                    return;
+                m_webKeyPending = 0;
+                Q_EMIT webKeyFeedback(tr("%1: used by the page").arg(m_webKeyPendingName));
+            });
+        }
+    }
+    web->sendKey(press, key, modifiers, text, autoRepeat);
 #else
     Q_UNUSED(press); Q_UNUSED(key); Q_UNUSED(modifiers); Q_UNUSED(text); Q_UNUSED(autoRepeat);
 #endif
+}
+
+void LayerQtItem::webKeyUnused(int key, int modifiers, bool autoRepeat) {
+    if (isModifierKey(key))
+        return;
+    if (key == m_webKeyPending)
+        m_webKeyPending = 0;
+    const QKeySequence sequence = keySequence(key, modifiers);
+    const QString name = sequence.toString(QKeySequence::NativeText);
+    QAction *action = Application::isCreated() ? Application::instance().actionForShortcut(sequence) : nullptr;
+    if (action) {
+        Q_EMIT webKeyShortcut(action->objectName());
+        Q_EMIT webKeyFeedback(tr("%1: not used by the page, C-Play: %2").arg(name, action->text().remove(QLatin1Char('&'))));
+    } else if (!autoRepeat) {
+        Q_EMIT webKeyFeedback(tr("%1: not used by the page (no C-Play shortcut)").arg(name));
+    }
 }
 
 void LayerQtItem::webSetInputFocus(bool focus) {
