@@ -9,6 +9,7 @@
 #include "webframeexchange.h"
 
 #include <QCoreApplication>
+#include <QFile>
 #include <QFocusEvent>
 #include <QGuiApplication>
 #include <QKeyEvent>
@@ -41,18 +42,73 @@
 
 namespace {
 // The page fills the whole layer texture. Scroll bars and focus rings make no sense on a dome,
-// and media has to start without a click.
+// and media has to start without a click. cplayScript (set at creation) runs before the page's
+// own scripts, in the top frame.
 constexpr const char *kViewQml = R"(
 import QtQuick
 import QtWebEngine
 
 WebEngineView {
+    property string cplayScript
     backgroundColor: "black"
     settings.showScrollBars: false
     settings.playbackRequiresUserGesture: false
     settings.focusOnNavigationEnabled: false
+    userScripts.collection: cplayScript.length > 0 ? [{
+        name: "cplay",
+        sourceCode: cplayScript,
+        injectionPoint: WebEngineScript.DocumentCreation,
+        worldId: WebEngineScript.MainWorld,
+        runsOnSubFrames: false
+    }] : []
 }
 )";
+
+// The name the bridge object is registered under in the page's web channel.
+constexpr const char *kBridgeName = "cplayBridge";
+
+// Defines window.cplay.next() and window.cplay.previous() for the page. Qt's qwebchannel.js
+// (from the Qt WebChannel library) is placed inside the function, so the page gets no other
+// globals. Calls made before the channel is connected are kept and sent once it is.
+constexpr const char *kBridgeScriptBefore = R"JS((function () {
+'use strict';
+var module = undefined;
+)JS";
+constexpr const char *kBridgeScriptAfter = R"JS(
+var bridge = null, queue = [];
+function call(name) {
+    if (bridge) { bridge[name](); return; }
+    if (queue.length < 16) queue.push(name);
+}
+function connect() {
+    if (typeof qt === 'undefined' || !qt.webChannelTransport) return;
+    new QWebChannel(qt.webChannelTransport, function (channel) {
+        bridge = channel.objects.cplayBridge || null;
+        var pending = queue; queue = [];
+        if (bridge) pending.forEach(call);
+    });
+}
+Object.defineProperty(window, 'cplay', {
+    value: Object.freeze({
+        next: function () { call('next'); },
+        previous: function () { call('previous'); }
+    }),
+    enumerable: false, configurable: false, writable: false
+});
+if (typeof qt !== 'undefined' && qt.webChannelTransport) connect();
+else document.addEventListener('DOMContentLoaded', connect, { once: true });
+})();
+)JS";
+
+QString bridgeScript() {
+    QFile file(QStringLiteral(":/qtwebchannel/qwebchannel.js"));
+    if (!file.open(QIODevice::ReadOnly)) {
+        sgct::Log::Warning("WebLayer: qwebchannel.js was not found, pages get no window.cplay.");
+        return {};
+    }
+    return QString::fromUtf8(kBridgeScriptBefore) + QString::fromUtf8(file.readAll()) +
+           QString::fromUtf8(kBridgeScriptAfter);
+}
 
 // Qt Quick gives keyboard focus to items of a window only while that window counts as focused:
 // for an offscreen window, while the window it is shown in (renderWindow()) is the application's
@@ -87,6 +143,19 @@ GLuint createTexture(QOpenGLExtraFunctions *f, const QSize &size) {
     return id;
 }
 } // namespace
+
+WebPageBridge::WebPageBridge(WebPageRenderer *renderer)
+    : QObject(renderer)
+    , m_renderer(renderer) {
+}
+
+void WebPageBridge::next() {
+    Q_EMIT m_renderer->pageSlideStepRequested(true);
+}
+
+void WebPageBridge::previous() {
+    Q_EMIT m_renderer->pageSlideStepRequested(false);
+}
 
 WebPageRenderer::WebPageRenderer(std::shared_ptr<WebFrameExchange> exchange, QSize pixelSize, int maxFps, QObject *parent)
     : QObject(parent)
@@ -240,7 +309,8 @@ bool WebPageRenderer::initialize(const QUrl &url, const WebNativeGLContext &shar
     m_engine = new QQmlEngine(this);
     QQmlComponent component(m_engine);
     component.setData(QByteArray(kViewQml), QUrl(QStringLiteral("qrc:/cplay/WebLayerView.qml")));
-    QObject *object = component.create();
+    const QString script = bridgeScript();
+    QObject *object = component.createWithInitialProperties({{QStringLiteral("cplayScript"), script}});
     m_view = qobject_cast<QQuickItem *>(object);
     if (!m_view) {
         sgct::Log::Error(std::format("WebLayer: could not create the web view (is Qt WebEngine deployed?): {}",
@@ -256,6 +326,15 @@ bool WebPageRenderer::initialize(const QUrl &url, const WebNativeGLContext &shar
     // CSS pixels equal texture pixels: a 4096 px wide domemaster is a 4096 px wide page.
     m_view->setProperty("zoomFactor", 1.0 / dpr);
     m_view->setProperty("audioMuted", m_audioMuted);
+
+    // window.cplay: the injected script talks to this object over the view's web channel.
+    if (!script.isEmpty()) {
+        QObject *channel = m_view->property("webChannel").value<QObject *>();
+        m_bridge = new WebPageBridge(this);
+        if (!channel || !QMetaObject::invokeMethod(channel, "registerObject", Q_ARG(QString, QString::fromUtf8(kBridgeName)),
+                                                   Q_ARG(QObject *, m_bridge)))
+            sgct::Log::Warning("WebLayer: no web channel for window.cplay.");
+    }
 
     // Chromium stops producing frames for pages in hidden windows. This window is never
     // shown, so it is marked visible the same way QQuickWidget does for its offscreen window.

@@ -715,7 +715,7 @@ QtObject {
             const offerWeb = !skipWebStep;
             skipWebStep = false;
             // Pages with own steps (Web layers with slide keys) step back first; the slide
-            // steps when none of them used the key (webStepNotUsed below).
+            // steps when none of them used the key (webSlideStep below).
             if(enabled && offerWeb && app.slides.selectedSlideIdx === app.slides.triggeredSlideIdx && app.slides.offerStepToWebLayers(false))
                 return;
             if(enabled && app.slides.selectedSlideIdx === app.slides.triggeredSlideIdx && app.slides.previousAnimationStep())
@@ -756,7 +756,7 @@ QtObject {
             const offerWeb = !skipWebStep;
             skipWebStep = false;
             // Pages with own steps (Web layers with slide keys) step first; the slide steps
-            // when none of them used the key (webStepNotUsed below).
+            // when none of them used the key (webSlideStep below).
             if(enabled && offerWeb && app.slides.selectedSlideIdx === app.slides.triggeredSlideIdx && app.slides.offerStepToWebLayers(true))
                 return;
             if(enabled && app.slides.selectedSlideIdx === app.slides.triggeredSlideIdx && app.slides.nextAnimationStep())
@@ -813,11 +813,12 @@ QtObject {
             slideNextAction.trigger();
         }
     }
-    // No page used the step key: step the slide (once, from the primary set of actions).
+    // No page used the step key, or a page called window.cplay.next()/previous(): step the
+    // slide (once, from the primary set of actions).
     property Connections webStepConnections: Connections {
         target: app.slides
         enabled: root.isPrimary
-        function onWebStepNotUsed(forward) {
+        function onWebSlideStep(forward) {
             const action = forward ? slideNextAction : slidePreviousAction;
             action.skipWebStep = true;
             action.trigger();

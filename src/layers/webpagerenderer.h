@@ -23,6 +23,20 @@ class QQuickItem;
 class QQuickRenderControl;
 class QQuickWindow;
 class QTimer;
+class WebPageRenderer;
+
+// What a page reaches as window.cplay (through Qt WebChannel). Only its invokables are callable
+// from the page; they ask C-Play to step to the next/previous slide.
+class WebPageBridge : public QObject {
+    Q_OBJECT
+public:
+    explicit WebPageBridge(WebPageRenderer *renderer);
+    Q_INVOKABLE void next();
+    Q_INVOKABLE void previous();
+
+private:
+    WebPageRenderer *m_renderer;
+};
 
 // A native OpenGL context of another library (the GLFW/SGCT context of a node), which the web
 // renderer's context is made to share objects with. All null when there is none.
@@ -69,6 +83,8 @@ Q_SIGNALS:
     // A key press the page did not use (no focused field or key handler took it), a few
     // milliseconds after sendKey(). Releases are not reported: they all come back.
     void keyUnused(int key, int modifiers, const QString &text, bool autoRepeat);
+    // The page called window.cplay.next() (forward) or window.cplay.previous().
+    void pageSlideStepRequested(bool forward);
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
@@ -97,6 +113,7 @@ private:
     QQuickWindow *m_window = nullptr;
     QQmlEngine *m_engine = nullptr;
     QQuickItem *m_view = nullptr;
+    WebPageBridge *m_bridge = nullptr;
     QTimer *m_timer = nullptr;
 
     unsigned int m_renderTexture = 0;

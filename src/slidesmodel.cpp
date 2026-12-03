@@ -445,9 +445,19 @@ SlidesModel::SlidesModel(QObject *parent)
             layer->requestStart();
         }
     });
+#ifdef WEB_LAYER
+    QPointer<SlidesModel> self(this);
+    WebLayer::setPageSlideStepHandler([self](uint64_t webLayerId, bool forward) {
+        if (self)
+            self->onWebPageSlideStep(webLayerId, forward);
+    });
+#endif
 }
 
 SlidesModel::~SlidesModel() {
+#ifdef WEB_LAYER
+    WebLayer::setPageSlideStepHandler({});
+#endif
     clearAllForShutdown();
     m_slides.clear();
     delete m_masterSlide;
@@ -2084,7 +2094,7 @@ bool SlidesModel::offerStepToWebLayers(bool forward) {
             // re-enter the action that made the offer. Dropped if the slide changed meanwhile.
             QMetaObject::invokeMethod(self, [self, id, forward, slideIdx]() {
                 if (self && self->m_webStepOfferId == id && self->m_triggeredSlideIdx == slideIdx)
-                    Q_EMIT self->webStepNotUsed(forward);
+                    Q_EMIT self->webSlideStep(forward);
             }, Qt::QueuedConnection);
         });
     }
@@ -2092,6 +2102,44 @@ bool SlidesModel::offerStepToWebLayers(bool forward) {
 #else
     Q_UNUSED(forward);
     return false;
+#endif
+}
+
+void SlidesModel::onWebPageSlideStep(quint64 webLayerId, bool forward) {
+#ifdef WEB_LAYER
+    // Only a page that is shown, on the triggered slide, steps the presentation: pages of other
+    // slides keep running (preloaded or fading out) and must not change the slide. Once the
+    // slide changed, the calling page is no longer on the triggered slide, so a page that keeps
+    // calling steps the presentation once (or one animation step per call).
+    bool shown = false;
+    if (m_triggeredSlideIdx >= 0 && m_triggeredSlideIdx < m_slides.size() && m_slides[m_triggeredSlideIdx]) {
+        QSharedPointer<LayersModel> slide = m_slides[m_triggeredSlideIdx];
+        const int rows = slide->rowCount();
+        for (int row = 0; row < rows && !shown; ++row) {
+            std::shared_ptr<BaseLayer> layer = slide->rowLayerShared(row);
+            shown = layer && layer->type() == BaseLayer::WEB &&
+                    static_cast<WebLayer *>(layer.get())->webLayerId() == webLayerId && layer->isEnabled() &&
+                    layer->alpha() > 0.f;
+        }
+    }
+    if (!shown) {
+        qDebug() << "Web layer page asked for the" << (forward ? "next" : "previous")
+                 << "slide but is not shown on the triggered slide: ignored.";
+        return;
+    }
+    // Ends a pending step key offer: a page that calls cplay.next() from its key handler and
+    // leaves the key unused must not step the slide twice. Requests in the same moment collapse
+    // into one step for the same reason.
+    const quint64 id = ++m_webStepOfferId;
+    const int slideIdx = m_triggeredSlideIdx;
+    QPointer<SlidesModel> self(this);
+    QMetaObject::invokeMethod(this, [self, id, forward, slideIdx]() {
+        if (self && self->m_webStepOfferId == id && self->m_triggeredSlideIdx == slideIdx)
+            Q_EMIT self->webSlideStep(forward);
+    }, Qt::QueuedConnection);
+#else
+    Q_UNUSED(webLayerId);
+    Q_UNUSED(forward);
 #endif
 }
 

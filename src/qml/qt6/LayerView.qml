@@ -688,7 +688,7 @@ Kirigami.ApplicationWindow {
                     }
 
                     ToolTip.visible: hovered
-                    ToolTip.text: qsTr("When on, stepping to the next or previous slide (keys, clicker, presenter or remote) first sends this key to the page. The slide only changes when the page does not use the key, so a page with its own steps goes through them first. Alt+Right / Alt+Left step the slide without asking the page.")
+                    ToolTip.text: qsTr("When on, stepping to the next or previous slide (keys, clicker, presenter or remote) first sends this key to the page. The slide only changes when the page does not use the key, so a page with its own steps goes through them first. Alt+Right / Alt+Left step the slide without asking the page. A page can also step the slide itself by calling window.cplay.next() or window.cplay.previous() (while it is shown on the current slide).")
                 }
 
                 ToolButton {

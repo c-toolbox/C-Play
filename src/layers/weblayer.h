@@ -82,6 +82,14 @@ public:
     // Without an answer by then, the page used the key (unused keys come back within a few ms).
     static constexpr int kKeyUsedAfterMs = 150;
 
+    // A page can step the slide itself with window.cplay.next() and window.cplay.previous().
+    // Calls on the master go to this handler (GUI thread) with the calling layer's id; calls of
+    // pages rendered on nodes are ignored. Set from the GUI thread, an empty function removes it.
+    using PageSlideStepHandler = std::function<void(uint64_t layerId, bool forward)>;
+    static void setPageSlideStepHandler(PageSlideStepHandler handler);
+    // Unique for each web layer of this run.
+    uint64_t webLayerId() const;
+
     // 0 = loading, 1 = loaded, -1 = failed or no renderer.
     int loadState() const;
     int loadProgress() const;
@@ -119,6 +127,7 @@ private:
 
     // Only touched on the GUI thread (in posted functions).
     std::shared_ptr<WebRendererHolder> m_holder;
+    const uint64_t m_webLayerId;
     // Swapped on the render thread only.
     std::shared_ptr<WebFrameExchange> m_exchange;
 

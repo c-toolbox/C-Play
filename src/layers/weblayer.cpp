@@ -25,6 +25,7 @@
 
 struct WebRendererHolder {
     WebPageRenderer *renderer = nullptr;
+    uint64_t layerId = 0;
     WebLayer::UnusedKeyHandler unusedKey;
     // A slide step key waiting for the page's answer (offerSlideStep()).
     int stepKey = 0;
@@ -47,6 +48,14 @@ constexpr int64_t kInputResendMs = 500;
 // At most this many events are kept (a fast mouse produces a few hundred per second).
 constexpr size_t kMaxQueuedInput = 256;
 
+// Set and called on the GUI thread only.
+WebLayer::PageSlideStepHandler &pageSlideStepHandler() {
+    static WebLayer::PageSlideStepHandler handler;
+    return handler;
+}
+
+std::atomic<uint64_t> s_nextWebLayerId{1};
+
 QUrl urlFromPath(const std::string &path) {
     // Accepts full URLs, host names without a scheme and local files.
     return QUrl::fromUserInput(QString::fromStdString(path), QString(), QUrl::AssumeLocalFile);
@@ -54,7 +63,9 @@ QUrl urlFromPath(const std::string &path) {
 } // namespace
 
 WebLayer::WebLayer()
-    : m_holder(std::make_shared<WebRendererHolder>()) {
+    : m_holder(std::make_shared<WebRendererHolder>())
+    , m_webLayerId(s_nextWebLayerId++) {
+    m_holder->layerId = m_webLayerId;
     setType(BaseLayer::LayerType::WEB);
 }
 
@@ -179,6 +190,16 @@ void WebLayer::startRenderer() {
                              if (h->unusedKey)
                                  h->unusedKey(key, modifiers, text, autoRepeat);
                          });
+        // window.cplay.next()/previous(): only the master's page steps the presentation (a node's
+        // copy of the page runs the same script and would step it again).
+        if (!node) {
+            QObject::connect(renderer, &WebPageRenderer::pageSlideStepRequested, renderer, [weakHolder](bool forward) {
+                auto h = weakHolder.lock();
+                const auto &handler = pageSlideStepHandler();
+                if (h && handler)
+                    handler(h->layerId, forward);
+            });
+        }
     });
     if (!posted) {
         sgct::Log::Error("WebLayer: no application to render the web page in.");
@@ -362,6 +383,14 @@ void WebLayer::setInputFocus(bool focus) {
     event.type = InputEvent::Focus;
     event.v[0] = focus ? 1 : 0;
     queueInput(std::move(event));
+}
+
+void WebLayer::setPageSlideStepHandler(PageSlideStepHandler handler) {
+    pageSlideStepHandler() = std::move(handler);
+}
+
+uint64_t WebLayer::webLayerId() const {
+    return m_webLayerId;
 }
 
 void WebLayer::setUnusedKeyHandler(UnusedKeyHandler handler) {

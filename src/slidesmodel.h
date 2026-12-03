@@ -328,12 +328,14 @@ public:
     Q_INVOKABLE bool hasPendingAnimationStep() const;
 
     // Web layers of the triggered slide with slide keys on get the step key first (pages with
-    // their own steps). True when the key was sent: the caller waits, and webStepNotUsed()
+    // their own steps). True when the key was sent: the caller waits, and webSlideStep()
     // follows if no page used it (then the step goes on). False when no layer takes it.
     Q_INVOKABLE bool offerStepToWebLayers(bool forward);
 
 private:
     void setNeedSync();
+    // A page called window.cplay.next()/previous() (master, GUI thread).
+    void onWebPageSlideStep(quint64 webLayerId, bool forward);
     void updateRecentLoadedPresentations(QString path);
     void onSlideVisibilityChanged(int slideIdx);
     // After a layer's keep-visibility span changed: the last slide showing it fades it out
@@ -363,8 +365,10 @@ Q_SIGNALS:
     void copyCleared();
     void previousSlide();
     void nextSlide();
-    // After offerStepToWebLayers(): no page used the step key, so the slide steps.
-    void webStepNotUsed(bool forward);
+    // The slide steps, without offering the step to web layers again: after
+    // offerStepToWebLayers() no page used the step key, or a page of the triggered slide called
+    // window.cplay.next()/previous().
+    void webSlideStep(bool forward);
     void pauseLayerUpdateChanged();
     void preLoadLayersChanged();
     void recentPresentationsChanged();
