@@ -18,6 +18,7 @@
 #ifdef CAPTURE_SUPPORT
 #include <capture/capturelayer.h>
 #endif
+#include <sgct/log.h>
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
@@ -30,6 +31,7 @@
 #include <QThread>
 
 #include <algorithm>
+#include <format>
 #include <functional>
 #include <utility>
 
@@ -2071,6 +2073,8 @@ bool SlidesModel::offerStepToWebLayers(bool forward) {
     }
     if (webLayers.empty())
         return false;
+    sgct::Log::Info(std::format("Slide keys: the {} key goes to {} web page(s) of slide {} first.",
+                                forward ? "next" : "previous", webLayers.size(), m_triggeredSlideIdx + 1));
 
     // The slide steps once every page has handed the key back. A page that used it never
     // answers "not used", so the slide stays (the page took its own step).
@@ -2088,13 +2092,18 @@ bool SlidesModel::offerStepToWebLayers(bool forward) {
             if (!self || self->m_webStepOfferId != id)
                 return;
             offer->used = offer->used || used;
+            if (used)
+                sgct::Log::Info("Slide keys: a web page used the key (its own step), the slide stays.");
             if (--offer->waiting != 0 || offer->used)
                 return;
+            sgct::Log::Info("Slide keys: no web page used the key, the slide steps.");
             // Queued: an answer can come right away (no renderer), and the step must not
             // re-enter the action that made the offer. Dropped if the slide changed meanwhile.
             QMetaObject::invokeMethod(self, [self, id, forward, slideIdx]() {
                 if (self && self->m_webStepOfferId == id && self->m_triggeredSlideIdx == slideIdx)
                     Q_EMIT self->webSlideStep(forward);
+                else
+                    sgct::Log::Info("Slide keys: the step was dropped (the slide changed or a newer step came).");
             }, Qt::QueuedConnection);
         });
     }
@@ -2123,10 +2132,12 @@ void SlidesModel::onWebPageSlideStep(quint64 webLayerId, bool forward) {
         }
     }
     if (!shown) {
-        qDebug() << "Web layer page asked for the" << (forward ? "next" : "previous")
-                 << "slide but is not shown on the triggered slide: ignored.";
+        sgct::Log::Info(std::format("A web page asked for the {} slide but is not shown on the triggered slide ({}): ignored.",
+                                    forward ? "next" : "previous", m_triggeredSlideIdx + 1));
         return;
     }
+    sgct::Log::Info(std::format("A web page of slide {} asked for the {} slide.", m_triggeredSlideIdx + 1,
+                                forward ? "next" : "previous"));
     // Ends a pending step key offer: a page that calls cplay.next() from its key handler and
     // leaves the key unused must not step the slide twice. Requests in the same moment collapse
     // into one step for the same reason.
@@ -2136,6 +2147,8 @@ void SlidesModel::onWebPageSlideStep(quint64 webLayerId, bool forward) {
     QMetaObject::invokeMethod(this, [self, id, forward, slideIdx]() {
         if (self && self->m_webStepOfferId == id && self->m_triggeredSlideIdx == slideIdx)
             Q_EMIT self->webSlideStep(forward);
+        else
+            sgct::Log::Info("The web page's slide step was dropped (the slide changed or a newer step came).");
     }, Qt::QueuedConnection);
 #else
     Q_UNUSED(webLayerId);

@@ -111,6 +111,9 @@ public:
     // Gives the page keyboard focus (and a focused look), or takes it away.
     void setInputFocus(bool focus);
 
+    // The page's console messages (and uncaught errors), into C-Play's log (from the view).
+    Q_INVOKABLE void logConsoleMessage(int level, const QString &message, int line, const QString &source);
+
     static bool isAvailable();
     // The native OpenGL context current on this thread (to share with), if any.
     static WebNativeGLContext currentNativeContext();

@@ -43,13 +43,18 @@
 namespace {
 // The page fills the whole layer texture. Scroll bars and focus rings make no sense on a dome,
 // and media has to start without a click. cplayScript (set at creation) runs before the page's
-// own scripts, in the top frame.
+// own scripts, in the top frame. The page's console messages go to C-Play's log (host).
 constexpr const char *kViewQml = R"(
 import QtQuick
 import QtWebEngine
 
 WebEngineView {
     property string cplayScript
+    property var host
+    onJavaScriptConsoleMessage: (level, message, lineNumber, sourceID) => {
+        if (host)
+            host.logConsoleMessage(level, message, lineNumber, sourceID);
+    }
     backgroundColor: "black"
     settings.showScrollBars: false
     settings.playbackRequiresUserGesture: false
@@ -100,7 +105,9 @@ function call(name, arg) {
 var offsets = [], offset = null, wallOffset = null, lastNow = -Infinity, readyResolve = null;
 var ready = new Promise(function (resolve) { readyResolve = resolve; });
 function resolveReady() { if (readyResolve) { var r = readyResolve; readyResolve = null; r(); } }
-setTimeout(resolveReady, 2000);
+// Without C-Play (no web channel after 2 s) the page goes on with its own clock. Connected, it
+// waits for the clock: a layer whose slide is not shown gets no samples until it is.
+setTimeout(function () { if (!bridge) resolveReady(); }, 2000);
 function onClock(masterMs, wallOffsetMs) {
     offsets.push(masterMs - perfNow());
     if (offsets.length > 30) offsets.shift();
@@ -314,6 +321,22 @@ public:
     }
 };
 
+// Installed on the application while the page is handed a key. Qt Quick asks the application's
+// shortcuts about every key it delivers that did not come from the system (a ShortcutOverride
+// and a shortcut lookup through the focus window, which is C-Play's). C-Play's shortcuts must
+// not run for the page's keys: a slide step key would step the slide and offer the key to the
+// page again, without end. Accepting the ShortcutOverride tells Qt the key is taken.
+class ShortcutGuard : public QObject {
+public:
+    bool eventFilter(QObject *, QEvent *event) override {
+        if (event->type() == QEvent::ShortcutOverride) {
+            event->accept();
+            return true;
+        }
+        return event->type() == QEvent::Shortcut;
+    }
+};
+
 // Frames are produced only while the layer asked for one within this time (it is shown).
 constexpr int64_t kDemandTimeoutMs = 2000;
 
@@ -518,7 +541,8 @@ bool WebPageRenderer::initialize(const QUrl &url, const WebNativeGLContext &shar
     QQmlComponent component(m_engine);
     component.setData(QByteArray(kViewQml), QUrl(QStringLiteral("qrc:/cplay/WebLayerView.qml")));
     const QString script = bridgeScript(m_isMaster, m_timingSync);
-    QObject *object = component.createWithInitialProperties({{QStringLiteral("cplayScript"), script}});
+    QObject *object = component.createWithInitialProperties(
+        {{QStringLiteral("cplayScript"), script}, {QStringLiteral("host"), QVariant::fromValue(static_cast<QObject *>(this))}});
     m_view = qobject_cast<QQuickItem *>(object);
     if (!m_view) {
         sgct::Log::Error(std::format("WebLayer: could not create the web view (is Qt WebEngine deployed?): {}",
@@ -588,6 +612,19 @@ void WebPageRenderer::setAudioMuted(bool muted) {
         m_view->setProperty("audioMuted", muted);
 }
 
+void WebPageRenderer::logConsoleMessage(int level, const QString &message, int line, const QString &source) {
+    const QString file = QUrl(source).fileName();
+    const std::string text = std::format("WebLayer page: {}{}", message.toStdString(),
+                                         file.isEmpty() ? std::string() : std::format(" ({}:{})", file.toStdString(), line));
+    // QQuickWebEngineView::JavaScriptConsoleMessageLevel: 0 info, 1 warning, 2 error.
+    if (level >= 2)
+        sgct::Log::Error(text);
+    else if (level == 1)
+        sgct::Log::Warning(text);
+    else
+        sgct::Log::Info(text);
+}
+
 void WebPageRenderer::setIsMaster(bool master) {
     m_isMaster = master;
 }
@@ -640,9 +677,14 @@ QString WebPageRenderer::pageState() const {
 }
 
 bool WebPageRenderer::eventFilter(QObject *watched, QEvent *event) {
-    if (m_window && watched == m_window->contentItem() && event->type() == QEvent::KeyPress) {
-        const auto *key = static_cast<QKeyEvent *>(event);
-        Q_EMIT keyUnused(key->key(), key->modifiers().toInt(), key->text(), key->isAutoRepeat());
+    if (m_window && watched == m_window->contentItem()
+        && (event->type() == QEvent::KeyPress || event->type() == QEvent::KeyRelease)) {
+        if (event->type() == QEvent::KeyPress) {
+            const auto *key = static_cast<QKeyEvent *>(event);
+            Q_EMIT keyUnused(key->key(), key->modifiers().toInt(), key->text(), key->isAutoRepeat());
+        }
+        // Handled here: what happens with an unused key is decided by the layer (keyUnused).
+        return true;
     }
     return QObject::eventFilter(watched, event);
 }
@@ -689,7 +731,10 @@ void WebPageRenderer::sendKey(bool press, int key, int modifiers, const QString 
         setInputFocus(true);
     QKeyEvent event(press ? QEvent::KeyPress : QEvent::KeyRelease, key, Qt::KeyboardModifiers(modifiers), text, autoRepeat);
     event.setTimestamp(static_cast<quint64>(m_inputClock.elapsed()));
+    static ShortcutGuard guard;
+    QCoreApplication::instance()->installEventFilter(&guard);
     QCoreApplication::sendEvent(m_window, &event);
+    QCoreApplication::instance()->removeEventFilter(&guard);
     scheduleRender();
 }
 
