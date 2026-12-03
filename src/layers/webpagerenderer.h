@@ -8,7 +8,9 @@
 #ifndef WEBPAGERENDERER_H
 #define WEBPAGERENDERER_H
 
+#include <QElapsedTimer>
 #include <QObject>
+#include <QPointF>
 #include <QSize>
 #include <QUrl>
 #include <memory>
@@ -51,6 +53,14 @@ public:
     void setMaxFps(int fps);
     void setAudioMuted(bool muted);
 
+    // Input for the page (interacting through the layer preview). Positions are normalized to
+    // the page, 0..1 from its top left corner. kind: 0 press, 1 release, 2 move.
+    void sendMouse(int kind, QPointF pos, int button, int buttons, int modifiers);
+    void sendWheel(QPointF pos, QPoint angleDelta, QPoint pixelDelta, int buttons, int modifiers);
+    void sendKey(bool press, int key, int modifiers, const QString &text, bool autoRepeat);
+    // Gives the page keyboard focus (and a focused look), or takes it away.
+    void setInputFocus(bool focus);
+
     static bool isAvailable();
     // The native OpenGL context current on this thread (to share with), if any.
     static WebNativeGLContext currentNativeContext();
@@ -61,6 +71,7 @@ private:
     void updateLoadState();
     void releaseGL();
     void markWindowVisible();
+    QPointF toPage(QPointF pos) const;
 
     std::shared_ptr<WebFrameExchange> m_exchange;
     QSize m_pixelSize;
@@ -70,6 +81,9 @@ private:
     // Wraps the native context m_context shares with (nodes); not owned natively.
     QOpenGLContext *m_adoptedShare = nullptr;
     bool m_audioMuted = false;
+    bool m_inputFocus = false;
+    // Timestamps of the input events (Chromium counts double clicks with them).
+    QElapsedTimer m_inputClock;
     QOffscreenSurface *m_surface = nullptr;
     QQuickRenderControl *m_renderControl = nullptr;
     QQuickWindow *m_window = nullptr;

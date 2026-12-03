@@ -9,7 +9,11 @@
 #include "webframeexchange.h"
 
 #include <QCoreApplication>
+#include <QFocusEvent>
 #include <QGuiApplication>
+#include <QKeyEvent>
+#include <QMouseEvent>
+#include <QWheelEvent>
 #include <QOffscreenSurface>
 #include <QOpenGLContext>
 #include <QOpenGLExtraFunctions>
@@ -75,6 +79,7 @@ WebPageRenderer::WebPageRenderer(std::shared_ptr<WebFrameExchange> exchange, QSi
     , m_exchange(std::move(exchange))
     , m_pixelSize(pixelSize)
     , m_maxFps(std::clamp(maxFps, 1, 240)) {
+    m_inputClock.start();
 }
 
 WebPageRenderer::~WebPageRenderer() {
@@ -278,6 +283,66 @@ void WebPageRenderer::setAudioMuted(bool muted) {
     m_audioMuted = muted;
     if (m_view)
         m_view->setProperty("audioMuted", muted);
+}
+
+QPointF WebPageRenderer::toPage(QPointF pos) const {
+    // The window is laid out in device independent pixels (see initialize()).
+    const QSize size = m_window ? m_window->size() : QSize();
+    return QPointF(std::clamp(pos.x(), 0.0, 1.0) * size.width(), std::clamp(pos.y(), 0.0, 1.0) * size.height());
+}
+
+void WebPageRenderer::sendMouse(int kind, QPointF pos, int button, int buttons, int modifiers) {
+    if (!m_initialized || !m_window)
+        return;
+    QEvent::Type type = QEvent::MouseMove;
+    if (kind == 0)
+        type = QEvent::MouseButtonPress;
+    else if (kind == 1)
+        type = QEvent::MouseButtonRelease;
+    if (type == QEvent::MouseButtonPress && !m_inputFocus)
+        setInputFocus(true);
+    const QPointF local = toPage(pos);
+    QMouseEvent event(type, local, local, local, type == QEvent::MouseMove ? Qt::NoButton : Qt::MouseButton(button),
+                      Qt::MouseButtons(buttons), Qt::KeyboardModifiers(modifiers));
+    event.setTimestamp(static_cast<quint64>(m_inputClock.elapsed()));
+    QCoreApplication::sendEvent(m_window, &event);
+    scheduleRender();
+}
+
+void WebPageRenderer::sendWheel(QPointF pos, QPoint angleDelta, QPoint pixelDelta, int buttons, int modifiers) {
+    if (!m_initialized || !m_window)
+        return;
+    const QPointF local = toPage(pos);
+    QWheelEvent event(local, local, pixelDelta, angleDelta, Qt::MouseButtons(buttons), Qt::KeyboardModifiers(modifiers),
+                      Qt::NoScrollPhase, false);
+    event.setTimestamp(static_cast<quint64>(m_inputClock.elapsed()));
+    QCoreApplication::sendEvent(m_window, &event);
+    scheduleRender();
+}
+
+void WebPageRenderer::sendKey(bool press, int key, int modifiers, const QString &text, bool autoRepeat) {
+    if (!m_initialized || !m_window)
+        return;
+    if (!m_inputFocus)
+        setInputFocus(true);
+    QKeyEvent event(press ? QEvent::KeyPress : QEvent::KeyRelease, key, Qt::KeyboardModifiers(modifiers), text, autoRepeat);
+    event.setTimestamp(static_cast<quint64>(m_inputClock.elapsed()));
+    QCoreApplication::sendEvent(m_window, &event);
+    scheduleRender();
+}
+
+void WebPageRenderer::setInputFocus(bool focus) {
+    if (!m_initialized || !m_window || !m_view || focus == m_inputFocus)
+        return;
+    m_inputFocus = focus;
+    // The offscreen window never becomes the application's focus window, so it is told it got
+    // (or lost) focus directly, as QQuickWidget does for its offscreen window. Keys then reach
+    // the active focus item, the web view.
+    QFocusEvent event(focus ? QEvent::FocusIn : QEvent::FocusOut, Qt::OtherFocusReason);
+    QCoreApplication::sendEvent(m_window, &event);
+    if (focus)
+        m_view->forceActiveFocus(Qt::OtherFocusReason);
+    scheduleRender();
 }
 
 void WebPageRenderer::setMaxFps(int fps) {

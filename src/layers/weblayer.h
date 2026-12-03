@@ -13,6 +13,7 @@
 #include <memory>
 #include <string>
 
+class QString;
 struct WebFrameExchange;
 struct WebRendererHolder;
 
@@ -49,6 +50,13 @@ public:
     void setMaxFps(int fps);
 
     void reload();
+
+    // Input for the page from the layer preview (GUI thread), on this machine's renderer only.
+    // Positions are normalized to the page, 0..1 from the top left. kind: 0 press, 1 release, 2 move.
+    void sendMouse(int kind, double x, double y, int button, int buttons, int modifiers);
+    void sendWheel(double x, double y, int angleDx, int angleDy, int pixelDx, int pixelDy, int buttons, int modifiers);
+    void sendKey(bool press, int key, int modifiers, const QString &text, bool autoRepeat);
+    void setInputFocus(bool focus);
 
     // 0 = loading, 1 = loaded, -1 = failed or no renderer.
     int loadState() const;

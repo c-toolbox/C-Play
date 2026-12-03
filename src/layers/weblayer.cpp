@@ -290,6 +290,38 @@ void WebLayer::reload() {
     setNeedSync();
 }
 
+void WebLayer::sendMouse(int kind, double x, double y, int button, int buttons, int modifiers) {
+    auto holder = m_holder;
+    postToGui([holder, kind, x, y, button, buttons, modifiers]() {
+        if (holder->renderer)
+            holder->renderer->sendMouse(kind, QPointF(x, y), button, buttons, modifiers);
+    });
+}
+
+void WebLayer::sendWheel(double x, double y, int angleDx, int angleDy, int pixelDx, int pixelDy, int buttons, int modifiers) {
+    auto holder = m_holder;
+    postToGui([holder, x, y, angleDx, angleDy, pixelDx, pixelDy, buttons, modifiers]() {
+        if (holder->renderer)
+            holder->renderer->sendWheel(QPointF(x, y), QPoint(angleDx, angleDy), QPoint(pixelDx, pixelDy), buttons, modifiers);
+    });
+}
+
+void WebLayer::sendKey(bool press, int key, int modifiers, const QString &text, bool autoRepeat) {
+    auto holder = m_holder;
+    postToGui([holder, press, key, modifiers, text, autoRepeat]() {
+        if (holder->renderer)
+            holder->renderer->sendKey(press, key, modifiers, text, autoRepeat);
+    });
+}
+
+void WebLayer::setInputFocus(bool focus) {
+    auto holder = m_holder;
+    postToGui([holder, focus]() {
+        if (holder->renderer)
+            holder->renderer->setInputFocus(focus);
+    });
+}
+
 int WebLayer::loadState() const {
     return m_loadState.load();
 }

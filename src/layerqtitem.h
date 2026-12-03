@@ -462,6 +462,12 @@ public:
     int layerWebLoadState() const;
     int layerWebLoadProgress() const;
     Q_INVOKABLE void reloadWebPage();
+    // Interaction with a Web layer's page through this preview. x and y are item coordinates;
+    // kind: 0 press, 1 release, 2 move. Positions outside the image are clamped to its edge.
+    Q_INVOKABLE void webMouseEvent(int kind, qreal x, qreal y, int button, int buttons, int modifiers);
+    Q_INVOKABLE void webWheelEvent(qreal x, qreal y, int angleDx, int angleDy, int pixelDx, int pixelDy, int buttons, int modifiers);
+    Q_INVOKABLE void webKeyEvent(bool press, int key, int modifiers, const QString &text, bool autoRepeat);
+    Q_INVOKABLE void webSetInputFocus(bool focus);
     void setLayerText(QString name);
 
     QString layerTextFontName() const;

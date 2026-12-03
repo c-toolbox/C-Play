@@ -644,6 +644,36 @@ Kirigami.ApplicationWindow {
                 }
                 
 
+                // Web layers: use the page with mouse and keyboard through this preview.
+                ToolButton {
+                    id: webInteractButton
+
+                    checkable: true
+                    checked: layerViewItem.webInteractActive
+                    visible: layerViewItem.layerTypeName === "Web"
+                    focusPolicy: Qt.NoFocus
+                    icon.name: "input-mouse"
+                    icon.color: checked ? "lime" : Kirigami.Theme.textColor
+                    text: qsTr("Interact")
+
+                    onClicked: layerViewItem.webInteractActive = checked
+
+                    ToolTip {
+                        text: qsTr("Use the web page with the mouse and keyboard in this preview (Esc stops). The nodes follow through Node stream.")
+                    }
+                }
+                ToolButton {
+                    visible: layerViewItem.layerTypeName === "Web"
+                    focusPolicy: Qt.NoFocus
+                    icon.name: "view-refresh"
+
+                    onClicked: layerViewItem.reloadWebPage()
+
+                    ToolTip {
+                        text: qsTr("Reload the web page")
+                    }
+                }
+
                 ToolButton {
                     id: nodeStreamButton
 
@@ -913,9 +943,79 @@ Kirigami.ApplicationWindow {
     LayerQtItem {
         id: layerViewItem
 
+        // A Web layer's page gets the mouse and keyboard input of this preview.
+        property bool webInteractActive: false
+
         anchors.top: toolBarLayerView.bottom
         height: parent.height - toolBarLayerView.height
         width: parent.width
+
+        onLayerChanged: webInteractActive = false
+        onWebInteractActiveChanged: {
+            if (webInteractActive)
+                webInteractArea.forceActiveFocus();
+            else
+                webSetInputFocus(false);
+        }
+
+        // Forwards mouse, wheel and keys to the Web layer's page while "Interact" is on. Takes
+        // all keys, so the application's shortcuts do not fire while typing into the page.
+        MouseArea {
+            id: webInteractArea
+
+            anchors.fill: parent
+            z: 20
+            visible: layerViewItem.webInteractActive && layerViewItem.layerTypeName === "Web"
+            hoverEnabled: true
+            acceptedButtons: Qt.LeftButton | Qt.RightButton | Qt.MiddleButton
+            cursorShape: Qt.ArrowCursor
+
+            onPressed: mouse => {
+                forceActiveFocus();
+                layerViewItem.webMouseEvent(0, mouse.x, mouse.y, mouse.button, mouse.buttons, mouse.modifiers);
+            }
+            onReleased: mouse => layerViewItem.webMouseEvent(1, mouse.x, mouse.y, mouse.button, mouse.buttons, mouse.modifiers)
+            onPositionChanged: mouse => layerViewItem.webMouseEvent(2, mouse.x, mouse.y, Qt.NoButton, mouse.buttons, mouse.modifiers)
+            onWheel: wheel => layerViewItem.webWheelEvent(wheel.x, wheel.y, wheel.angleDelta.x, wheel.angleDelta.y,
+                                                          wheel.pixelDelta.x, wheel.pixelDelta.y, wheel.buttons, wheel.modifiers)
+            onActiveFocusChanged: {
+                if (!activeFocus)
+                    layerViewItem.webSetInputFocus(false);
+            }
+
+            Keys.onShortcutOverride: event => event.accepted = (event.key !== Qt.Key_Escape)
+            Keys.onPressed: event => {
+                if (event.key === Qt.Key_Escape)
+                    layerViewItem.webInteractActive = false;
+                else
+                    layerViewItem.webKeyEvent(true, event.key, event.modifiers, event.text, event.isAutoRepeat);
+                event.accepted = true;
+            }
+            Keys.onReleased: event => {
+                if (event.key !== Qt.Key_Escape)
+                    layerViewItem.webKeyEvent(false, event.key, event.modifiers, event.text, event.isAutoRepeat);
+                event.accepted = true;
+            }
+        }
+        Rectangle {
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.top: parent.top
+            anchors.topMargin: 12
+            width: webInteractLabel.implicitWidth + 24
+            height: webInteractLabel.implicitHeight + 16
+            radius: 6
+            color: Qt.rgba(0.1, 0.1, 0.1, 0.8)
+            visible: webInteractArea.visible
+            z: 21
+
+            Label {
+                id: webInteractLabel
+                anchors.centerIn: parent
+                color: webInteractArea.activeFocus ? "lime" : "white"
+                text: webInteractArea.activeFocus ? qsTr("Interacting with the page (Esc stops)")
+                                                  : qsTr("Click the page to interact (Esc stops)")
+            }
+        }
 
         ColumnLayout {
             anchors.centerIn: parent

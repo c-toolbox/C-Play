@@ -1389,6 +1389,60 @@ void LayerQtItem::reloadWebPage() {
 #endif
 }
 
+#ifdef WEB_LAYER
+namespace {
+// Preview item position to page position, 0..1 from the page's top left. The preview shows the
+// page upright, so the top of the view is the top of the page.
+QPointF previewToPage(const QPointF &p, const QPointF &viewOffset, const QSizeF &viewSize) {
+    return QPointF(std::clamp((p.x() - viewOffset.x()) / viewSize.width(), 0.0, 1.0),
+                   std::clamp((p.y() - viewOffset.y()) / viewSize.height(), 0.0, 1.0));
+}
+} // namespace
+#endif
+
+void LayerQtItem::webMouseEvent(int kind, qreal x, qreal y, int button, int buttons, int modifiers) {
+#ifdef WEB_LAYER
+    WebLayer *web = asWebLayer(m_layer);
+    if (!web || m_viewSize.width() <= 0 || m_viewSize.height() <= 0)
+        return;
+    const QPointF page = previewToPage(QPointF(x, y), m_viewOffset, m_viewSize);
+    web->sendMouse(kind, page.x(), page.y(), button, buttons, modifiers);
+#else
+    Q_UNUSED(kind); Q_UNUSED(x); Q_UNUSED(y); Q_UNUSED(button); Q_UNUSED(buttons); Q_UNUSED(modifiers);
+#endif
+}
+
+void LayerQtItem::webWheelEvent(qreal x, qreal y, int angleDx, int angleDy, int pixelDx, int pixelDy, int buttons, int modifiers) {
+#ifdef WEB_LAYER
+    WebLayer *web = asWebLayer(m_layer);
+    if (!web || m_viewSize.width() <= 0 || m_viewSize.height() <= 0)
+        return;
+    const QPointF page = previewToPage(QPointF(x, y), m_viewOffset, m_viewSize);
+    web->sendWheel(page.x(), page.y(), angleDx, angleDy, pixelDx, pixelDy, buttons, modifiers);
+#else
+    Q_UNUSED(x); Q_UNUSED(y); Q_UNUSED(angleDx); Q_UNUSED(angleDy); Q_UNUSED(pixelDx); Q_UNUSED(pixelDy);
+    Q_UNUSED(buttons); Q_UNUSED(modifiers);
+#endif
+}
+
+void LayerQtItem::webKeyEvent(bool press, int key, int modifiers, const QString &text, bool autoRepeat) {
+#ifdef WEB_LAYER
+    if (WebLayer *web = asWebLayer(m_layer))
+        web->sendKey(press, key, modifiers, text, autoRepeat);
+#else
+    Q_UNUSED(press); Q_UNUSED(key); Q_UNUSED(modifiers); Q_UNUSED(text); Q_UNUSED(autoRepeat);
+#endif
+}
+
+void LayerQtItem::webSetInputFocus(bool focus) {
+#ifdef WEB_LAYER
+    if (WebLayer *web = asWebLayer(m_layer))
+        web->setInputFocus(focus);
+#else
+    Q_UNUSED(focus);
+#endif
+}
+
 QString LayerQtItem::layerText() const {
 #ifdef TEXT_LAYER
     if (m_layer && m_layer->type() == BaseLayer::TEXT) {
