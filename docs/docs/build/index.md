@@ -32,7 +32,7 @@ These are the steps:
 
   Run this from the C-Play root rather than from `src/sgct`, as the `vcpkg.json` there switches vcpkg to manifest mode.
 
-- Configure with CMake 4.0 or newer and a compiler with C++23 support. Make your Craft Qt6/KF6 installation and mpv development files discoverable through `CMAKE_PREFIX_PATH` and `PATH`, most easily with a preset in your own `CMakeUserPresets.json` (see the [CMake presets Guide](/build/presets)). The build enables vcpkg by default: set `VCPKG_ROOT` to its installation, or disable `BUILD_WITH_VCPKG_SUPPORT` when supplying dependencies yourself.
+- Configure with CMake 4.0 or newer and a compiler with C++23 support. Make your Craft Qt6/KF6 installation and mpv development files discoverable through `CMAKE_PREFIX_PATH` and `PATH`. The build enables vcpkg by default: set `VCPKG_ROOT` to its installation, or disable `BUILD_WITH_VCPKG_SUPPORT` when supplying dependencies yourself.
 
 - Optionally, install Node.js and pnpm to build the web views (see the [Web views Guide](/build/web-views)).
 

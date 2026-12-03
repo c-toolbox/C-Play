@@ -392,6 +392,18 @@ if(BUILD_CPLAY_WITH_WEBVIEW)
     endif()
 endif()
 
+# Web layer: shows a web page (e.g. a WebGL dome application) as a layer. Rendered offscreen with
+# Qt WebEngine on the master only; the nodes receive it through Node stream (UDP or NDI).
+option(BUILD_CPLAY_WITH_WEB_LAYER "Global On/Off for the Web layer (Qt WebEngine, master only)" ON)
+if(BUILD_CPLAY_WITH_WEB_LAYER)
+    find_package(Qt6WebEngineQuick ${QT_MIN_VERSION} QUIET)
+    find_package(Qt6GuiPrivate ${QT_MIN_VERSION} QUIET)
+    if(NOT TARGET Qt6::WebEngineQuick OR NOT TARGET Qt6::GuiPrivate)
+        message(STATUS "Qt WebEngine (Quick) not found, building without the Web layer")
+        set(BUILD_CPLAY_WITH_WEB_LAYER OFF)
+    endif()
+endif()
+
 # MediaMTX support talks to a MediaMTX server over its HTTP control API, so it works on every
 # platform; it is enabled by default only on Windows.
 if(WIN32)
