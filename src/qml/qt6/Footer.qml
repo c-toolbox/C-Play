@@ -111,6 +111,9 @@ ToolBar {
 
             Connections {
                 function onFileLoaded() {
+                    // What mpv opened; seek previews are only made of local files.
+                    const path = mpv.getProperty("path");
+                    progressBar.previewFile = path ? String(path) : "";
                     progressBar.sectionIndicator.startPosition = -1;
                     progressBar.sectionIndicator.endPosition = -1;
 

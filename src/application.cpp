@@ -16,6 +16,7 @@
 #include "audio/jackaudioinput.h"
 #include "layersrendererqtitem.h"
 #include "mpvobject.h"
+#include "utils/seekpreviewimageprovider.h"
 #include "ndi/ndisendermodel.h"
 #include "playercontroller.h"
 #include "screensmodel.h"
@@ -361,6 +362,8 @@ Application::Application(int &argc, char **argv, const QString &applicationName)
     m_engine = new QQmlApplicationEngine(m_app);
     QObject::connect(m_engine, &QQmlApplicationEngine::quit, this, &Application::quitApp);
     QQmlEngine::setObjectOwnership(m_app, QQmlEngine::CppOwnership);
+    // Pictures for the seek preview of the progress bar (image://seekpreview/...).
+    m_engine->addImageProvider(QStringLiteral("seekpreview"), new SeekPreviewImageProvider);
 
     m_app->installEventFilter(m_appEventFilter.get());
     QObject::connect(m_appEventFilter.get(), &ApplicationEventFilter::applicationInteraction, this, &Application::applicationInteraction);

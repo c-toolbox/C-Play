@@ -18,6 +18,79 @@ Slider {
 
     property alias sectionIndicator: sectionIndicator
     property bool seekStarted: false
+    // Seek preview: a picture of previewFile where the mouse hovers (see SeekPreviewImageProvider).
+    property bool previewEnabled: UserInterfaceSettings.showSeekPreview
+    property string previewFile: ""
+    // Width of the picture, device-independent pixels.
+    property int previewWidth: Kirigami.Units.gridUnit * 14
+    readonly property bool previewActive: previewEnabled && previewFile !== "" && to > from
+    // Width / height of the pictures of previewFile, known once one is loaded.
+    property real previewAspect: 16 / 9
+    // Two images take turns: the front one is shown while the back one loads the next picture,
+    // so the box keeps the last picture instead of going blank.
+    property bool previewFrontIsA: true
+    readonly property Image previewFront: previewFrontIsA ? previewA : previewB
+    readonly property Image previewBack: previewFrontIsA ? previewB : previewA
+    readonly property bool previewLoading: previewDelay.running || previewBack.status === Image.Loading
+    // Loading for a while (not a cached picture): the box dims its picture and shows it is busy.
+    property bool previewSlow: false
+    // The wanted picture could not be made (not a video ffmpeg can read, or no ffmpeg).
+    readonly property bool previewMissing: !previewLoading && previewBack.status === Image.Error
+                                           && String(previewBack.source) === String(previewDelay.wanted)
+
+    // Asks for the picture at time, rounded to a pixel of the bar (at least a quarter second), so
+    // the same spot gives the same picture from the cache.
+    function requestPreview(time) {
+        if (!previewActive)
+            return;
+        const step = Math.max(0.25, (to - from) / Math.max(1, width));
+        const seconds = Math.min(Math.max(from, Math.round(time / step) * step), Math.max(from, to - 0.1));
+        const pixels = Math.round(previewWidth * Screen.devicePixelRatio);
+        previewDelay.wanted = "image://seekpreview/" + pixels + "/" + seconds.toFixed(3) + "/" + encodeURIComponent(previewFile);
+        loadNextPreview();
+    }
+
+    // Throttled rather than debounced, so the picture follows the mouse while it moves; one
+    // picture loads at a time, and the newest wanted one comes next.
+    function loadNextPreview() {
+        if (previewDelay.running || previewBack.status === Image.Loading || String(previewDelay.wanted) === String(previewFront.source))
+            return;
+        previewDelay.start();
+    }
+
+    function previewStatusChanged(image) {
+        if (image !== previewBack)
+            return;
+        if (image.status === Image.Ready) {
+            if (image.implicitWidth > 0 && image.implicitHeight > 0)
+                previewAspect = image.implicitWidth / image.implicitHeight;
+            previewFrontIsA = !previewFrontIsA;
+        }
+        if (image.status === Image.Ready || image.status === Image.Error)
+            loadNextPreview();
+    }
+
+    // Shows where the bar is dragged to, also when the mouse leaves the bar while dragging.
+    function followPosition(time, x) {
+        progressBarToolTip.time = time;
+        progressBarToolTip.x = x - (progressBarToolTip.width * 0.5);
+        requestPreview(time);
+    }
+
+    onMoved: followPosition(value, visualPosition * progressBarBackground.width)
+    onPreviewLoadingChanged: {
+        previewSlow = false;
+        if (previewLoading)
+            previewSlowTimer.restart();
+        else
+            previewSlowTimer.stop();
+    }
+    onPreviewFileChanged: {
+        previewDelay.stop();
+        previewDelay.wanted = "";
+        previewA.source = "";
+        previewB.source = "";
+    }
 
     from: 0
     implicitHeight: 25
@@ -52,9 +125,90 @@ Slider {
         ToolTip {
             id: progressBarToolTip
 
+            property real time: 0
+
             delay: 0
             timeout: -1
-            visible: progressBarMouseArea.containsMouse
+            // Stays while the mouse is over the bar (or drags it), whether a picture is ready or not.
+            visible: progressBarMouseArea.containsMouse || root.pressed
+            // Above the bar when it has a picture box, below it with only the time.
+            y: root.previewActive ? -height - Kirigami.Units.smallSpacing : root.height
+
+            contentItem: ColumnLayout {
+                spacing: Kirigami.Units.smallSpacing
+
+                Rectangle {
+                    id: previewBox
+
+                    Layout.alignment: Qt.AlignHCenter
+                    Layout.preferredHeight: Math.round(root.previewWidth / root.previewAspect)
+                    Layout.preferredWidth: root.previewWidth
+                    color: "black"
+                    visible: root.previewActive
+
+                    Image {
+                        id: previewA
+
+                        anchors.fill: parent
+                        asynchronous: true
+                        fillMode: Image.PreserveAspectFit
+                        // The last picture, dimmed while the next one loads.
+                        opacity: root.previewSlow ? 0.5 : 1
+                        visible: root.previewFrontIsA && status === Image.Ready
+
+                        onStatusChanged: root.previewStatusChanged(previewA)
+                    }
+                    Image {
+                        id: previewB
+
+                        anchors.fill: parent
+                        asynchronous: true
+                        fillMode: Image.PreserveAspectFit
+                        opacity: root.previewSlow ? 0.5 : 1
+                        visible: !root.previewFrontIsA && status === Image.Ready
+
+                        onStatusChanged: root.previewStatusChanged(previewB)
+                    }
+                    BusyIndicator {
+                        anchors.centerIn: parent
+                        height: Kirigami.Units.iconSizes.medium
+                        running: visible
+                        visible: root.previewSlow
+                        width: height
+                    }
+                    Label {
+                        anchors.centerIn: parent
+                        color: "white"
+                        text: qsTr("No preview")
+                        visible: root.previewMissing && root.previewFront.status !== Image.Ready
+                    }
+                }
+                Label {
+                    Layout.alignment: Qt.AlignHCenter
+                    text: app.formatTime(progressBarToolTip.time)
+                }
+            }
+        }
+        Timer {
+            id: previewDelay
+
+            // Compared as url, as Qt normalizes the addresses of the images.
+            property url wanted
+
+            interval: 60
+
+            // Into the back image; it becomes the front one once it is loaded.
+            onTriggered: {
+                if (String(wanted) !== "" && String(wanted) !== String(root.previewFront.source))
+                    root.previewBack.source = wanted;
+            }
+        }
+        Timer {
+            id: previewSlowTimer
+
+            interval: 200
+
+            onTriggered: root.previewSlow = root.previewLoading
         }
         MouseArea {
             id: progressBarMouseArea
@@ -66,12 +220,12 @@ Slider {
             onClicked: {}
             onEntered: {
                 progressBarToolTip.x = mouseX - (progressBarToolTip.width * 0.5);
-                progressBarToolTip.y = root.height;
             }
             onMouseXChanged: {
-                progressBarToolTip.x = mouseX - (progressBarToolTip.width * 0.5);
+                if (root.pressed)
+                    return; // onMoved follows the drag
                 const time = root.from + mouseX * (root.to - root.from) / progressBarBackground.width;
-                progressBarToolTip.text = app.formatTime(time);
+                root.followPosition(time, mouseX);
             }
         }
     }

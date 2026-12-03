@@ -190,6 +190,18 @@ export const api = {
   /** Shows playlist item index (-1: the loaded file) at position in the prepare picture. */
   previewPrepare: (index: number, position: number, play: boolean) =>
     post('/movie_preview/prepare', { index, position: Math.max(0, position), play: play ? 1 : 0 }),
+  /**
+   * Address of a seek preview picture (JPEG) of playlist item index (-1: the loaded file) at
+   * position, width pixels wide; 204 when there is none. key only keeps pictures of another file
+   * out of the browser cache.
+   */
+  thumbnailUrl: (index: number, position: number, width: number, key = '') =>
+    `/movie_preview/thumbnail?${new URLSearchParams({
+      index: String(index),
+      position: position.toFixed(3),
+      width: String(width),
+      ...(key ? { v: key } : {}),
+    })}`,
   /** Seconds a fade takes in C-Play. */
   fadeDuration: () => number('/fade_duration'),
   /** Fade the picture out or in; the sound follows when C-Play syncs the fades. */

@@ -75,6 +75,26 @@ SettingsBasePage {
                 width: 1
             }
             CheckBox {
+                checked: UserInterfaceSettings.showSeekPreview
+                text: qsTr("Show a seek preview picture when hovering over the progress bar")
+
+                onCheckedChanged: {
+                    UserInterfaceSettings.showSeekPreview = checked;
+                    UserInterfaceSettings.save();
+                }
+
+                ToolTip.text: qsTr("A small picture of the video where the mouse is, made on the master by ffmpeg (the keyframe at or before that time). The nodes are not involved.")
+                ToolTip.visible: hovered
+            }
+            Item {
+                Layout.fillWidth: true
+            }
+
+            Item {
+                height: 1
+                width: 1
+            }
+            CheckBox {
                 checked: UserInterfaceSettings.useNativeFileDialogs
                 text: qsTr("Use native file/folder dialogs when available")
 

@@ -19,6 +19,7 @@
 #include "layerviewcontroller.h"
 #include "moviecontroller.h"
 #include "presentercontroller.h"
+#include "utils/seekpreview.h"
 #endif
 #ifdef MOVIE_PREVIEW_SUPPORT
 #include "webrtc/moviepreviewstreamer.h"
@@ -1671,6 +1672,46 @@ void HttpServerThread::setupMovieRoutes() {
             return;
         }
         sendJson(res, result ? std::optional<QJsonObject>(QJsonObject{{QStringLiteral("ok"), true}}) : std::nullopt);
+    });
+
+    // Seek preview: a small JPEG of playlist item index (-1: the loaded file) at position (seconds),
+    // width pixels wide (default 320), for hovering over a timeline. The keyframe at or before the
+    // position (see SeekPreview). 204 when there is no picture: not a video, no ffmpeg, too slow.
+    // Not a control action, and it needs no WebRTC.
+    svr.Get("/movie_preview/thumbnail", [this](const httplib::Request &req, httplib::Response &res) {
+        int index = -1, width = 320;
+        double position = 0;
+        if ((req.has_param("index") && !stringToInt(req.get_param_value("index"), index))
+            || (req.has_param("position") && !stringToDouble(req.get_param_value("position"), position))
+            || (req.has_param("width") && !stringToInt(req.get_param_value("width"), width))) {
+            res.status = 400;
+            res.set_content("Invalid index, position or width parameter", "text/plain");
+            return;
+        }
+        QPointer<MovieController> movie(m_movie);
+        const auto source = runOnThreadOf<SeekPreview::Request>(m_movie, [movie, index]() {
+            SeekPreview::Request request;
+            if (movie)
+                request.file = movie->mediaFile(index);
+            return request;
+        });
+        if (!source) {
+            res.status = 503;
+            res.set_content("C-Play did not respond", "text/plain");
+            return;
+        }
+        SeekPreview::Request request = *source;
+        request.seconds = position;
+        request.width = width;
+        const QByteArray jpeg = SeekPreview::instance()->frameBlocking(request, 6000);
+        if (jpeg.isEmpty()) {
+            res.status = 204;
+            res.set_header("Cache-Control", "no-store");
+            return;
+        }
+        // The address names the item, not the file: a short cache, for hovering back and forth.
+        res.set_header("Cache-Control", "private, max-age=60");
+        res.set_content(jpeg.constData(), static_cast<size_t>(jpeg.size()), "image/jpeg");
     });
 
 #ifdef MOVIE_PREVIEW_SUPPORT

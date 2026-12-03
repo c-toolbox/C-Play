@@ -8,7 +8,7 @@ set(CPLAY_VERSION_MAJOR 2)
 set(CPLAY_VERSION_MINOR 4)
 set(CPLAY_VERSION_PATCH 1)
 set(CPLAY_VERSION_PR_NAME "Beta")
-set(CPLAY_VERSION_PR_VERS 7)
+set(CPLAY_VERSION_PR_VERS 8)
 
 qt_add_executable(${TARGET_NAME})
 set_compile_options(${TARGET_NAME})
@@ -153,6 +153,10 @@ set(SOURCE_FILES
     utils/planegrid.cpp
     utils/circularplane.h
     utils/planegrid.h
+    utils/seekpreview.cpp
+    utils/seekpreview.h
+    utils/seekpreviewimageprovider.cpp
+    utils/seekpreviewimageprovider.h
     utils/mpvglsync.cpp
     utils/mpvglsync.h
     utils/qrcodereader.cpp

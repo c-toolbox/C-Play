@@ -774,6 +774,8 @@
             variant="live"
             disabled={!isLive}
             onseek={seek}
+            previewItem={-1}
+            previewKey={s.loaded?.file ?? ''}
           />
           <div class="transport">
             {#if isLive}
@@ -830,6 +832,8 @@
                 seek(seconds);
               }}
               onscrub={(seconds) => (scrubTime = seconds)}
+              previewItem={cueIsOnAir ? -1 : cueIndex >= 0 ? cueIndex : null}
+              previewKey={cueIsOnAir ? (s.loaded?.file ?? '') : (items[cueIndex]?.file ?? '')}
             />
             <div class="cue-controls">
               <label class="start-at">
