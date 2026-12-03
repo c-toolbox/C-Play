@@ -19,6 +19,7 @@
 class QString;
 struct WebFrameExchange;
 struct WebRendererHolder;
+struct WebPageStateBox;
 
 // Shows a web page (an URL, for instance a WebGL dome application drawing a fisheye
 // domemaster or an equirectangular frame) as a layer. The page is rendered offscreen with
@@ -33,6 +34,11 @@ struct WebRendererHolder;
 //
 // The URL is the layer's file path. The page size in pixels is the texture size, so a
 // domemaster page is typically square (2048, 4096).
+//
+// Pages get window.cplay (see webpagerenderer.cpp). For pages that run on every node (Node stream
+// off) it carries a shared clock, the master's presentation time sent with every frame, and a
+// shared state: the master's page shares a JSON value, which reaches every machine's page (the
+// master's too) in the frame it is sent to the nodes, and again after a page (re)loads.
 class WebLayer : public BaseLayer {
 public:
     WebLayer();
@@ -94,6 +100,10 @@ public:
     int loadState() const;
     int loadProgress() const;
 
+    // The master's presentation time in microseconds, the same base on every machine through
+    // the synced frame data (window.cplay.now()).
+    static int64_t masterTimeUs();
+
     void encodeTypeAlways(std::vector<std::byte>& data) override;
     void decodeTypeAlways(const std::vector<std::byte>& data, unsigned int& pos) override;
     void encodeTypeProperties(std::vector<std::byte>& data) override;
@@ -122,6 +132,9 @@ private:
 
     void startRenderer();
     void stopRenderer();
+    // Render thread: hands the page a clock sample (about 10 per second) and new shared states.
+    void sendClockToPage(int64_t masterUs, int64_t capturedSteadyUs);
+    void deliverPageState(uint32_t seq, const std::string &json);
     void copyNewestFrame();
     void releaseOwnTexture();
 
@@ -145,6 +158,14 @@ private:
     uint32_t m_inputSeq = 0;
     // Node: the newest input event replayed; -1 until the first sync (older input is skipped).
     int64_t m_lastAppliedInput = -1;
+    // window.cplay's shared state: written on the GUI thread (master page), read on the render thread.
+    std::shared_ptr<WebPageStateBox> m_pageState;
+    // Render thread: the newest state handed to this machine's page, the last clock sample sent.
+    uint32_t m_deliveredStateSeq = 0;
+    int64_t m_clockSentUs = 0;
+    // Master render thread: when the state was last sent in full, and the URL it belongs to.
+    int64_t m_stateSentMs = 0;
+    std::string m_stateUrl;
     // Copied from the exchange on the render thread, for the UI.
     std::atomic_int m_loadState{0};
     std::atomic_int m_loadProgress{0};

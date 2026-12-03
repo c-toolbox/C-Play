@@ -67,31 +67,99 @@ WebEngineView {
 // The name the bridge object is registered under in the page's web channel.
 constexpr const char *kBridgeName = "cplayBridge";
 
-// Defines window.cplay.next() and window.cplay.previous() for the page. Qt's qwebchannel.js
-// (from the Qt WebChannel library) is placed inside the function, so the page gets no other
-// globals. Calls made before the channel is connected are kept and sent once it is.
+// Defines window.cplay for the page:
+//   cplay.isMaster          true on the master (and outside a cluster), false on nodes
+//   cplay.ready             a promise, resolved once the shared clock is known (at most 2 s)
+//   cplay.now()             the presentation time in ms, the same on every machine: use it
+//                           instead of performance.now() so all nodes animate alike
+//   cplay.next(), cplay.previous()   step C-Play's slide (master only)
+//   cplay.sync(state)       master: shares a JSON value with every machine's copy of the page
+//   cplay.onSync(fn)        fn(state) on every machine (master included) for each shared state,
+//                           and right away with the newest one (also after a reload)
+// Qt's qwebchannel.js (from the Qt WebChannel library) is placed inside the function, so the
+// page gets no other globals. Calls made before the channel is connected are kept and sent once
+// it is.
 constexpr const char *kBridgeScriptBefore = R"JS((function () {
 'use strict';
 var module = undefined;
 )JS";
 constexpr const char *kBridgeScriptAfter = R"JS(
 var bridge = null, queue = [];
-function call(name) {
-    if (bridge) { bridge[name](); return; }
-    if (queue.length < 16) queue.push(name);
+function call(name, arg) {
+    if (bridge) { if (arg === undefined) bridge[name](); else bridge[name](arg); return; }
+    if (queue.length < 64) queue.push([name, arg]);
 }
+
+// Shared clock: samples of the master's time arrive about 10 times a second, each a little
+// late (delivery). The least late sample of the last few seconds gives the offset to
+// performance.now(); now() never goes backwards.
+var offsets = [], offset = null, lastNow = -Infinity, readyResolve = null;
+var ready = new Promise(function (resolve) { readyResolve = resolve; });
+function resolveReady() { if (readyResolve) { var r = readyResolve; readyResolve = null; r(); } }
+setTimeout(resolveReady, 2000);
+function onClock(masterMs) {
+    offsets.push(masterMs - performance.now());
+    if (offsets.length > 30) offsets.shift();
+    offset = Math.max.apply(null, offsets);
+    resolveReady();
+}
+function now() {
+    var t = performance.now() + (offset === null ? 0 : offset);
+    if (t < lastNow) t = lastNow;
+    lastNow = t;
+    return t;
+}
+
+// Shared state.
+var state = null, stateJson = '', handlers = [];
+function onState(json) {
+    if (!json || json === stateJson) return;
+    var value;
+    try { value = JSON.parse(json); } catch (e) { return; }
+    stateJson = json;
+    state = value;
+    handlers.slice().forEach(function (fn) {
+        try { fn(value); } catch (e) { console.error(e); }
+    });
+}
+function sync(value) {
+    var json = JSON.stringify(value === undefined ? null : value);
+    if (json.length > 65536) { console.warn('cplay.sync: states over 64 KiB are not shared.'); return false; }
+    if (IS_MASTER) call('sync', json);
+    return true;
+}
+function onSync(fn) {
+    if (typeof fn !== 'function') return;
+    handlers.push(fn);
+    if (stateJson) {
+        var value = state;
+        Promise.resolve().then(function () {
+            try { fn(value); } catch (e) { console.error(e); }
+        });
+    }
+}
+
 function connect() {
     if (typeof qt === 'undefined' || !qt.webChannelTransport) return;
     new QWebChannel(qt.webChannelTransport, function (channel) {
         bridge = channel.objects.cplayBridge || null;
+        if (!bridge) return;
+        bridge.clock.connect(onClock);
+        bridge.stateReceived.connect(onState);
+        bridge.currentState(onState);
         var pending = queue; queue = [];
-        if (bridge) pending.forEach(call);
+        pending.forEach(function (c) { call(c[0], c[1]); });
     });
 }
 Object.defineProperty(window, 'cplay', {
     value: Object.freeze({
-        next: function () { call('next'); },
-        previous: function () { call('previous'); }
+        isMaster: IS_MASTER,
+        ready: ready,
+        now: now,
+        next: function () { if (IS_MASTER) call('next'); },
+        previous: function () { if (IS_MASTER) call('previous'); },
+        sync: sync,
+        onSync: onSync
     }),
     enumerable: false, configurable: false, writable: false
 });
@@ -100,13 +168,14 @@ else document.addEventListener('DOMContentLoaded', connect, { once: true });
 })();
 )JS";
 
-QString bridgeScript() {
+QString bridgeScript(bool isMaster) {
     QFile file(QStringLiteral(":/qtwebchannel/qwebchannel.js"));
     if (!file.open(QIODevice::ReadOnly)) {
         sgct::Log::Warning("WebLayer: qwebchannel.js was not found, pages get no window.cplay.");
         return {};
     }
     return QString::fromUtf8(kBridgeScriptBefore) + QString::fromUtf8(file.readAll()) +
+           QStringLiteral("\nvar IS_MASTER = %1;\n").arg(isMaster ? QStringLiteral("true") : QStringLiteral("false")) +
            QString::fromUtf8(kBridgeScriptAfter);
 }
 
@@ -155,6 +224,15 @@ void WebPageBridge::next() {
 
 void WebPageBridge::previous() {
     Q_EMIT m_renderer->pageSlideStepRequested(false);
+}
+
+void WebPageBridge::sync(const QString &json) {
+    if (json.size() <= WebPageRenderer::kMaxPageStateLength)
+        Q_EMIT m_renderer->pageStateShared(json);
+}
+
+QString WebPageBridge::currentState() const {
+    return m_renderer->pageState();
 }
 
 WebPageRenderer::WebPageRenderer(std::shared_ptr<WebFrameExchange> exchange, QSize pixelSize, int maxFps, QObject *parent)
@@ -309,7 +387,7 @@ bool WebPageRenderer::initialize(const QUrl &url, const WebNativeGLContext &shar
     m_engine = new QQmlEngine(this);
     QQmlComponent component(m_engine);
     component.setData(QByteArray(kViewQml), QUrl(QStringLiteral("qrc:/cplay/WebLayerView.qml")));
-    const QString script = bridgeScript();
+    const QString script = bridgeScript(m_isMaster);
     QObject *object = component.createWithInitialProperties({{QStringLiteral("cplayScript"), script}});
     m_view = qobject_cast<QQuickItem *>(object);
     if (!m_view) {
@@ -378,6 +456,27 @@ void WebPageRenderer::setAudioMuted(bool muted) {
     m_audioMuted = muted;
     if (m_view)
         m_view->setProperty("audioMuted", muted);
+}
+
+void WebPageRenderer::setIsMaster(bool master) {
+    m_isMaster = master;
+}
+
+void WebPageRenderer::sendClock(double masterMs) {
+    if (m_bridge)
+        Q_EMIT m_bridge->clock(masterMs);
+}
+
+void WebPageRenderer::setPageState(const QString &json) {
+    if (json == m_pageState)
+        return;
+    m_pageState = json;
+    if (m_bridge && !json.isEmpty())
+        Q_EMIT m_bridge->stateReceived(json);
+}
+
+QString WebPageRenderer::pageState() const {
+    return m_pageState;
 }
 
 bool WebPageRenderer::eventFilter(QObject *watched, QEvent *event) {

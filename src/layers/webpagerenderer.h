@@ -25,14 +25,25 @@ class QQuickWindow;
 class QTimer;
 class WebPageRenderer;
 
-// What a page reaches as window.cplay (through Qt WebChannel). Only its invokables are callable
-// from the page; they ask C-Play to step to the next/previous slide.
+// What the window.cplay script talks to (through Qt WebChannel). The page reaches its
+// invokables and signals; window.cplay wraps them (see kBridgeScriptAfter).
 class WebPageBridge : public QObject {
     Q_OBJECT
 public:
     explicit WebPageBridge(WebPageRenderer *renderer);
+    // Step C-Play to the next/previous slide.
     Q_INVOKABLE void next();
     Q_INVOKABLE void previous();
+    // Shares the page's state (JSON) with every machine's copy of the page.
+    Q_INVOKABLE void sync(const QString &json);
+    // The newest shared state (JSON), empty when there is none.
+    Q_INVOKABLE QString currentState() const;
+
+Q_SIGNALS:
+    // The master's presentation time in milliseconds, at the moment of sending.
+    void clock(double masterMs);
+    // A new shared state (JSON).
+    void stateReceived(const QString &json);
 
 private:
     WebPageRenderer *m_renderer;
@@ -66,6 +77,15 @@ public:
     void reload();
     void setMaxFps(int fps);
     void setAudioMuted(bool muted);
+    // Whether the page runs on the master (window.cplay.isMaster). Before initialize().
+    void setIsMaster(bool master);
+
+    // The shared clock and state of window.cplay (see WebLayer).
+    void sendClock(double masterMs);
+    void setPageState(const QString &json);
+    QString pageState() const;
+    // Shared states are at most this long (JSON characters).
+    static constexpr int kMaxPageStateLength = 65536;
 
     // Input for the page (interacting through the layer preview). Positions are normalized to
     // the page, 0..1 from its top left corner. kind: 0 press, 1 release, 2 move.
@@ -85,6 +105,8 @@ Q_SIGNALS:
     void keyUnused(int key, int modifiers, const QString &text, bool autoRepeat);
     // The page called window.cplay.next() (forward) or window.cplay.previous().
     void pageSlideStepRequested(bool forward);
+    // The page called window.cplay.sync(state): the state as JSON.
+    void pageStateShared(const QString &json);
 
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override;
@@ -114,6 +136,8 @@ private:
     QQmlEngine *m_engine = nullptr;
     QQuickItem *m_view = nullptr;
     WebPageBridge *m_bridge = nullptr;
+    bool m_isMaster = true;
+    QString m_pageState;
     QTimer *m_timer = nullptr;
 
     unsigned int m_renderTexture = 0;
