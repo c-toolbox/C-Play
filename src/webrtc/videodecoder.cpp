@@ -29,17 +29,17 @@ QString avErrorString(int code)
 
 /// Process-wide CUDA device shared by every decoder: one context per process
 /// rather than per stream keeps GPU memory and context-switch overhead down.
+/// Created on the first call; a decoder opening on another thread meanwhile waits for it
+/// instead of finding no device and silently decoding in software.
 AVBufferRef *getCudaDevice()
 {
-    static AVBufferRef *device = nullptr;
-    static bool attempted = false;
-    if (!attempted) {
-        attempted = true;
-        const int err = av_hwdevice_ctx_create(&device, AV_HWDEVICE_TYPE_CUDA, nullptr, nullptr, 0);
-        if (err < 0) {
-            device = nullptr;
+    static AVBufferRef *const device = [] {
+        AVBufferRef *created = nullptr;
+        if (av_hwdevice_ctx_create(&created, AV_HWDEVICE_TYPE_CUDA, nullptr, nullptr, 0) < 0) {
+            return static_cast<AVBufferRef *>(nullptr);
         }
-    }
+        return created;
+    }();
     return device;
 }
 
@@ -79,6 +79,11 @@ void VideoDecoder::AVPacketDeleter::operator()(AVPacket *packet) const
 }
 
 VideoDecoder::VideoDecoder() = default;
+
+void VideoDecoder::warmUpHardware()
+{
+    getCudaDevice();
+}
 
 VideoDecoder::~VideoDecoder()
 {
@@ -204,10 +209,14 @@ void VideoDecoder::close()
 
     m_frame.reset();
     m_sysFrame.reset();
+    m_sysPoolWidth = 0;
+    m_sysPoolHeight = 0;
+    m_sysPoolFormat = -1;
     m_packet.reset();
     m_context.reset();
     m_hwPixelFormat = AV_PIX_FMT_NONE;
     m_hardware = false;
+    m_corrupt = false;
 }
 
 bool VideoDecoder::decode(const std::uint8_t *data, std::size_t size, std::int64_t pts,
@@ -233,7 +242,9 @@ bool VideoDecoder::decode(const std::uint8_t *data, std::size_t size, std::int64
 
     if (ret == AVERROR_INVALIDDATA) {
         // Joined mid-GOP or lost packets: skip the access unit but keep the decoder
-        // alive, otherwise the keyframe that would resync it is thrown away too.
+        // alive, otherwise the keyframe that would resync it is thrown away too. The
+        // caller asks the sender for that keyframe (see takeCorruption()).
+        m_corrupt = true;
         return true;
     }
     if (ret < 0 && ret != AVERROR(EAGAIN)) {
@@ -251,13 +262,18 @@ void VideoDecoder::flush()
     if (m_context) {
         avcodec_flush_buffers(m_context.get());
     }
+    m_corrupt = false; // the damage went with the references
 }
 
 bool VideoDecoder::drain(QString *error)
 {
     while (true) {
         const int ret = avcodec_receive_frame(m_context.get(), m_frame.get());
-        if (ret == AVERROR(EAGAIN) || ret == AVERROR_EOF || ret == AVERROR_INVALIDDATA) {
+        if (ret == AVERROR_INVALIDDATA) {
+            m_corrupt = true;
+            return true;
+        }
+        if (ret == AVERROR(EAGAIN) || ret == AVERROR_EOF) {
             return true;
         }
         if (ret < 0) {
@@ -265,6 +281,14 @@ bool VideoDecoder::drain(QString *error)
                 *error = u"Decode failed: %1"_s.arg(avErrorString(ret));
             }
             return false;
+        }
+
+        // A picture decoded from damaged data (missing slices or references) is still shown:
+        // dropping it would only make the following pictures, which reference it, worse.
+        // The software decoder flags it; NVDEC reports nothing, so packet loss there is only
+        // seen by the RTP layer (see WebRtcSource).
+        if (m_frame->decode_error_flags != 0 || (m_frame->flags & AV_FRAME_FLAG_CORRUPT) != 0) {
+            m_corrupt = true;
         }
 
         const bool ok = convertAndEmit(m_frame.get(), error);
@@ -282,16 +306,33 @@ bool VideoDecoder::convertAndEmit(AVFrame *frame, QString *error)
     // Hardware frames must be copied to system memory before they can be uploaded. The
     // transfer keeps NVDEC's NV12 layout; no conversion happens on the CPU.
     if (frame->hw_frames_ctx != nullptr) {
-        av_frame_unref(m_sysFrame.get());
-        const int ret = av_hwframe_transfer_data(m_sysFrame.get(), frame, 0);
+        // Keep the copy's buffers while the frame geometry stays the same:
+        // av_hwframe_transfer_data() then copies into them, instead of allocating (and
+        // page-faulting) a new frame for every picture, 3 MB at 1080p and 12 MB at 4K.
+        // An empty frame makes it allocate for the frames context's size, so a new context
+        // (e.g. a resolution change) gets new buffers.
+        const auto *framesContext = reinterpret_cast<const AVHWFramesContext *>(frame->hw_frames_ctx->data);
+        AVFrame *sys = m_sysFrame.get();
+        const bool reuse = sys->buf[0] != nullptr && av_frame_is_writable(sys)
+                           && m_sysPoolWidth == framesContext->width && m_sysPoolHeight == framesContext->height
+                           && m_sysPoolFormat == framesContext->sw_format && sys->width == frame->width
+                           && sys->height == frame->height;
+        if (!reuse) {
+            av_frame_unref(sys);
+            m_sysPoolWidth = framesContext->width;
+            m_sysPoolHeight = framesContext->height;
+            m_sysPoolFormat = framesContext->sw_format;
+        }
+        const int ret = av_hwframe_transfer_data(sys, frame, 0);
         if (ret < 0) {
+            av_frame_unref(sys);
             if (error) {
                 *error = u"Could not transfer a hardware frame to system memory: %1"_s
                              .arg(avErrorString(ret));
             }
             return false;
         }
-        src = m_sysFrame.get();
+        src = sys;
     }
 
     const int width = src->width > 0 ? src->width : frame->width;

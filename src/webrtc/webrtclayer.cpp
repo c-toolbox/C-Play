@@ -14,6 +14,18 @@
 #include "webrtc/webrtcsource.h"
 #include <utils/texturesubdivision.h>
 
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h> // wglGetCurrentContext()
+#elif defined(__linux__)
+#include <dlfcn.h>
+#endif
+
 #include <sgct/sgct.h>
 #include <sgct/opengl.h>
 
@@ -35,8 +47,19 @@ constexpr std::size_t kMaxQueuedUnits = 256;
 constexpr std::int64_t kMaxQueueSpanUnsyncedMs = 250;
 constexpr std::int64_t kQueueSpanSyncMarginMs = 500;
 constexpr std::size_t kMaxQueuedAudioPackets = 64;  // bounded Opus payload queue (~1.3 s at 20 ms frames)
-constexpr int kReconnectDelayMs = 2000;          // wait before retrying a failed session
+constexpr auto kAudioOpenRetryInterval = std::chrono::seconds(2); // after the output device failed to open
+// Wait before retrying a failed session: short at first, because the usual failure at startup
+// is a race that resolves itself within a moment (a node asking before the master's hub has
+// the stream registered), then growing so an offline stream is not hammered.
+constexpr int kReconnectInitialDelayMs = 250;
+constexpr int kReconnectMaxDelayMs = 10000;
+constexpr auto kReconnectStableRun = std::chrono::seconds(5); // running this long resets the delay
 constexpr auto kStarvedForKeyframe = std::chrono::seconds(3);
+// Keyframe requests after the decoder reported damaged data (lost packets): at most one per
+// interval. The interval doubles while the damage persists across requests, so a stream the
+// decoder keeps complaining about (not one a keyframe fixes) cannot cause an IDR storm.
+constexpr auto kCorruptKeyframeMinInterval = std::chrono::seconds(1);
+constexpr auto kCorruptKeyframeMaxInterval = std::chrono::seconds(8);
 // A decoded frame this far ahead of the presentation target belongs to another timeline
 // (sender restart); it must not block the decoder waiting for its turn.
 constexpr std::int64_t kMaxLookaheadTicks = 2 * kWebRtcVideoClockRate;
@@ -75,6 +98,55 @@ int planeRowBytes(VideoPixelLayout layout, int width, int plane) {
 
 int planeCount(VideoPixelLayout layout) {
     return layout == VideoPixelLayout::Rgba ? 1 : layout == VideoPixelLayout::Nv12 ? 2 : 3;
+}
+
+// Each plane of a slot starts at a multiple of this, so the GPU copies out of the unpack
+// buffer start at aligned addresses.
+constexpr std::size_t kPlaneAlignment = 256;
+// Slot buffers created per updateFrame(): spreads the cost of pinning tens of megabytes over
+// a few frames at the start of a stream or after a resolution change.
+constexpr int kMaxSlotBufferAllocationsPerUpdate = 2;
+// Persistent and coherent, so the decoder writes while the render thread uploads other slots.
+// Readable as well: the QR control-frame check scans the luma plane through this mapping,
+// which would be very slow from write-combined memory.
+constexpr GLbitfield kSlotBufferFlags =
+    GL_MAP_READ_BIT | GL_MAP_WRITE_BIT | GL_MAP_PERSISTENT_BIT | GL_MAP_COHERENT_BIT;
+
+/// Byte offset of a plane inside a slot (see WebRtcFrameSlot).
+std::size_t planeOffset(VideoPixelLayout layout, int width, int height, int plane) {
+    std::size_t offset = 0;
+    for (int p = 0; p < plane; ++p) {
+        const std::size_t bytes = planeBytes(layout, width, height, p);
+        offset += (bytes + kPlaneAlignment - 1) / kPlaneAlignment * kPlaneAlignment;
+    }
+    return offset;
+}
+
+/// Bytes a slot needs for one picture.
+std::size_t slotBytes(VideoPixelLayout layout, int width, int height) {
+    const int last = planeCount(layout) - 1;
+    return planeOffset(layout, width, height, last) + planeBytes(layout, width, height, last);
+}
+
+/// The current native OpenGL context. Framebuffers and vertex arrays exist in one context
+/// only, so this tells whether cached ones can be used.
+const void *currentNativeGlContext() {
+#ifdef _WIN32
+    return wglGetCurrentContext();
+#elif defined(__linux__)
+    // Looked up at run time, so neither libGL nor libEGL has to be linked for this.
+    using GetPtr = void *(*)();
+    static const auto eglContext = reinterpret_cast<GetPtr>(dlsym(RTLD_DEFAULT, "eglGetCurrentContext"));
+    static const auto glxContext = reinterpret_cast<GetPtr>(dlsym(RTLD_DEFAULT, "glXGetCurrentContext"));
+    if (eglContext) {
+        if (void *context = eglContext()) {
+            return context;
+        }
+    }
+    return glxContext ? glxContext() : nullptr;
+#else
+    return nullptr;
+#endif
 }
 
 // Full-screen triangle generated from gl_VertexID; no vertex buffer needed.
@@ -314,6 +386,32 @@ void WebRTCLayer::cleanup() {
 }
 
 void WebRTCLayer::releaseGlResources() {
+    // The decoder has stopped (cleanup() calls stop() first), so no slot is being written.
+    {
+        std::lock_guard<std::mutex> lock(m_frameMutex);
+        for (auto &slot : m_slots) {
+            releaseSlotBuffer(slot);
+            if (slot.inBuffer) {
+                slot.seq = 0; // its picture went with the buffer
+                slot.inBuffer = false;
+            }
+        }
+        m_requiredBufferBytes = 0;
+        m_slotBuffersFailed = false;
+    }
+
+    // Deleting the framebuffer first also releases its reference to the output texture. In
+    // another context the names cannot be deleted; they go when that context is destroyed.
+    if (m_yuvFbo && currentNativeGlContext() == m_yuvObjectsContext) {
+        glDeleteFramebuffers(1, &m_yuvFbo);
+        glDeleteVertexArrays(1, &m_yuvVao);
+    }
+    m_yuvFbo = 0;
+    m_yuvVao = 0;
+    m_yuvObjectsContext = nullptr;
+    m_yuvFboTexture = 0;
+    m_yuvFboComplete = false;
+
     if (renderData.texId && renderData.width > 0) {
         glDeleteTextures(1, &renderData.texId);
         renderData.texId = 0;
@@ -412,7 +510,12 @@ void WebRTCLayer::ensureStarted() {
     }
     m_lastSeenAlpha = visibility;
 
-    if (visibility <= 0.f
+    // A hidden layer on an upcoming slide is marked for preload: connect now, so that the
+    // signaling, ICE, the first keyframe and the decoder setup are done before the slide
+    // fades in instead of during the fade. Audio stays closed while hidden (pushDecodedPcm()).
+    // The global "preload layers" option is not followed here: it would keep every live
+    // stream of the whole presentation connected and decoding at once.
+    if ((visibility <= 0.f && !shouldPreLoad())
         || m_shouldRun.load(std::memory_order_relaxed)
         || m_startPending.load(std::memory_order_relaxed)
         || m_explicitlyStopped.load(std::memory_order_relaxed)
@@ -470,6 +573,8 @@ void WebRTCLayer::start() {
     }
 
     m_shouldRun.store(true, std::memory_order_relaxed);
+    m_reconnectDelayMs = kReconnectInitialDelayMs;
+    m_runningSince = {};
 
     // Reset the pipeline before the source can deliver anything.
     {
@@ -493,6 +598,7 @@ void WebRTCLayer::start() {
         m_audioQueue.clear();
     }
     m_audioReopenRequested.store(false, std::memory_order_relaxed);
+    m_nextAudioOpenAttempt = {}; // the worker is not running yet
     m_audioDecodeThread = std::thread([this] { audioDecodeLoop(); });
 }
 
@@ -831,7 +937,16 @@ void WebRTCLayer::startSource() {
         if (!alive || !*alive) {
             return;
         }
-        if (state == WebRtcStreamState::Failed && m_shouldRun.load(std::memory_order_relaxed)) {
+        if (state == WebRtcStreamState::Running) {
+            m_runningSince = std::chrono::steady_clock::now();
+        } else if (state == WebRtcStreamState::Failed && m_shouldRun.load(std::memory_order_relaxed)) {
+            // A session that ran for a while broke off: retry quickly again. One that failed
+            // right after connecting keeps backing off, so a flapping stream is not hammered.
+            if (m_runningSince != std::chrono::steady_clock::time_point{}
+                && std::chrono::steady_clock::now() - m_runningSince > kReconnectStableRun) {
+                m_reconnectDelayMs = kReconnectInitialDelayMs;
+            }
+            m_runningSince = {};
             scheduleReconnect();
         }
     });
@@ -872,8 +987,12 @@ void WebRTCLayer::scheduleReconnect() {
     }
     m_reconnectScheduled = true;
 
+    const int delayMs = m_reconnectDelayMs;
+    m_reconnectDelayMs = std::min(delayMs * 2, kReconnectMaxDelayMs);
+    sgct::Log::Info("WebRTCLayer: retrying the stream in " + std::to_string(delayMs) + " ms\n");
+
     std::weak_ptr<std::atomic<bool>> weakAlive = m_alive;
-    QTimer::singleShot(kReconnectDelayMs, qApp, [this, weakAlive] {
+    QTimer::singleShot(delayMs, qApp, [this, weakAlive] {
         auto alive = weakAlive.lock();
         if (!alive || !*alive) {
             return;
@@ -951,6 +1070,11 @@ void WebRTCLayer::pushAnnexB(const WebRtcVideoFrame &frame) {
 }
 
 void WebRTCLayer::decodeLoop() {
+    // Create the shared CUDA device now, while signaling and ICE run, rather than in the first
+    // open(): on a relay node the codec, and with it the open, is only known when the relay's
+    // first message arrives, right before the first keyframe. Once per process.
+    VideoDecoder::warmUpHardware();
+
     auto loggedFirstFrame = std::make_shared<bool>(false);
     m_decoder.setOnFrame([this, loggedFirstFrame](const DecodedVideoFrame &frame) {
         if (!*loggedFirstFrame) {
@@ -968,6 +1092,8 @@ void WebRTCLayer::decodeLoop() {
     auto lastKeyframeRequest = lastOpenAttempt;
     auto lastUnshownLog = lastOpenAttempt;
     std::uint64_t loggedUnshown = 0;
+    std::chrono::steady_clock::time_point lastCorruptKeyframeRequest; // epoch: never
+    std::chrono::steady_clock::duration corruptKeyframeInterval = kCorruptKeyframeMinInterval;
 
     while (true) {
         WebRtcAnnexBUnit unit;
@@ -1030,13 +1156,14 @@ void WebRTCLayer::decodeLoop() {
             }
             if (now - lastUnshownLog > kUnshownLogInterval) {
                 lastUnshownLog = now;
-                if (unshown != loggedUnshown) {
+                // A hidden (preloading) layer is not rendered, so nothing it decodes is shown.
+                if (unshown != loggedUnshown && alpha() > 0.f) {
                     sgct::Log::Info("WebRTCLayer: " + std::to_string(unshown - loggedUnshown)
                                     + " decoded frames were not shown in the last "
                                     + std::to_string(std::chrono::duration_cast<std::chrono::seconds>(kUnshownLogInterval).count())
                                     + " s (render rate below the stream rate, or late frames)\n");
-                    loggedUnshown = unshown;
                 }
+                loggedUnshown = unshown;
             }
         }
 
@@ -1063,6 +1190,21 @@ void WebRTCLayer::decodeLoop() {
             // next keyframe. openCodec is left alone so the throttle paces the re-open.
             sgct::Log::Error("WebRTCLayer: " + error.toStdString() + "\n");
             m_decoder.close();
+        } else if (m_decoder.takeCorruption()) {
+            // Lost packets: the picture stays damaged until the next keyframe, and browser
+            // senders only send one when asked. The source coalesces this with other requests.
+            const auto now = std::chrono::steady_clock::now();
+            const auto sinceLast = now - lastCorruptKeyframeRequest;
+            if (sinceLast >= corruptKeyframeInterval) {
+                corruptKeyframeInterval = sinceLast < 2 * corruptKeyframeInterval
+                                              ? std::min<std::chrono::steady_clock::duration>(
+                                                    2 * corruptKeyframeInterval, kCorruptKeyframeMaxInterval)
+                                              : std::chrono::steady_clock::duration(kCorruptKeyframeMinInterval);
+                lastCorruptKeyframeRequest = now;
+                sgct::Log::Info("WebRTCLayer: the decoder reported damaged video (lost packets?), "
+                                "requesting a keyframe\n");
+                requestKeyframeAsync();
+            }
         }
     }
 
@@ -1083,10 +1225,16 @@ void WebRTCLayer::resetFrameRing() {
 }
 
 int WebRTCLayer::reusableSlot(bool hasTarget, std::int64_t target) {
+    // Pinned and writing slots are in use; a slot whose upload the GPU has not finished yet
+    // must not be overwritten through its mapped buffer either.
+    const auto isFree = [](const WebRtcFrameSlot &slot) {
+        return !slot.pinned && !slot.writing && !slot.uploadFence;
+    };
+
     // 1. Empty, or already handed to the renderer.
     for (std::size_t i = 0; i < m_slots.size(); ++i) {
         const auto &slot = m_slots[i];
-        if (!slot.pinned && !slot.writing && (slot.seq == 0 || slot.seq <= m_displayedSeq)) {
+        if (isFree(slot) && (slot.seq == 0 || slot.seq <= m_displayedSeq)) {
             return static_cast<int>(i);
         }
     }
@@ -1106,7 +1254,7 @@ int WebRTCLayer::reusableSlot(bool hasTarget, std::int64_t target) {
     int victim = -1;
     for (std::size_t i = 0; i < m_slots.size(); ++i) {
         const auto &slot = m_slots[i];
-        if (static_cast<int>(i) == newestDue || slot.pinned || slot.writing || !isDue(slot)) {
+        if (static_cast<int>(i) == newestDue || !isFree(slot) || !isDue(slot)) {
             continue;
         }
         if (victim < 0 || slot.seq < m_slots[victim].seq) {
@@ -1125,7 +1273,7 @@ int WebRTCLayer::reusableSlot(bool hasTarget, std::int64_t target) {
         int oldest = -1;
         for (std::size_t i = 0; i < m_slots.size(); ++i) {
             const auto &slot = m_slots[i];
-            if (!slot.pinned && !slot.writing && (oldest < 0 || slot.seq < m_slots[oldest].seq)) {
+            if (isFree(slot) && (oldest < 0 || slot.seq < m_slots[oldest].seq)) {
                 oldest = static_cast<int>(i);
             }
         }
@@ -1141,6 +1289,8 @@ void WebRTCLayer::storeDecodedFrame(const DecodedVideoFrame &frame) {
     if (frame.width <= 0 || frame.height <= 0) {
         return;
     }
+
+    const std::size_t total = slotBytes(frame.layout, frame.width, frame.height);
 
     std::unique_lock<std::mutex> lock(m_frameMutex);
 
@@ -1174,17 +1324,28 @@ void WebRTCLayer::storeDecodedFrame(const DecodedVideoFrame &frame) {
     WebRtcFrameSlot &slot = m_slots[static_cast<std::size_t>(index)];
     slot.writing = true;
     slot.seq = 0;
+    // Straight into the slot's mapped unpack buffer when it is large enough. Otherwise into
+    // the CPU copy, and the render thread grows the buffers for the next pictures.
+    const bool inBuffer = slot.mapped && slot.capacity >= total;
+    if (!inBuffer && !m_slotBuffersFailed) {
+        m_requiredBufferBytes = std::max(m_requiredBufferBytes, total);
+    }
+    std::uint8_t *base = inBuffer ? slot.mapped : nullptr;
     lock.unlock();
 
-    // Copy the planes tightly packed, outside the lock (the renderer ignores writing slots).
-    const int planes = planeCount(frame.layout);
-    std::size_t total = 0;
-    for (int p = 0; p < planes; ++p) {
-        total += planeBytes(frame.layout, frame.width, frame.height, p);
+    // Copy the planes outside the lock (the renderer ignores writing slots, and does not
+    // touch the buffer of a writing slot).
+    if (inBuffer) {
+        if (slot.data.capacity() > 0) {
+            std::vector<std::uint8_t>().swap(slot.data); // the buffer replaces the CPU copy
+        }
+    } else {
+        slot.data.resize(total);
+        base = slot.data.data();
     }
-    slot.data.resize(total);
-    std::uint8_t *dst = slot.data.data();
+    const int planes = planeCount(frame.layout);
     for (int p = 0; p < planes; ++p) {
+        std::uint8_t *dst = base + planeOffset(frame.layout, frame.width, frame.height, p);
         const int rowBytes = planeRowBytes(frame.layout, frame.width, p);
         const int rows = (p == 0) ? frame.height : (frame.height + 1) / 2;
         const std::uint8_t *src = frame.planes[p];
@@ -1198,10 +1359,10 @@ void WebRTCLayer::storeDecodedFrame(const DecodedVideoFrame &frame) {
                             src + static_cast<std::ptrdiff_t>(y) * frame.strides[p], static_cast<std::size_t>(rowBytes));
             }
         }
-        dst += static_cast<std::size_t>(rowBytes) * rows;
     }
 
     lock.lock();
+    slot.inBuffer = inBuffer;
     slot.layout = frame.layout;
     slot.width = frame.width;
     slot.height = frame.height;
@@ -1222,6 +1383,8 @@ void WebRTCLayer::updateFrame() {
     }
 
     std::lock_guard<std::mutex> lock(m_updateFrameMutex);
+
+    serviceFrameBuffers();
 
     // Pick the newest picture that is due, pin it, and upload it without holding the
     // decoder's lock.
@@ -1258,28 +1421,166 @@ void WebRTCLayer::updateFrame() {
     m_slotFreedCv.notify_all(); // older pictures are free now
 
     const WebRtcFrameSlot &slot = m_slots[static_cast<std::size_t>(index)]; // pinned: read-only for everyone
-    // QR control frames are never uploaded (two-phase scheme); YUV is scanned on its luma plane.
+    // QR control frames are never uploaded (two-phase scheme); YUV is scanned on its luma plane,
+    // which is the start of the slot (mapped buffer or CPU copy alike).
     const bool rgba = slot.layout == VideoPixelLayout::Rgba;
-    if (!m_subdivision->isControlFrame(const_cast<std::uint8_t *>(slot.data.data()), slot.width, slot.height,
-                                       rgba ? GL_RGBA : GL_RED)) {
-        if (rgba) {
-            uploadRgba(slot);
-            publishTextureFence();
-            m_subdivision->updateSubLayers(renderData.texId, renderData.width, renderData.height);
-        } else if (uploadYuv(slot)) {
-            publishTextureFence();
+    std::uint8_t *pixels = slot.inBuffer ? slot.mapped : const_cast<std::uint8_t *>(slot.data.data());
+    GLsync uploadFence = nullptr;
+    if (!m_subdivision->isControlFrame(pixels, slot.width, slot.height, rgba ? GL_RGBA : GL_RED)) {
+        const bool converted = rgba ? uploadRgba(slot) : uploadYuv(slot);
+        if (slot.inBuffer) {
+            // The GPU copies from the slot's buffer asynchronously: the decoder must not write
+            // into it again before the copy has run (serviceFrameBuffers() retires the fence).
+            uploadFence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+        }
+        if (converted) {
+            publishTextureFence(); // the master's fence flushes for its other windows
             m_subdivision->updateSubLayers(renderData.texId, renderData.width, renderData.height);
         } else {
             // No usable GPU conversion: let the decoder convert on the CPU from now on.
             m_forceRgbaOutput.store(true, std::memory_order_relaxed);
+        }
+        if (!isMaster()) {
+            // Submit the copies now, so they overlap with the rest of the frame and the fence
+            // is retired soon; a node with several windows samples the texture in the others.
+            glFlush();
         }
     }
 
     {
         std::lock_guard<std::mutex> frameLock(m_frameMutex);
         m_slots[index].pinned = false;
+        m_slots[index].uploadFence = uploadFence;
     }
     m_slotFreedCv.notify_all();
+}
+
+void WebRTCLayer::serviceFrameBuffers() {
+    // Retire the uploads the GPU has finished: the decoder may write into those buffers again.
+    bool freed = false;
+    std::size_t required = 0;
+    {
+        std::lock_guard<std::mutex> lock(m_frameMutex);
+        for (auto &slot : m_slots) {
+            if (!slot.uploadFence) {
+                continue;
+            }
+            const GLsync fence = static_cast<GLsync>(slot.uploadFence);
+            const GLenum result = glClientWaitSync(fence, 0, 0);
+            if (result == GL_ALREADY_SIGNALED || result == GL_CONDITION_SATISFIED || result == GL_WAIT_FAILED) {
+                glDeleteSync(fence);
+                slot.uploadFence = nullptr;
+                freed = true;
+            }
+        }
+        required = m_slotBuffersFailed ? 0 : m_requiredBufferBytes;
+    }
+    if (freed) {
+        m_slotFreedCv.notify_all();
+    }
+    if (required == 0) {
+        return;
+    }
+
+    // Grow the buffers the decoder found too small (first picture, a larger resolution, the
+    // RGBA fallback). Slots that are in use, or whose buffer holds a picture still to be shown,
+    // follow on a later frame; until then the decoder writes into their CPU copies.
+    bool allLargeEnough = true;
+    int allocations = 0;
+    for (auto &slot : m_slots) {
+        {
+            std::lock_guard<std::mutex> lock(m_frameMutex);
+            if (slot.capacity >= required) {
+                continue;
+            }
+            const bool holdsPicture = slot.inBuffer && slot.seq != 0 && slot.seq > m_displayedSeq;
+            if (allocations >= kMaxSlotBufferAllocationsPerUpdate || slot.writing || slot.pinned
+                || slot.uploadFence || holdsPicture) {
+                allLargeEnough = false;
+                continue;
+            }
+            // Keeps the decoder out while the buffer is replaced. A picture in the old buffer
+            // has been shown already.
+            slot.pinned = true;
+            slot.mapped = nullptr;
+            slot.capacity = 0;
+            if (slot.inBuffer) {
+                slot.inBuffer = false;
+                slot.seq = 0;
+            }
+        }
+
+        const bool ok = allocateSlotBuffer(slot, required);
+        ++allocations;
+        {
+            std::lock_guard<std::mutex> lock(m_frameMutex);
+            slot.pinned = false;
+            if (!ok) {
+                m_slotBuffersFailed = true;
+                m_requiredBufferBytes = 0;
+            }
+        }
+        if (!ok) {
+            m_slotFreedCv.notify_all();
+            return;
+        }
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(m_frameMutex);
+        if (allLargeEnough && m_requiredBufferBytes == required) {
+            m_requiredBufferBytes = 0;
+        }
+    }
+    m_slotFreedCv.notify_all();
+}
+
+bool WebRTCLayer::allocateSlotBuffer(WebRtcFrameSlot &slot, std::size_t capacity) {
+    releaseSlotBuffer(slot);
+    if (!glBufferStorage) {
+        sgct::Log::Warning("WebRTCLayer: no persistent upload buffers (OpenGL 4.4), uploading from CPU memory\n");
+        return false;
+    }
+
+    GLint previous = 0;
+    glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &previous);
+    GLuint pbo = 0;
+    glGenBuffers(1, &pbo);
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, pbo);
+    glBufferStorage(GL_PIXEL_UNPACK_BUFFER, static_cast<GLsizeiptr>(capacity), nullptr, kSlotBufferFlags);
+    void *mapped = glMapBufferRange(GL_PIXEL_UNPACK_BUFFER, 0, static_cast<GLsizeiptr>(capacity), kSlotBufferFlags);
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, static_cast<GLuint>(previous));
+    if (!mapped) {
+        glDeleteBuffers(1, &pbo);
+        sgct::Log::Warning("WebRTCLayer: could not map a " + std::to_string(capacity)
+                           + " byte upload buffer, uploading from CPU memory\n");
+        return false;
+    }
+
+    slot.pbo = pbo;
+    std::lock_guard<std::mutex> lock(m_frameMutex);
+    slot.mapped = static_cast<std::uint8_t *>(mapped);
+    slot.capacity = capacity;
+    return true;
+}
+
+void WebRTCLayer::releaseSlotBuffer(WebRtcFrameSlot &slot) {
+    // Caller: render thread, with the slot out of the decoder's reach.
+    if (slot.uploadFence) {
+        glDeleteSync(static_cast<GLsync>(slot.uploadFence));
+        slot.uploadFence = nullptr;
+    }
+    if (slot.pbo) {
+        GLint previous = 0;
+        glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &previous);
+        glBindBuffer(GL_PIXEL_UNPACK_BUFFER, slot.pbo);
+        glUnmapBuffer(GL_PIXEL_UNPACK_BUFFER);
+        glBindBuffer(GL_PIXEL_UNPACK_BUFFER, static_cast<GLuint>(previous) == slot.pbo ? 0 : static_cast<GLuint>(previous));
+        glDeleteBuffers(1, &slot.pbo);
+        slot.pbo = 0;
+    }
+    slot.mapped = nullptr;
+    slot.capacity = 0;
 }
 
 void WebRTCLayer::ensureOutputTexture(int width, int height) {
@@ -1287,8 +1588,17 @@ void WebRTCLayer::ensureOutputTexture(int width, int height) {
         return;
     }
     if (renderData.texId && renderData.width > 0) {
+        // The cached conversion framebuffer would keep the old texture alive.
+        if (m_yuvFbo && m_yuvFboTexture == renderData.texId && currentNativeGlContext() == m_yuvObjectsContext) {
+            GLint previous = 0;
+            glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &previous);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_yuvFbo);
+            glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, 0, 0);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(previous));
+        }
         glDeleteTextures(1, &renderData.texId);
     }
+    m_yuvFboTexture = 0; // attach the new texture on the next conversion
     glGenTextures(1, &renderData.texId);
     glBindTexture(GL_TEXTURE_2D, renderData.texId);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
@@ -1307,12 +1617,18 @@ void WebRTCLayer::ensureOutputTexture(int width, int height) {
 }
 
 bool WebRTCLayer::uploadRgba(const WebRtcFrameSlot &slot) {
-    ensureOutputTexture(slot.width, slot.height);
+    // No unpack buffer while the texture is (re)allocated, see uploadYuv().
     glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+    ensureOutputTexture(slot.width, slot.height);
+    // From the slot's unpack buffer (offset 0) the copy runs on the GPU; from the CPU copy the
+    // driver has to read the pixels before returning.
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, slot.inBuffer ? slot.pbo : 0);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
     glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
     glBindTexture(GL_TEXTURE_2D, renderData.texId);
-    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, slot.width, slot.height, GL_RGBA, GL_UNSIGNED_BYTE, slot.data.data());
+    glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, slot.width, slot.height, GL_RGBA, GL_UNSIGNED_BYTE,
+                    slot.inBuffer ? nullptr : slot.data.data());
+    glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
     return true;
 }
 
@@ -1371,8 +1687,9 @@ bool WebRTCLayer::uploadYuv(const WebRtcFrameSlot &slot) {
     const int width = slot.width;
     const int height = slot.height;
     const bool nv12 = slot.layout == VideoPixelLayout::Nv12;
-    GLuint fbo = 0;
-    GLuint vao = 0;
+    const void *context = currentNativeGlContext();
+    GLuint tempFbo = 0;
+    GLuint tempVao = 0;
     bool ok = false;
 
     {
@@ -1381,6 +1698,8 @@ bool WebRTCLayer::uploadYuv(const WebRtcFrameSlot &slot) {
             return false;
         }
 
+        // No unpack buffer while textures are (re)allocated: with one bound, glTexImage2D()
+        // would read the new texture's contents from it.
         glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
         glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
         glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
@@ -1388,11 +1707,14 @@ bool WebRTCLayer::uploadYuv(const WebRtcFrameSlot &slot) {
         glActiveTexture(GL_TEXTURE0);
         ensureOutputTexture(width, height);
 
-        // Upload the planes (R8, plus RG8 for NV12's interleaved chroma).
+        // Upload the planes (R8, plus RG8 for NV12's interleaved chroma). From the slot's
+        // unpack buffer the copies run on the GPU (src is then an offset into the buffer); from
+        // the CPU copy the driver has to read the pixels before returning.
         const int planes = planeCount(slot.layout);
         const bool layoutChanged = m_planeLayout != slot.layout;
-        const std::uint8_t *src = slot.data.data();
         for (int p = 0; p < planes; ++p) {
+            const std::size_t offset = planeOffset(slot.layout, width, height, p);
+            const void *src = slot.inBuffer ? reinterpret_cast<const void *>(offset) : slot.data.data() + offset;
             const int pw = p == 0 ? width : (width + 1) / 2;
             const int ph = p == 0 ? height : (height + 1) / 2;
             const bool rg = nv12 && p == 1;
@@ -1413,13 +1735,14 @@ bool WebRTCLayer::uploadYuv(const WebRtcFrameSlot &slot) {
                 glBindTexture(GL_TEXTURE_2D, m_planeTextures[p]);
             }
             if (layoutChanged || m_planeWidths[p] != pw || m_planeHeights[p] != ph) {
+                glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
                 glTexImage2D(GL_TEXTURE_2D, 0, rg ? GL_RG8 : GL_R8, pw, ph, 0, rg ? GL_RG : GL_RED,
                              GL_UNSIGNED_BYTE, nullptr);
                 m_planeWidths[p] = pw;
                 m_planeHeights[p] = ph;
             }
+            glBindBuffer(GL_PIXEL_UNPACK_BUFFER, slot.inBuffer ? slot.pbo : 0);
             glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, pw, ph, rg ? GL_RG : GL_RED, GL_UNSIGNED_BYTE, src);
-            src += planeBytes(slot.layout, width, height, p);
         }
         if (nv12) {
             // texV is not sampled for NV12, but keep a valid texture on its unit.
@@ -1429,14 +1752,36 @@ bool WebRTCLayer::uploadYuv(const WebRtcFrameSlot &slot) {
         }
         m_planeLayout = slot.layout;
 
-        // Convert into the layer's RGBA texture. Framebuffers and vertex arrays are not
-        // shared between GL contexts, so they are created for this pass only.
-        glGenFramebuffers(1, &fbo);
-        glBindFramebuffer(GL_FRAMEBUFFER, fbo);
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, renderData.texId, 0);
-        ok = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+        // Convert into the layer's RGBA texture. Framebuffers and vertex arrays are not shared
+        // between GL contexts: the cached pair is used in the context that created it, and a
+        // conversion in any other context gets a temporary pair.
+        if (!m_yuvFbo) {
+            glGenFramebuffers(1, &m_yuvFbo);
+            glGenVertexArrays(1, &m_yuvVao);
+            m_yuvObjectsContext = context;
+            m_yuvFboTexture = 0;
+        }
+        GLuint vao = 0;
+        if (context == m_yuvObjectsContext) {
+            glBindFramebuffer(GL_FRAMEBUFFER, m_yuvFbo);
+            if (m_yuvFboTexture != renderData.texId) {
+                glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, renderData.texId, 0);
+                m_yuvFboComplete = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+                m_yuvFboTexture = renderData.texId;
+            }
+            ok = m_yuvFboComplete;
+            vao = m_yuvVao;
+        } else {
+            glGenFramebuffers(1, &tempFbo);
+            glBindFramebuffer(GL_FRAMEBUFFER, tempFbo);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, renderData.texId, 0);
+            ok = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+            if (ok) {
+                glGenVertexArrays(1, &tempVao);
+                vao = tempVao;
+            }
+        }
         if (ok) {
-            glGenVertexArrays(1, &vao);
             glBindVertexArray(vao);
             glViewport(0, 0, width, height);
             glDisable(GL_BLEND);
@@ -1459,14 +1804,13 @@ bool WebRTCLayer::uploadYuv(const WebRtcFrameSlot &slot) {
         }
     } // restores the caller's GL state before the temporary objects go away
 
-    if (vao) {
-        glDeleteVertexArrays(1, &vao);
+    if (tempVao) {
+        glDeleteVertexArrays(1, &tempVao);
     }
-    if (fbo) {
-        glDeleteFramebuffers(1, &fbo);
+    if (tempFbo) {
+        glDeleteFramebuffers(1, &tempFbo);
     }
-    // Other (shared) contexts sample the texture; make the conversion visible to them.
-    glFlush();
+    // updateFrame() flushes, so other (shared) contexts see the conversion.
     return ok;
 }
 
@@ -1583,6 +1927,7 @@ void WebRTCLayer::audioDecodeLoop() {
         // The audio settings changed on the main thread: re-check device/channels and
         // reopen the output stream here, since it belongs to this thread.
         if (m_audioReopenRequested.exchange(false, std::memory_order_relaxed)) {
+            m_nextAudioOpenAttempt = {}; // e.g. another device was picked: try it right away
             maybeReopenAudioOutput();
         }
 
@@ -1655,22 +2000,30 @@ void WebRTCLayer::pushDecodedPcm(const float *pcm, int sampleRate, int channels,
     if (!isAudioEnabled() || !pcm || channels <= 0 || frames <= 0) {
         return;
     }
+    // Hidden, e.g. preloading for an upcoming slide: nothing may be heard yet, and the output
+    // device is not opened before the layer is shown. (A layer that starts hidden never gets
+    // the alpha-scaled volume, so this cannot be left to the volume.)
+    if (alpha() <= 0.f) {
+        return;
+    }
 
     // Open the output lazily on the first PCM frame (rate/channels are known now), or
     // reopen it when the stream parameters change mid-session.
-    if (!m_audioStreamOpen) {
+    if (!m_audioStreamOpen || sampleRate != m_audioSampleRate || channels != m_audioChannels) {
+        // After a failed open, wait before the next attempt instead of retrying on every
+        // packet (~50 per second): each attempt enumerates the devices and opens a stream.
+        const auto now = std::chrono::steady_clock::now();
+        if (now < m_nextAudioOpenAttempt) {
+            return;
+        }
+        stopAudioOutput(); // no-op when nothing is open
         m_audioSampleRate = sampleRate > 0 ? sampleRate : 48000;
         m_audioChannels = channels;
         if (!startAudioOutput()) {
+            m_nextAudioOpenAttempt = now + kAudioOpenRetryInterval;
             return;
         }
-    } else if (sampleRate != m_audioSampleRate || channels != m_audioChannels) {
-        stopAudioOutput();
-        m_audioSampleRate = sampleRate > 0 ? sampleRate : 48000;
-        m_audioChannels = channels;
-        if (!startAudioOutput()) {
-            return;
-        }
+        m_nextAudioOpenAttempt = {};
     }
 
     // The decoder hands out interleaved float32: pcm[s * channels + c]. PortAudio with
@@ -1751,8 +2104,8 @@ bool WebRTCLayer::startAudioOutput() {
     );
 
     if (m_audioError != paNoError) {
-        // The stream is reopened lazily on every PCM frame, so a failing device would log an
-        // error ~50 times per second; report it at most once every 5 seconds.
+        // pushDecodedPcm() retries every kAudioOpenRetryInterval; report the failure at most
+        // once every 5 seconds.
         const auto now = std::chrono::steady_clock::now();
         if (std::chrono::duration_cast<std::chrono::seconds>(now - m_lastAudioOpenErrorLog).count() >= 5) {
             m_lastAudioOpenErrorLog = now;

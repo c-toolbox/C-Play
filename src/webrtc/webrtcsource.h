@@ -24,6 +24,8 @@ class PeerConnection;
 class Track;
 }
 
+class WebRtcRtpLossRecovery;
+
 /// Pulls one WHEP stream and hands out elementary media.
 ///
 /// Media is delivered on libdatachannel's own threads through a plain std::function
@@ -53,12 +55,17 @@ public:
     WebRtcVideoCodec negotiatedVideoCodec() const;
 
     /// Asks the sender for an IDR. MediaMTX does not send one on connect, so this
-    /// is called on track open and whenever a consumer reports it is starved.
+    /// is called on track open and whenever a consumer reports it is starved; also when
+    /// video packets were lost for good, or a decoder reports damaged pictures. Any thread.
     void requestKeyframe() override;
 
 private:
     void beginNegotiation(const QList<IceServerSpec> &iceServers);
-    void onLocalDescriptionReady();
+    /// Posts the offer; gatheringComplete is false when the gathering deadline passed first.
+    void onLocalDescriptionReady(bool gatheringComplete);
+    /// Sends a keyframe request that came too soon after the previous one once the
+    /// coalescing interval is over (unless a keyframe arrives first). Any thread.
+    void deferKeyframeRequest(std::chrono::steady_clock::rep delayTicks);
     void onAnswer(const QString &sdpAnswer);
     void setState(WebRtcStreamState state);
     void teardownPeer();
@@ -71,7 +78,12 @@ private:
     std::mutex m_trackMutex;
     std::shared_ptr<rtc::Track> m_videoTrack;
     std::atomic<std::chrono::steady_clock::rep> m_lastKeyframeRequest{0}; // steady_clock ticks, 0 = never
+    std::atomic<bool> m_keyframePending{false};        // a coalesced request still has to be sent
+    std::atomic<bool> m_keyframeRetryScheduled{false}; // the deferred send is queued
     std::shared_ptr<rtc::Track> m_audioTrack; // recvonly Opus track, active only if the stream has audio
+    // First handler of the video track's incoming chain (NACK, reordering, keyframe on loss).
+    // Main thread; the track's threads only reach it through the handler chain.
+    std::shared_ptr<WebRtcRtpLossRecovery> m_lossRecovery;
 
     RawAudioPacketCallback m_onRawAudioPacket;
 

@@ -45,10 +45,23 @@ struct WebRtcAudioUnit {
     std::vector<std::uint8_t> data;
 };
 
-/// One decoded picture waiting to be shown. The planes are stored tightly packed, one
-/// after the other (see VideoPixelLayout).
+/// One decoded picture waiting to be shown. The planes are stored one after the other, rows
+/// tightly packed (see VideoPixelLayout), each plane starting at an aligned offset.
+///
+/// The picture normally lives in the slot's persistently mapped pixel-unpack buffer: the decode
+/// worker copies it in through `mapped`, and the render thread uploads it from the buffer, so
+/// the texture upload is an asynchronous GPU copy. While the buffer does not exist yet or is
+/// too small (first frame, resolution change), the picture goes to `data` instead and the
+/// render thread grows the buffer for the next frames.
 struct WebRtcFrameSlot {
-    std::vector<std::uint8_t> data;
+    // Render thread: creates, maps and deletes the buffer, and owns the fence. The decoder only
+    // reads `mapped`/`capacity` and checks `uploadFence` under the frame mutex.
+    unsigned int pbo = 0;
+    std::uint8_t *mapped = nullptr;     // persistent, coherent; CPU-readable (QR check)
+    std::size_t capacity = 0;           // bytes of the mapped buffer
+    void *uploadFence = nullptr;        // GLsync: the GPU may still read the buffer
+    std::vector<std::uint8_t> data;     // CPU fallback while the buffer is missing or too small
+    bool inBuffer = false;              // the picture is in the mapped buffer, not in data
     VideoPixelLayout layout = VideoPixelLayout::Rgba;
     int width = 0;
     int height = 0;
@@ -195,6 +208,13 @@ private:
     bool presentationTarget(std::int64_t &target);
 
     // Render thread only.
+    /// Retires slots whose uploads the GPU has finished and grows the slots' unpack buffers
+    /// when the decoder asked for more room. Runs inside updateFrame().
+    void serviceFrameBuffers();
+    /// Replaces the slot's unpack buffer by one of `capacity` bytes. False when it cannot be
+    /// created (the slot then keeps using its CPU copy).
+    bool allocateSlotBuffer(WebRtcFrameSlot &slot, std::size_t capacity);
+    void releaseSlotBuffer(WebRtcFrameSlot &slot);
     bool uploadRgba(const WebRtcFrameSlot &slot);
     bool uploadYuv(const WebRtcFrameSlot &slot);
     bool ensureYuvProgram();
@@ -221,6 +241,8 @@ private:
     std::atomic<bool> m_explicitlyStopped { false }; // stop() was asked for; do not self-start
     float m_lastSeenAlpha = 0.f;       // ensureStarted() thread only
     bool m_reconnectScheduled = false; // main thread
+    int m_reconnectDelayMs = 250;      // main thread; next retry delay, grows while failing
+    std::chrono::steady_clock::time_point m_runningSince{}; // main thread; when the source last reached Running
     std::atomic<bool> m_sourceUsesRelay { false }; // transport of the running source (set by startSource())
     std::atomic<bool> m_sourceRestartPending { false }; // ensureTransportMatches() queued a restart
     std::atomic<bool> m_nodesOnlyStopPending { false }; // updateNodesOnlyPlaceholder() queued a stop
@@ -270,6 +292,7 @@ private:
     std::atomic<bool> m_audioReopenRequested { false }; // updateAudioOutput() -> worker
 
     std::chrono::steady_clock::time_point m_lastAudioOpenErrorLog{}; // throttles repeated open-failure logs
+    std::chrono::steady_clock::time_point m_nextAudioOpenAttempt{}; // throttles reopening a failed output
 
     std::mutex m_queueMutex;
     std::condition_variable m_queueCv;
@@ -294,12 +317,20 @@ private:
     int m_latestWidth = 0;
     int m_latestHeight = 0;
     std::uint64_t m_unshownFrames = 0; // decoded but never displayed (diagnostics)
+    std::size_t m_requiredBufferBytes = 0; // decoder -> render thread: grow the slot buffers to this
+    bool m_slotBuffersFailed = false;  // unpack buffers unavailable: keep the CPU copies
     std::atomic<bool> m_decodeStop { false }; // wakes a decoder waiting for a free slot
 
     // GPU YUV -> RGBA conversion (render thread). Textures and the program are shared
-    // between the (shared) GL contexts; framebuffers and vertex arrays are not, so those
-    // are created per conversion.
+    // between the (shared) GL contexts; framebuffers and vertex arrays are not, so the
+    // cached pair belongs to the context that created it, and a conversion running in
+    // another context uses a temporary pair.
     unsigned int m_yuvProgram = 0;
+    unsigned int m_yuvFbo = 0;
+    unsigned int m_yuvVao = 0;
+    const void *m_yuvObjectsContext = nullptr; // native GL context owning m_yuvFbo/m_yuvVao
+    unsigned int m_yuvFboTexture = 0;          // output texture attached to m_yuvFbo, 0 = re-attach
+    bool m_yuvFboComplete = false;
     bool m_yuvProgramFailed = false;
     int m_yuvMatrixLocation = -1;
     int m_yuvOffsetLocation = -1;
