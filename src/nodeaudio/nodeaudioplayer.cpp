@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
+#include <utility>
 
 #ifdef CPLAY_PORTAUDIO
 #include "audiosettings.h"

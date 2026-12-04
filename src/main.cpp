@@ -2308,8 +2308,14 @@ int main(int argc, char *argv[]) {
     // GLFW 3.4 prefers Wayland when it is available, where windows cannot be placed at a
     // position, which the node windows rely on (and SGCT treats the GLFW error as fatal).
     // Use X11 (XWayland on Wayland desktops, including WSLg) unless explicitly asked not to.
-    if (!qEnvironmentVariableIsSet("CPLAY_GLFW_ALLOW_WAYLAND"))
+    if (!qEnvironmentVariableIsSet("CPLAY_GLFW_ALLOW_WAYLAND")) {
         glfwInitHint(GLFW_PLATFORM, GLFW_PLATFORM_X11);
+        // The master UI (Qt) shares OpenGL resources with SGCT's GLX context, so Qt must use
+        // X11 too: on native Wayland Qt uses EGL and fails to create its context. tools/linux/env.sh
+        // sets this as well, but C-Play is also started directly (e.g. from the install folder).
+        if (!qEnvironmentVariableIsSet("QT_QPA_PLATFORM"))
+            qputenv("QT_QPA_PLATFORM", "xcb");
+    }
 #endif
     try {
         Engine::create(clusterConfig, callbacks, config);

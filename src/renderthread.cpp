@@ -1,5 +1,6 @@
 #include "renderthread.h"
 #include <sgct/sgct.h>
+#include <GLFW/glfw3.h>
 
 RenderThread::RenderThread(QObject *parent)
     : QThread(parent) {
@@ -41,6 +42,14 @@ void RenderThread::run() {
     }
     sgct::Log::Info("Starting rendering");
     mutex.unlock();
+
+    // Engine::create made SGCT's shared context current on the main thread, and SGCT caches
+    // that in a process-wide variable, so Engine::exec's makeSharedContextCurrent() skips the
+    // bind on this thread. Bind it here; Application::run released it on the main thread before
+    // starting this thread. Without this, GLX (Linux) crashes on the first GL call.
+    const auto &windows = sgct::ClusterManager::instance().thisNode().windows();
+    if (!windows.empty() && windows.front()->windowHandle())
+        glfwMakeContextCurrent(windows.front()->windowHandle());
 
     sgct::Engine::instance().exec();
 

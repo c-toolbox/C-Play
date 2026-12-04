@@ -19,6 +19,12 @@ if(BUILD_WITH_VCPKG_SUPPORT)
     set(VCPKG_TARGET_ARCHITECTURE x64)
     set(VCPKG_LIBRARY_LINKAGE dynamic)
     set(VCPKG_CRT_LINKAGE dynamic)
+    if(NOT CMAKE_HOST_WIN32)
+        # vcpkg.cmake defaults these to "<Config>;Release;None;", which misses the NOCONFIG
+        # configuration that config-less distro packages (e.g. Fedora's glfw, tinyxml2) export.
+        set(CMAKE_MAP_IMPORTED_CONFIG_RELWITHDEBINFO RelWithDebInfo Release None NoConfig "")
+        set(CMAKE_MAP_IMPORTED_CONFIG_MINSIZEREL MinSizeRel Release None NoConfig "")
+    endif()
     include(${VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake)
     if(CMAKE_HOST_WIN32)
         # Linux distro packages export config-less imported targets (IMPORTED_LOCATION only),

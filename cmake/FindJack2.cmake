@@ -11,10 +11,20 @@ if(JACK2_PROGRAM)
 	get_filename_component(JACK2_DIR "${JACK2_PROGRAM}" DIRECTORY)
 endif()
 
+# On Linux, ask pkg-config: e.g. Fedora's PipeWire JACK installs libjack.so in
+# /usr/lib64/pipewire-0.3/jack, outside the default library search path.
+if(NOT WIN32)
+	find_package(PkgConfig QUIET)
+	if(PKG_CONFIG_FOUND)
+		pkg_check_modules(PC_JACK2 QUIET jack)
+	endif()
+endif()
+
 # Library
 find_library(JACK2_LIBRARY
 	NAMES libjack64 jack64 jack
 	PATH_SUFFIXES lib
+	HINTS ${PC_JACK2_LIBRARY_DIRS}
 	PATHS ${JACK2_DIR}
 )
 

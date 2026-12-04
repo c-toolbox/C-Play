@@ -1,0 +1,4 @@
+{
+	"hwdec": "nvdec",
+	"hwdec-codecs": "all"
+}

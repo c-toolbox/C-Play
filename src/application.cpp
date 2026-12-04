@@ -474,6 +474,9 @@ Application::~Application() {
 int Application::run() {
     QEventLoop loop;
     connect(&renderThread, &QThread::finished, &loop, &QEventLoop::quit);
+    // Engine::create left SGCT's shared context current on this (GUI) thread. Release it so the
+    // render thread can bind it: GLX (Linux) refuses a context that is current on another thread.
+    glfwMakeContextCurrent(nullptr);
     renderThread.render();
     int returnCode = m_app->exec();
     sgct::Log::Info("Qt Application exited");
