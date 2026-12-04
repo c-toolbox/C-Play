@@ -108,6 +108,7 @@ public:
         int width = 0;
         int height = 0;
         uint64_t frameCount = 0;           // bumped for every produced frame
+        int64_t arrivalNs = 0;             // steady clock ns when the frame arrived (audio to master)
     };
 
     DirectShowLayer();
@@ -364,6 +365,18 @@ private:
 
     std::shared_ptr<FrameHandoff> m_handoff;
     uint64_t m_consumedFrameCount = 0; // render thread only
+    int64_t m_consumedArrivalNs = 0;   // render thread only: arrival of the last consumed frame
+
+    // Audio to master (node capturing the layer, see BaseLayer::sendsAudioToMaster()): the grabbed
+    // or WASAPI input audio goes to the sender instead of the local output. Set by update(); the
+    // streaming/PortAudio threads read the sender under m_audioSenderMutex.
+    std::atomic<bool> m_sendAudioToMaster{false};
+    std::mutex m_audioSenderMutex;
+    std::shared_ptr<nodeaudio::NodeAudioSender> m_streamingAudioSender;
+#ifdef _WIN32
+    void sendAudioToMaster(const float* interleaved, size_t frames, int channels, int rate, int64_t deliveryNs); // any thread
+    void updateAudioToMaster(); // render thread, every frame
+#endif
 
     // Capture devices chosen in the UI (see setCaptureDevices). Written before
     // initialize(), read by the render thread while running. When a preset key is set,

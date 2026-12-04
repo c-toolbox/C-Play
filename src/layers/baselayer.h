@@ -28,6 +28,10 @@ class NdiSender;
 class NodeStreamSender;
 class TextLayer;
 class TextureSubdivision;
+namespace nodeaudio {
+class NodeAudioPlayer;
+class NodeAudioSender;
+}
 
 class BaseLayer {
 public:
@@ -286,6 +290,22 @@ public:
     // the size saved with the presentation. 0x0 = unknown. Any thread.
     void receiveOnNodesOnlySourceSize(int& width, int& height) const;
     void setReceiveOnNodesOnlySourceSize(int width, int height);
+
+    // Audio to master (capture layers routed to one node, see targetNode()): the target node sends
+    // the audio it captures to the master, which plays it in sync with the video the node shows
+    // (see nodeaudio/). For sources that exist on some nodes only (DirectShow devices, capture
+    // cards) while the master has the audio output. Saved with the layer and synced to the nodes.
+    static bool supportsAudioToMaster(LayerType type);
+    bool audioToMaster() const;
+    void setAudioToMaster(bool enabled);
+    // The option is in effect: set, supported by the layer type, and captured on one node.
+    bool audioToMasterActive() const;
+    // This machine is the node capturing the layer and sends its audio to the master.
+    bool sendsAudioToMaster() const;
+    // This machine is the master and plays the audio the capturing node sends.
+    bool playsAudioFromNode() const;
+    // Human readable state of the audio to master path on this machine (empty when inactive).
+    std::string audioToMasterStatus() const;
 
     virtual int eofMode() const;
     virtual void setEOFMode(int eofMode);
@@ -688,6 +708,23 @@ protected:
     void updateDuplicatesWithReplacementImage();
 
     void setNeedSync();
+
+    // Audio to master, render thread. Node: the sender the layer and its capture hands the audio
+    // to (created on first use). Master: plays the audio of the capturing node while wanted, with
+    // the layer's channel mapping; call every frame. Linear volume 0..1.
+    std::shared_ptr<nodeaudio::NodeAudioSender> audioToMasterSender();
+    void updateAudioFromNode(bool wanted, float volume);
+    // Stops sending / playing (node: the layer stopped sending).
+    void releaseAudioToMaster();
+    // Master: reopens the output playing the node's audio, e.g. after the output device changed
+    // (from updateAudioOutput()).
+    void restartAudioFromNode();
+    // Created and reset on the render thread, read by audioToMasterStatus() under the mutex.
+    mutable std::mutex m_audioToMasterMutex;
+    std::shared_ptr<nodeaudio::NodeAudioSender> m_audioToMasterSender;
+    std::unique_ptr<nodeaudio::NodeAudioPlayer> m_audioFromNodePlayer;
+    std::atomic_bool m_audioToMaster{false};
+
     void encodeNodeStreamTypeAlways(std::vector<std::byte>& data) const;
 #if defined(NODE_STREAM_SUPPORT) && defined(NDI_LAYER)
     // Base-core section for the NDI node-stream mode: like encodeBaseCore(), but the

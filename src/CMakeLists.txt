@@ -8,7 +8,7 @@ set(CPLAY_VERSION_MAJOR 2)
 set(CPLAY_VERSION_MINOR 4)
 set(CPLAY_VERSION_PATCH 1)
 set(CPLAY_VERSION_PR_NAME "Beta")
-set(CPLAY_VERSION_PR_VERS 8)
+set(CPLAY_VERSION_PR_VERS 9)
 
 qt_add_executable(${TARGET_NAME})
 set_compile_options(${TARGET_NAME})
@@ -253,6 +253,21 @@ if(BUILD_CPLAY_WITH_DIRECTSHOW)
 endif()
 
 list(APPEND SOURCE_FILES capture/nodecaptureinventory.cpp capture/nodecaptureinventory.h)
+
+# Audio to master: audio captured on a node, sent back to the master in sync with the node's video.
+list(APPEND SOURCE_FILES
+    nodeaudio/clusterclock.cpp
+    nodeaudio/clusterclock.h
+    nodeaudio/nodeaudioplayer.cpp
+    nodeaudio/nodeaudioplayer.h
+    nodeaudio/nodeaudioprotocol.h
+    nodeaudio/nodeaudioreceiver.cpp
+    nodeaudio/nodeaudioreceiver.h
+    nodeaudio/nodeaudiosender.cpp
+    nodeaudio/nodeaudiosender.h
+    nodeaudio/nodeaudiosocket.cpp
+    nodeaudio/nodeaudiosocket.h
+)
 
 if(BUILD_CPLAY_WITH_CAPTURE)
     list(APPEND SOURCE_FILES capture/capturebackend.cpp)
@@ -820,6 +835,8 @@ endif()
 find_package(OpenGL REQUIRED)
 if(WIN32)
     list(APPEND TARGET_LIBRARIES opengl32 shell32)
+    # Audio to master (nodeaudio/): UDP sockets.
+    list(APPEND TARGET_LIBRARIES ws2_32)
     # Node telemetry: GPU Engine utilization and disk read counters (GpuLoadProbe,
     # DiskReadProbe), and the shares behind mapped network drives and DFS paths
     # (WNetGetConnectionW, NetDfsGetClientInfo).

@@ -59,7 +59,8 @@ public:
     void encodeTypeProperties(std::vector<std::byte>& data) override;
     void decodeTypeProperties(const std::vector<std::byte>& data, unsigned int& pos) override;
 
-    // Audio plays on the machines whose resolved source has audio=true (see CapturePresets).
+    // Audio plays on the machines whose resolved source has audio=true (see CapturePresets). With
+    // audio to master (BaseLayer::audioToMaster()), the target node sends it to the master instead.
     bool hasAudio() const override;
     // Like the other live PortAudio layers, the meter (and the spatial audio toggle) is always
     // offered; it stays at zero while the source plays no audio.
@@ -89,6 +90,7 @@ private:
     std::atomic<bool> m_isAudioEnabled{false};
     std::atomic<bool> m_sourceHasAudio{false};
     std::atomic<bool> m_volumeMute{false};
+    uint64_t m_notedFrameCount = 0; // audio to master: last frame reported to the sender (render thread)
 };
 
 #endif // CAPTURELAYER_H

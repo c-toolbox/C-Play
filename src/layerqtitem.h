@@ -235,6 +235,10 @@ class LayerQtItem : public QQuickItem {
     // source, the master shows a placeholder (see BaseLayer::receiveOnNodesOnly()).
     Q_PROPERTY(bool layerSupportsReceiveOnNodesOnly READ layerSupportsReceiveOnNodesOnly NOTIFY layerChanged)
     Q_PROPERTY(bool layerReceiveOnNodesOnly READ layerReceiveOnNodesOnly WRITE setLayerReceiveOnNodesOnly NOTIFY layerValueChanged)
+    // Capture layers routed to one node (DirectShow, Capture): that node sends the audio it
+    // captures to the master, which plays it in sync with the node's video (see BaseLayer::audioToMaster()).
+    Q_PROPERTY(bool layerSupportsAudioToMaster READ layerSupportsAudioToMaster NOTIFY layerChanged)
+    Q_PROPERTY(bool layerAudioToMaster READ layerAudioToMaster WRITE setLayerAudioToMaster NOTIFY layerValueChanged)
     Q_PROPERTY(QString layerNdiSenderName READ layerNdiSenderName NOTIFY layerValueChanged)
     Q_PROPERTY(bool layerNdiSending READ layerNdiSending NOTIFY layerPositionChanged)
     Q_PROPERTY(bool layerNodeStreamAvailable READ layerNodeStreamAvailable CONSTANT)
@@ -392,6 +396,11 @@ public:
     bool layerSupportsReceiveOnNodesOnly() const;
     bool layerReceiveOnNodesOnly() const;
     void setLayerReceiveOnNodesOnly(bool enabled);
+    bool layerSupportsAudioToMaster() const;
+    bool layerAudioToMaster() const;
+    void setLayerAudioToMaster(bool enabled);
+    // State of the audio to master path on this machine (polled by the UI: changes without a signal).
+    Q_INVOKABLE QString layerAudioToMasterStatus() const;
     QString layerNdiSenderName() const;
     bool layerNdiSending() const;
 

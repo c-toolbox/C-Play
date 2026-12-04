@@ -794,5 +794,73 @@ SettingsBasePage {
             Layout.fillWidth: true
             text: qsTr("Mapped audio uses the output for live layers above. To reach JACK's system playback ports, enable its custom audio output and choose \"C-Play JACK client\". Enable audio mixing to use the output layout or speaker array; stereo input can then feed all mapped speakers.")
         }
+
+        SettingsHeader {
+            Layout.columnSpan: 3
+            Layout.topMargin: 20
+            Layout.fillWidth: true
+            text: qsTr("Audio to master (capture layers on one node)")
+            level: 4
+        }
+
+        Label {
+            Layout.alignment: Qt.AlignRight
+            text: qsTr("UDP port on the master:")
+        }
+        DeferredSpinBox {
+            editable: true
+            from: 1
+            to: 65535
+            value: AudioSettings.nodeAudioPort
+
+            onValueModified: {
+                AudioSettings.nodeAudioPort = value;
+                AudioSettings.save();
+            }
+
+            ToolTip.visible: hovered
+            ToolTip.delay: 500
+            ToolTip.text: qsTr("The nodes send the audio of layers with \"Audio to master\" to this port. Allow incoming UDP on it in the master's firewall.")
+        }
+        Item {
+            // spacer item
+            Layout.fillWidth: true
+        }
+
+        Label {
+            Layout.alignment: Qt.AlignRight
+            text: qsTr("Extra audio delay (ms):")
+        }
+        DeferredSpinBox {
+            editable: true
+            from: -500
+            to: 2000
+            value: AudioSettings.nodeAudioDelay
+
+            onValueModified: {
+                AudioSettings.nodeAudioDelay = value;
+                AudioSettings.save();
+            }
+
+            ToolTip.visible: hovered
+            ToolTip.delay: 500
+            ToolTip.text: qsTr("Added to the delay that keeps the audio in sync with the video shown on the node. Positive values play the audio later, e.g. to match the latency of projectors.")
+        }
+        Item {
+            // spacer item
+            Layout.fillWidth: true
+        }
+
+        Item {
+            height: 1
+            width: 1
+        }
+        Label {
+            wrapMode: Text.WordWrap
+            Layout.columnSpan: 2
+            Layout.fillWidth: true
+            font.italic: true
+            text: qsTr("A DirectShow or Capture layer captured on one node can send its audio to the master (\"Audio to master\" in the layer view). The node measures how long its video takes from capture to display, and the master plays the audio with the same delay on the output for live layers above, with the layer's audio mapping.")
+        }
     }
 }

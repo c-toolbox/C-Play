@@ -102,6 +102,18 @@
       <label>Speaker array spatial blur in percent of the dome/circle radius</label>
       <default>5.0</default>
     </entry>
+    <entry name="NodeAudioPort" type="Int">
+      <label>Audio to master: UDP port the master receives the audio of capture layers captured on a node on</label>
+      <default>50110</default>
+      <min>1</min>
+      <max>65535</max>
+    </entry>
+    <entry name="NodeAudioDelay" type="Int">
+      <label>Audio to master: extra delay in ms of the audio from the nodes (positive plays it later, e.g. for projector latency)</label>
+      <default>0</default>
+      <min>-500</min>
+      <max>2000</max>
+    </entry>
     <entry name="PortAudioArrayConstantPower" type="bool">
       <label>Speaker array: keep the total power constant (otherwise the amplitudes sum to 100%)</label>
       <default>true</default>

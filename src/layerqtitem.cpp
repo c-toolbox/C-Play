@@ -1153,6 +1153,26 @@ void LayerQtItem::setLayerReceiveOnNodesOnly(bool enabled) {
     }
 }
 
+bool LayerQtItem::layerSupportsAudioToMaster() const {
+    return m_layer && BaseLayer::supportsAudioToMaster(m_layer->type());
+}
+
+bool LayerQtItem::layerAudioToMaster() const {
+    return m_layer && m_layer->audioToMaster();
+}
+
+void LayerQtItem::setLayerAudioToMaster(bool enabled) {
+    if (m_layer && m_layer->isEnabled() && m_layer->audioToMaster() != enabled) {
+        m_layer->setAudioToMaster(enabled);
+        Q_EMIT layerValueChanged();
+        Q_EMIT layerNeedsSave();
+    }
+}
+
+QString LayerQtItem::layerAudioToMasterStatus() const {
+    return m_layer ? QString::fromStdString(m_layer->audioToMasterStatus()) : QString();
+}
+
 QString LayerQtItem::layerNdiSenderName() const {
     if (m_layer) {
         return QString::fromStdString(m_layer->ndiSenderName());

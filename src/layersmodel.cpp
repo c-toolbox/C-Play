@@ -2171,6 +2171,8 @@ int LayersModel::decodeLayerFromJSON(const QJsonObject &o, const QStringList &fo
             }
             // Only saved when true, so absent means the master receives the source too.
             m_layers[idx].first->setReceiveOnNodesOnly(o.value(QStringLiteral("receiveOnNodesOnly")).toBool());
+            // Only saved when true: the capturing node sends its audio to the master.
+            m_layers[idx].first->setAudioToMaster(o.value(QStringLiteral("audioToMaster")).toBool());
             // Source size for the placeholder's aspect ratio until a node reports it.
             if (o.contains(QStringLiteral("receiveOnNodesOnlySourceSize"))) {
                 const QJsonArray size = o.value(QStringLiteral("receiveOnNodesOnlySourceSize")).toArray();
@@ -2748,6 +2750,9 @@ QJsonObject LayersModel::encodeLayerToJSON(const std::shared_ptr<BaseLayer> &lay
 
     if (layer->existOnMasterOnly()) {
         layerData.insert(QStringLiteral("existOnMasterOnly"), QJsonValue(true));
+    }
+    if (layer->audioToMaster() && BaseLayer::supportsAudioToMaster(layer->type())) {
+        layerData.insert(QStringLiteral("audioToMaster"), QJsonValue(true));
     }
     if (layer->receiveOnNodesOnly() && BaseLayer::supportsReceiveOnNodesOnly(layer->type())) {
         layerData.insert(QStringLiteral("receiveOnNodesOnly"), QJsonValue(true));

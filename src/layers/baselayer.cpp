@@ -93,6 +93,10 @@
 #include <nodestream/nodestreamsocket.h>
 #include <sgct/clustermanager.h>
 #endif
+#include <nodeaudio/nodeaudioplayer.h>
+#include <nodeaudio/nodeaudiosender.h>
+#include <sgct/clustermanager.h>
+#include <format>
 
 std::atomic_uint32_t BaseLayer::m_id_gen = 1;
 
@@ -430,6 +434,7 @@ BaseLayer::~BaseLayer() {
 #ifdef NODE_STREAM_SUPPORT
     m_nodeStreamSender.reset();
 #endif
+    releaseAudioToMaster();
 }
 
 void BaseLayer::cleanup() {
@@ -849,6 +854,110 @@ void BaseLayer::receiveOnNodesOnlySourceSize(int& width, int& height) const {
 void BaseLayer::setReceiveOnNodesOnlySourceSize(int width, int height) {
     if (width > 0 && height > 0)
         m_receiveOnNodesOnlySourceSize.store(packSize(width, height));
+}
+
+bool BaseLayer::supportsAudioToMaster(LayerType type) {
+    switch (type) {
+#ifdef DIRECTSHOW_SUPPORT
+    case DIRECTSHOW:
+#endif
+#ifdef CAPTURE_SUPPORT
+    case CAPTURE:
+#endif
+        return true;
+    default:
+        return false;
+    }
+}
+
+bool BaseLayer::audioToMaster() const {
+    return m_audioToMaster.load();
+}
+
+void BaseLayer::setAudioToMaster(bool enabled) {
+    if (m_audioToMaster.exchange(enabled) != enabled && isMaster())
+        setNeedSync();
+}
+
+bool BaseLayer::audioToMasterActive() const {
+    // A node has the layer, so existOnMasterOnly() is only true for a master copy.
+    return m_audioToMaster.load() && supportsAudioToMaster(m_type) && !existOnMasterOnly() && !targetNode().empty();
+}
+
+bool BaseLayer::sendsAudioToMaster() const {
+    return !isMaster() && audioToMasterActive() && captureTargetIsLocal();
+}
+
+bool BaseLayer::playsAudioFromNode() const {
+    // A master that is the target itself captures, and plays, its own audio.
+    return isMaster() && audioToMasterActive() && !captureTargetIsLocal();
+}
+
+std::string BaseLayer::audioToMasterStatus() const {
+    if (playsAudioFromNode()) {
+        if (!isAudioEnabled())
+            return "Audio on the master is disabled in the audio settings";
+        std::lock_guard<std::mutex> lock(m_audioToMasterMutex);
+        return m_audioFromNodePlayer ? m_audioFromNodePlayer->status() : std::string("Waiting for the layer to play");
+    }
+    if (sendsAudioToMaster()) {
+        std::lock_guard<std::mutex> lock(m_audioToMasterMutex);
+        return m_audioToMasterSender
+                   ? std::format("Sending to the master; video latency {:.0f} ms", m_audioToMasterSender->videoLatencyNs() / 1.0e6)
+                   : std::string("Sending to the master");
+    }
+    if (isMaster() && audioToMasterActive())
+        return "The master captures this layer itself and plays its audio directly";
+    return {};
+}
+
+std::shared_ptr<nodeaudio::NodeAudioSender> BaseLayer::audioToMasterSender() {
+    std::lock_guard<std::mutex> lock(m_audioToMasterMutex);
+    if (!m_audioToMasterSender)
+        m_audioToMasterSender = std::make_shared<nodeaudio::NodeAudioSender>(identifier(),
+                                                                             sgct::ClusterManager::instance().masterAddress());
+    return m_audioToMasterSender;
+}
+
+void BaseLayer::releaseAudioToMaster() {
+    std::shared_ptr<nodeaudio::NodeAudioSender> sender;
+    std::unique_ptr<nodeaudio::NodeAudioPlayer> player;
+    {
+        std::lock_guard<std::mutex> lock(m_audioToMasterMutex);
+        sender.swap(m_audioToMasterSender);
+        player.swap(m_audioFromNodePlayer);
+    }
+    // Destroyed outside the lock: both join their worker threads.
+}
+
+void BaseLayer::restartAudioFromNode() {
+    std::lock_guard<std::mutex> lock(m_audioToMasterMutex);
+    if (m_audioFromNodePlayer)
+        m_audioFromNodePlayer->restart();
+}
+
+void BaseLayer::updateAudioFromNode(bool wanted, float volume) {
+    if (!playsAudioFromNode()) {
+        bool hasPlayer = false;
+        {
+            std::lock_guard<std::mutex> lock(m_audioToMasterMutex);
+            hasPlayer = m_audioFromNodePlayer != nullptr;
+        }
+        if (hasPlayer)
+            releaseAudioToMaster();
+        return;
+    }
+    if (!wanted)
+        return; // the output closes shortly after the keep-alive calls stop
+    std::lock_guard<std::mutex> lock(m_audioToMasterMutex);
+    if (!m_audioFromNodePlayer)
+        m_audioFromNodePlayer = std::make_unique<nodeaudio::NodeAudioPlayer>(identifier());
+    m_audioFromNodePlayer->keepAlive(volume, audioLevelsEnabled(), audioMixingEnabled(), audioSpatialSource(),
+                                     static_cast<uint16_t>(std::clamp(AudioSettings::nodeAudioPort(), 1, 65535)),
+                                     AudioSettings::nodeAudioDelay());
+    const float peak = m_audioFromNodePlayer->takePeak();
+    if (peak >= 0.f)
+        reportAudioLevel(peak);
 }
 
 int BaseLayer::eofMode() const {

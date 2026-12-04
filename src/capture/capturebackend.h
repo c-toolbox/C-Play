@@ -10,10 +10,15 @@
 
 #include <audio/audiomixer.h>
 #include <atomic>
+#include <cstdint>
 #include <memory>
 #include <mutex>
 #include <string>
 #include <vector>
+
+namespace nodeaudio {
+class NodeAudioSender;
+}
 
 // One capture card input, stored as the Capture layer's file path:
 //   "<backend>:<input>[?ganging=<CxR>&directgpu=<0|1>&audio=<0|1>]"     e.g. "datapath:1?ganging=2x1&audio=1"
@@ -77,6 +82,10 @@ public:
                              const cplay::audio::SpatialSource& source) {
         (void)wanted; (void)volume; (void)reportLevels; (void)mixToOutput; (void)source;
     }
+    // Audio to master (on the node capturing the layer): hands the audio of sources with audio=true
+    // to sender instead of playing it on this machine. Call every frame instead of updateAudio()
+    // while the audio should be sent; like updateAudio() it stops shortly after the calls stop.
+    virtual void updateAudioSend(const std::shared_ptr<nodeaudio::NodeAudioSender>& sender) { (void)sender; }
     // Reopens the audio output, e.g. after the output device setting changed.
     virtual void restartAudio() {}
     // Peak level since the previous call in [0..1], or -1 when no audio was played meanwhile.
@@ -92,6 +101,10 @@ public:
     unsigned int textureInternalFormat() const { return m_internalFormat; }
     Transfer transfer() const { return m_transfer.load(); }
     bool hasSignal() const { return m_hasSignal.load(); }
+    // Render thread: when (steady clock ns, see nodeaudio::steadyNowNs()) the frame textureId()
+    // shows arrived from the card, 0 when unknown, and a count of the frames presented so far.
+    int64_t presentedFrameArrivalNs() const { return m_presentedArrivalNs; }
+    uint64_t presentedFrameCount() const { return m_presentedCount; }
     // Non-empty when the source cannot be captured on this machine (no SDK, invalid input).
     std::string error() const;
 
@@ -113,6 +126,11 @@ public:
 protected:
     explicit CaptureBackend(const CaptureSource& src);
     void setError(const std::string& err);
+    // Render thread: a new frame that arrived at arrivalNs is presented.
+    void notePresentedFrame(int64_t arrivalNs) {
+        m_presentedArrivalNs = arrivalNs;
+        ++m_presentedCount;
+    }
 
     CaptureSource m_source;
     void* m_glContext = nullptr; // HGLRC the GL resources live in
@@ -123,6 +141,8 @@ protected:
     unsigned int m_internalFormat = 0x8051; // GL_RGB8
     std::atomic<Transfer> m_transfer{Transfer::None};
     std::atomic<bool> m_hasSignal{false};
+    int64_t m_presentedArrivalNs = 0; // render thread
+    uint64_t m_presentedCount = 0;    // render thread
 
 private:
     mutable std::mutex m_errorMutex;

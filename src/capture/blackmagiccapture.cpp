@@ -59,6 +59,8 @@ DVPAPI_INTERFACE dvpGetRequiredConstantsGLCtx(uint32_t* bufferAddrAlignment, uin
 #include <unordered_map>
 #include <utility>
 #include <audio/portaudiolock.h>
+#include <nodeaudio/nodeaudioprotocol.h>
+#include <nodeaudio/nodeaudiosender.h>
 
 namespace {
 
@@ -933,12 +935,25 @@ void BlackmagicCaptureBackend::onFormatChanged(uint32_t displayMode, bool rgb) {
 void BlackmagicCaptureBackend::onFrameArrived(IDeckLinkVideoInputFrame* videoFrame, IDeckLinkAudioInputPacket* audioPacket) {
     if (!m_callbacksEnabled.load())
         return;
+    // The audio packet belongs to this video frame: both are stamped with the arrival time.
+    const int64_t arrivalNs = nodeaudio::steadyNowNs();
 
     if (audioPacket) {
         std::lock_guard<std::mutex> lock(m_audioMutex);
+        const bool send = m_audioSender && std::chrono::steady_clock::now() - m_audioSendKeepAlive < kAudioKeepAliveTimeout;
         void* samples = nullptr;
-        if (m_audio && audioPacket->GetBytes(&samples) == S_OK && samples)
-            m_audio->push(static_cast<const int32_t*>(samples), static_cast<unsigned long>(audioPacket->GetSampleFrameCount()));
+        if ((send || m_audio) && audioPacket->GetBytes(&samples) == S_OK && samples) {
+            const auto frames = static_cast<unsigned long>(audioPacket->GetSampleFrameCount());
+            if (send) {
+                const int32_t* in = static_cast<const int32_t*>(samples);
+                m_audioSendScratch.resize(static_cast<size_t>(frames) * 2);
+                for (size_t i = 0; i < m_audioSendScratch.size(); ++i)
+                    m_audioSendScratch[i] = static_cast<float>(in[i]) / 2147483648.f;
+                m_audioSender->push(m_audioSendScratch.data(), frames, 2, static_cast<int>(kAudioSampleRate), arrivalNs);
+            } else {
+                m_audio->push(static_cast<const int32_t*>(samples), frames);
+            }
+        }
     }
 
     if (!videoFrame)
@@ -955,6 +970,7 @@ void BlackmagicCaptureBackend::onFrameArrived(IDeckLinkVideoInputFrame* videoFra
     {
         std::lock_guard<std::mutex> lock(m_frameMutex);
         previous = std::exchange(m_pendingFrame, videoFrame);
+        m_pendingFrameArrivalNs = arrivalNs;
     }
     if (previous)
         previous->Release();
@@ -1201,9 +1217,11 @@ void BlackmagicCaptureBackend::ensureTexture(int width, int height) {
 
 void BlackmagicCaptureBackend::consumeFrame() {
     IDeckLinkVideoInputFrame* frame = nullptr;
+    int64_t arrivalNs = 0;
     {
         std::lock_guard<std::mutex> lock(m_frameMutex);
         frame = std::exchange(m_pendingFrame, nullptr);
+        arrivalNs = m_pendingFrameArrivalNs;
     }
     if (!frame)
         return;
@@ -1222,6 +1240,7 @@ void BlackmagicCaptureBackend::consumeFrame() {
             m_textureId = m_texture;
             m_width = width;
             m_height = height;
+            notePresentedFrame(arrivalNs);
         }
     }
     frame->Release();
@@ -1367,6 +1386,7 @@ void BlackmagicCaptureBackend::close() {
     closeCapture();
     std::lock_guard<std::mutex> lock(m_audioMutex);
     m_audio.reset();
+    m_audioSender.reset();
 }
 
 void BlackmagicCaptureBackend::stopCallbacks() {
@@ -1377,14 +1397,28 @@ void BlackmagicCaptureBackend::stopCallbacks() {
 
 void BlackmagicCaptureBackend::updateAudio(bool wanted, float volume, bool reportLevels, bool mixToOutput,
                                            const cplay::audio::SpatialSource& source) {
-    if (!m_source.audio || !wanted)
+    if (!m_source.audio)
         return;
+    // Played here again: drop the sender of an earlier audio to master (destroyed after the
+    // lock is released, as it joins its thread).
+    std::shared_ptr<nodeaudio::NodeAudioSender> released;
     std::lock_guard<std::mutex> lock(m_audioMutex);
+    released = std::move(m_audioSender);
+    if (!wanted)
+        return;
     if (!m_audio)
         m_audio = std::make_unique<BlackmagicAudioCapture>(m_source.input);
     m_audio->setMixToOutput(mixToOutput);
     m_audio->mixer().setSource(source);
     m_audio->keepAlive(volume, reportLevels);
+}
+
+void BlackmagicCaptureBackend::updateAudioSend(const std::shared_ptr<nodeaudio::NodeAudioSender>& sender) {
+    if (!m_source.audio || !sender)
+        return;
+    std::lock_guard<std::mutex> lock(m_audioMutex);
+    m_audioSender = sender;
+    m_audioSendKeepAlive = std::chrono::steady_clock::now();
 }
 
 void BlackmagicCaptureBackend::restartAudio() {

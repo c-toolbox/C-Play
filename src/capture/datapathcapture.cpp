@@ -37,6 +37,8 @@
 #include <format>
 #include <utility>
 #include <audio/portaudiolock.h>
+#include <nodeaudio/nodeaudioprotocol.h>
+#include <nodeaudio/nodeaudiosender.h>
 
 namespace {
 
@@ -307,6 +309,7 @@ void DatapathCaptureBackend::onFrameCaptured(void* bits, const void* bitmapInfoH
         if (bih->biSizeImage != 0 && bih->biSizeImage < size)
             return;
 
+        const int64_t arrivalNs = nodeaudio::steadyNowNs();
         std::lock_guard<std::mutex> lock(m_cpuMutex);
         m_cpuFrame.resize(size);
         std::memcpy(m_cpuFrame.data(), bits, size);
@@ -314,6 +317,7 @@ void DatapathCaptureBackend::onFrameCaptured(void* bits, const void* bitmapInfoH
         m_cpuHeight = height;
         m_cpuTopDown = bih->biHeight < 0;
         m_cpuNewFrame = true;
+        m_cpuArrivalNs = arrivalNs;
         return;
     }
 
@@ -327,6 +331,7 @@ void DatapathCaptureBackend::onFrameCaptured(void* bits, const void* bitmapInfoH
             if (m_pendingIndex >= 0)
                 chainBuffer(m_pendingIndex);
             m_pendingIndex = i;
+            m_pendingArrivalNs = nodeaudio::steadyNowNs();
             break;
         }
     }
@@ -639,9 +644,11 @@ void DatapathCaptureBackend::consumeDirectGpu() {
     releaseRetired(false);
 
     int index = -1;
+    int64_t arrivalNs = 0;
     {
         std::lock_guard<std::mutex> lock(m_bufferMutex);
         index = m_pendingIndex;
+        arrivalNs = m_pendingArrivalNs;
         m_pendingIndex = -1;
     }
     if (index < 0)
@@ -662,6 +669,7 @@ void DatapathCaptureBackend::consumeDirectGpu() {
     const int previous = m_displayedIndex;
     m_displayedIndex = index;
     m_textureId = m_textures[index];
+    notePresentedFrame(arrivalNs);
     if (previous >= 0)
         m_retired.push_back({previous, glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0)});
 }
@@ -688,6 +696,7 @@ void DatapathCaptureBackend::consumeCpu() {
     int width = 0;
     int height = 0;
     bool topDown = true;
+    int64_t arrivalNs = 0;
     {
         std::lock_guard<std::mutex> lock(m_cpuMutex);
         if (!m_cpuNewFrame)
@@ -696,8 +705,10 @@ void DatapathCaptureBackend::consumeCpu() {
         width = m_cpuWidth;
         height = m_cpuHeight;
         topDown = m_cpuTopDown;
+        arrivalNs = m_cpuArrivalNs;
         m_cpuNewFrame = false;
     }
+    notePresentedFrame(arrivalNs);
 
     UnpackStateGuard guard;
     glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
@@ -783,6 +794,14 @@ void DatapathCaptureBackend::updateAudio(bool wanted, float volume, bool reportL
     m_audio->keepAlive(volume, reportLevels);
 }
 
+void DatapathCaptureBackend::updateAudioSend(const std::shared_ptr<nodeaudio::NodeAudioSender>& sender) {
+    if (!m_source.audio || !sender)
+        return;
+    if (!m_audio)
+        m_audio = std::make_unique<DatapathAudioCapture>(m_source.input);
+    m_audio->keepAliveSend(sender);
+}
+
 void DatapathCaptureBackend::restartAudio() {
     if (m_audio)
         m_audio->restart();
@@ -823,7 +842,22 @@ void DatapathAudioCapture::keepAlive(float volume, bool reportLevels) {
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         m_lastKeepAlive = std::chrono::steady_clock::now();
-        wake = !m_running.load();
+        wake = !m_running.load() || m_wantSend;
+        m_wantSend = false;
+        m_sender.reset();
+    }
+    if (wake)
+        m_cv.notify_all();
+}
+
+void DatapathAudioCapture::keepAliveSend(const std::shared_ptr<nodeaudio::NodeAudioSender>& sender) {
+    bool wake = false;
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_lastKeepAlive = std::chrono::steady_clock::now();
+        wake = !m_running.load() || !m_wantSend;
+        m_wantSend = true;
+        m_sender = sender;
     }
     if (wake)
         m_cv.notify_all();
@@ -850,21 +884,27 @@ void DatapathAudioCapture::run() {
     auto nextAttempt = std::chrono::steady_clock::now();
     std::unique_lock<std::mutex> lock(m_mutex);
     while (!m_terminate) {
-        m_cv.wait_for(lock, std::chrono::milliseconds(200));
+        // Sending: pull the driver buffer every few milliseconds.
+        const bool pumping = m_running.load() && m_openSendMode;
+        m_cv.wait_for(lock, std::chrono::milliseconds(pumping ? 5 : 200));
         if (m_terminate)
             break;
 
         const auto now = std::chrono::steady_clock::now();
         const bool wanted = now - m_lastKeepAlive < kAudioKeepAliveTimeout;
         const bool restart = std::exchange(m_restart, false);
+        const bool sendMode = m_wantSend;
 
         lock.unlock();
-        if (m_running.load() && (!wanted || restart))
+        const bool modeChanged = m_running.load() && sendMode != m_openSendMode;
+        if (m_running.load() && (!wanted || restart || modeChanged))
             close();
-        if (wanted && !m_running.load() && (restart || now >= nextAttempt)) {
-            if (!open())
+        if (wanted && !m_running.load() && (restart || modeChanged || now >= nextAttempt)) {
+            if (!open(sendMode))
                 nextAttempt = now + kRetryInterval;
         }
+        if (m_running.load() && m_openSendMode)
+            pumpSend();
         lock.lock();
     }
     lock.unlock();
@@ -876,7 +916,7 @@ void DatapathAudioCapture::run() {
         releaseSdk();
 }
 
-bool DatapathAudioCapture::open() {
+bool DatapathAudioCapture::open(bool sendMode) {
     const auto fail = [this](const std::string& msg) {
         if (msg != m_lastLoggedError) {
             m_lastLoggedError = msg;
@@ -933,6 +973,26 @@ bool DatapathAudioCapture::open() {
     if (error != 0)
         return fail(std::format("could not start audio on Datapath input {} (0x{:08x})", m_input, error));
 
+    m_sampleBytes = best.SampleDepth / 8;
+    m_sampleRate = static_cast<int>(best.SamplesPerSec);
+    if (sendMode) {
+        // Audio to master: no output here, pumpSend() hands the samples to the sender.
+        m_openSendMode = true;
+        m_sendLastNs = 0;
+        m_sendCarry = 0.0;
+        m_sendStatStartNs = 0;
+        m_sendStatRequested = m_sendStatWritten = 0;
+        m_sendStatReads = m_sendStatFailed = 0;
+        m_sendStatLastError = 0;
+        m_sendStatLogged = false;
+        m_running.store(true);
+        m_lastLoggedError.clear();
+        sgct::Log::Info(std::format("CaptureLayer: Datapath input {} audio {} Hz {}-bit stereo -> master", m_input,
+                                    m_sampleRate, static_cast<int>(best.SampleDepth)));
+        return true;
+    }
+    m_openSendMode = false;
+
     if (!m_paInitialized) {
         const PaError paErr = cplay::audio::paInitialize();
         if (paErr != paNoError)
@@ -952,7 +1012,6 @@ bool DatapathAudioCapture::open() {
     params.sampleFormat = paFloat32;
     params.suggestedLatency = device->defaultLowOutputLatency;
 
-    m_sampleBytes = best.SampleDepth / 8;
     m_pcm.assign(static_cast<size_t>(kAudioFramesPerBuffer) * 2 * m_sampleBytes, 0);
 
     PaStream* stream = nullptr;
@@ -973,6 +1032,7 @@ bool DatapathAudioCapture::open() {
 }
 
 void DatapathAudioCapture::close() {
+    m_openSendMode = false;
     if (m_stream) {
         PaStream* stream = static_cast<PaStream*>(m_stream);
         if (cplay::audio::paStopStream(stream) != paNoError)
@@ -988,6 +1048,82 @@ void DatapathAudioCapture::close() {
         RGBAudioCloseInput(hAudio);
         m_hAudio = 0;
     }
+}
+
+void DatapathAudioCapture::pumpSend() {
+    std::shared_ptr<nodeaudio::NodeAudioSender> sender;
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        sender = m_sender;
+    }
+    if (!sender || !m_hAudio || m_sampleRate <= 0 || m_sampleBytes <= 0)
+        return;
+
+    // Read at the nominal rate, timed by the steady clock; the samples read now are the newest.
+    // This is how Datapath's own sample reads audio: ask for the amount wanted and let the driver
+    // zero-pad what it does not have. Its count of bytes written is not used to pace the reads:
+    // not every driver reports it (sending only that count left a Windows 10 node silent).
+    const int64_t nowNs = nodeaudio::steadyNowNs();
+    if (m_sendLastNs == 0) {
+        m_sendLastNs = nowNs;
+        m_sendStatStartNs = nowNs;
+        return;
+    }
+    const double wanted = static_cast<double>(nowNs - m_sendLastNs) * m_sampleRate / 1.0e9 + m_sendCarry;
+    m_sendLastNs = nowNs;
+    size_t frames = static_cast<size_t>(wanted);
+    m_sendCarry = wanted - static_cast<double>(frames);
+    // After a stall, skip what is too old to be of use instead of sending it in one burst.
+    const size_t maxFrames = static_cast<size_t>(m_sampleRate / 10);
+    if (frames > maxFrames) {
+        frames = maxFrames;
+        m_sendCarry = 0.0;
+    }
+    if (frames == 0)
+        return;
+
+    const size_t bytes = frames * 2 * static_cast<size_t>(m_sampleBytes);
+    if (m_pcm.size() < bytes)
+        m_pcm.resize(bytes);
+    unsigned long written = 0;
+    const unsigned long error =
+        RGBAudioLoadOutputBuffer(static_cast<HAUDIO>(m_hAudio), static_cast<unsigned long>(bytes), 0, &written, m_pcm.data());
+    if (error != 0)
+        std::fill_n(m_pcm.begin(), bytes, uint8_t{0});
+
+    if (!m_sendStatLogged) {
+        ++m_sendStatReads;
+        m_sendStatRequested += bytes;
+        if (error != 0) {
+            ++m_sendStatFailed;
+            m_sendStatLastError = error;
+        } else {
+            m_sendStatWritten += written;
+        }
+        if (nowNs - m_sendStatStartNs >= 3'000'000'000LL) {
+            m_sendStatLogged = true;
+            sgct::Log::Info(std::format("CaptureLayer: Datapath input {} audio -> master, first 3 s: {} reads, {} failed{}, "
+                                        "driver reported {} of {} bytes requested",
+                                        m_input, m_sendStatReads, m_sendStatFailed,
+                                        m_sendStatFailed ? std::format(" (0x{:08x})", m_sendStatLastError) : std::string(),
+                                        m_sendStatWritten, m_sendStatRequested));
+        }
+    }
+
+    m_sendBuffer.resize(frames * 2);
+    const uint8_t* pcm = m_pcm.data();
+    for (size_t i = 0; i < frames * 2; ++i) {
+        const uint8_t* sample = pcm + i * static_cast<size_t>(m_sampleBytes);
+        if (m_sampleBytes == 2) {
+            m_sendBuffer[i] = static_cast<float>(static_cast<int16_t>(sample[0] | (sample[1] << 8))) / 32768.f;
+        } else {
+            int32_t v = sample[0] | (sample[1] << 8) | (sample[2] << 16);
+            if (v & 0x800000)
+                v |= ~0xFFFFFF;
+            m_sendBuffer[i] = static_cast<float>(v) / 8388608.f;
+        }
+    }
+    sender->push(m_sendBuffer.data(), frames, 2, m_sampleRate, nowNs);
 }
 
 void DatapathAudioCapture::fillOutput(float* out, unsigned long frames) {

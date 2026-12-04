@@ -16,6 +16,8 @@
 #include <utils/directshowpathresolver.h>
 #include <utils/texturesubdivision.h>
 #include <audio/portaudiolock.h>
+#include <nodeaudio/nodeaudioprotocol.h>
+#include <nodeaudio/nodeaudiosender.h>
 #ifdef CAPTURE_DATAPATH
 #include <capture/datapathcapture.h>
 #endif
@@ -393,6 +395,7 @@ void DirectShowLayer::encodeTypeCore(std::vector<std::byte>& data) {
     sgct::serializeObject(data, targetNode());
     sgct::serializeObject(data, m_presetKey);
     sgct::serializeObject(data, m_useNoSignalImage.load());
+    sgct::serializeObject(data, audioToMaster());
 }
 
 void DirectShowLayer::decodeTypeCore(const std::vector<std::byte>& data, unsigned int& pos) {
@@ -403,6 +406,9 @@ void DirectShowLayer::decodeTypeCore(const std::vector<std::byte>& data, unsigne
     bool useNoSignalImage = false;
     sgct::deserializeObject(data, pos, useNoSignalImage);
     m_useNoSignalImage.store(useNoSignalImage);
+    bool audioToMaster = false;
+    sgct::deserializeObject(data, pos, audioToMaster);
+    setAudioToMaster(audioToMaster);
 }
 
 void DirectShowLayer::encodeTypeAlways(std::vector<std::byte>& data) {
@@ -433,8 +439,38 @@ bool DirectShowLayer::hasTexture() const {
     return captureTargetIsLocal() && (noSignalImageEnabled() || (renderData.texId > 0 && !noSignalHidden()));
 }
 
+#ifdef _WIN32
+void DirectShowLayer::updateAudioToMaster() {
+    // Audio to master: on the capturing node the audio goes to the master instead of the local
+    // output (enableAudio() keeps the audio path enabled for it); the master plays it. Called from
+    // update() and updateFrame(): the master only calls updateFrame() once the layer is ready.
+    const bool sendAudio = sendsAudioToMaster();
+    if (sendAudio) {
+        const std::shared_ptr<nodeaudio::NodeAudioSender> sender = audioToMasterSender();
+        std::lock_guard<std::mutex> lock(m_audioSenderMutex);
+        m_streamingAudioSender = sender;
+    }
+    if (m_sendAudioToMaster.exchange(sendAudio) != sendAudio) {
+        if (sendAudio) {
+            closeAudioStream(); // the local output is not used while sending
+            m_audioRing.clear();
+        } else {
+            {
+                std::lock_guard<std::mutex> lock(m_audioSenderMutex);
+                m_streamingAudioSender.reset();
+            }
+            releaseAudioToMaster();
+        }
+    }
+    if (isMaster())
+        updateAudioFromNode(isAudioEnabled() && alpha() > 0.f, m_volumeMute.load() ? 0.f : m_audioVolume.load());
+}
+#endif
+
 void DirectShowLayer::update(bool updateRendering) {
 #ifdef _WIN32
+    updateAudioToMaster();
+
     // PortAudio initialization, WASAPI input opens and output stream retries run in the graph
     // worker's idle loop (audioMaintenance) so no device I/O happens on this thread.
     const bool wantReceive = captureTargetIsLocal() && m_isAudioEnabled.load() && m_portAudioInitialized.load();
@@ -479,6 +515,7 @@ void DirectShowLayer::update(bool updateRendering) {
 void DirectShowLayer::updateFrame() {
 #ifdef _WIN32
     processPendingGLCleanup();
+    updateAudioToMaster();
 
     // Also handles a file change made through setFilePath() after we became
     // ready - the render loop only calls update() while !ready().
@@ -510,8 +547,11 @@ void DirectShowLayer::updateFrame() {
     std::vector<unsigned char> pixels;
     int width = 0;
     int height = 0;
-    if (consumeNewFrame(pixels, width, height))
+    const bool newFrame = consumeNewFrame(pixels, width, height);
+    if (newFrame)
         uploadFrame(pixels, width, height);
+    if (m_sendAudioToMaster.load())
+        audioToMasterSender()->noteVideoFrame(m_consumedArrivalNs, newFrame);
 
     updateNoSignalImage(m_signalState.load() == SignalState::Absent, noSignalImageFile(LayerType::DIRECTSHOW));
 #endif
@@ -529,6 +569,7 @@ bool DirectShowLayer::consumeNewFrame(std::vector<unsigned char>& pixels, int& w
     width = m_handoff->width;
     height = m_handoff->height;
     m_consumedFrameCount = m_handoff->frameCount;
+    m_consumedArrivalNs = m_handoff->arrivalNs;
     return true;
 }
 
@@ -660,6 +701,7 @@ HRESULT GrabberCallback::SampleCallback(double /*sampleTime*/, IMediaSample* pMe
 HRESULT DirectShowLayer::handleVideoSample(IMediaSample* pSample) {
     if (!pSample || !m_handoff)
         return E_POINTER;
+    const int64_t arrivalNs = nodeaudio::steadyNowNs();
 
     BYTE* pData = nullptr;
     const DWORD length = static_cast<DWORD>(pSample->GetActualDataLength());
@@ -860,6 +902,7 @@ HRESULT DirectShowLayer::handleVideoSample(IMediaSample* pSample) {
         m_handoff->pixels = std::move(pixels);
         m_handoff->width = width;
         m_handoff->height = height;
+        m_handoff->arrivalNs = arrivalNs;
         ++m_handoff->frameCount;
     }
     return S_OK;
@@ -1502,7 +1545,7 @@ void DirectShowLayer::audioMaintenance() {
             openAudioInput(audioDevice);
     }
 
-    if (m_audioInputOpen.load() && !m_audioStreamOpen.load()) {
+    if (m_audioInputOpen.load() && !m_audioStreamOpen.load() && !m_sendAudioToMaster.load()) {
         // Retry the PortAudio output stream while WASAPI input is feeding the ring (e.g., after a
         // transient failure at graph build). Backoff lives in openAudioStreamLocked().
         std::lock_guard<std::mutex> lock(m_audioStreamMutex);
@@ -1852,6 +1895,7 @@ void DirectShowLayer::handleAudioSample(const BYTE* pData, DWORD length, const A
     // Audio is only consumed while enabled and PortAudio is ready (set by update()).
     if (!m_receiveAudio.load())
         return;
+    const int64_t deliveryNs = nodeaudio::steadyNowNs();
 
     // Resolve the sample's format - prefer the sample's own media type.
     int rate = 0;
@@ -1893,6 +1937,11 @@ void DirectShowLayer::handleAudioSample(const BYTE* pData, DWORD length, const A
         return;
     }
 
+    if (m_sendAudioToMaster.load()) {
+        sendAudioToMaster(converted.data(), converted.size() / static_cast<size_t>(channels), channels, rate, deliveryNs);
+        return;
+    }
+
     {
         std::lock_guard<std::mutex> lock(m_audioStreamMutex);
         if (m_portAudioInitialized.load()) {
@@ -1912,6 +1961,16 @@ void DirectShowLayer::handleAudioSample(const BYTE* pData, DWORD length, const A
             }
         }
     }
+}
+
+void DirectShowLayer::sendAudioToMaster(const float* interleaved, size_t frames, int channels, int rate, int64_t deliveryNs) {
+    std::shared_ptr<nodeaudio::NodeAudioSender> sender;
+    {
+        std::lock_guard<std::mutex> lock(m_audioSenderMutex);
+        sender = m_streamingAudioSender;
+    }
+    if (sender)
+        sender->push(interleaved, frames, channels, rate, deliveryNs);
 }
 
 void DirectShowLayer::ensurePortAudioInitialized() {
@@ -2164,6 +2223,13 @@ int DirectShowLayer::audioInputCallback(const void* inputBuffer, void*, unsigned
     if (channels <= 0 || rate <= 0)
         return paContinue;
 
+    if (layer->m_sendAudioToMaster.load()) {
+        const int64_t nowNs = nodeaudio::steadyNowNs();
+        layer->sendAudioToMaster(static_cast<const float*>(inputBuffer), framesPerBuffer, channels, rate, nowNs);
+        layer->m_audioInputLastSampleMs.store(nowNs / 1'000'000, std::memory_order_relaxed); // feeds the stall watchdog
+        return paContinue;
+    }
+
     // AudioRing is internally synchronized; setFormat() is a no-op while the layout matches. The
     // output stream is opened from the render thread (openAudioInput/update), never here - PortAudio
     // callbacks must not call back into the API. Push only once it plays out, mirroring
@@ -2285,7 +2351,8 @@ bool DirectShowLayer::isAudioEnabled() const {
 }
 
 void DirectShowLayer::enableAudio(bool enabled) {
-    m_isAudioEnabled.store(enabled);
+    // The node sending the audio to the master captures it even with audio on the nodes disabled.
+    m_isAudioEnabled.store(enabled || sendsAudioToMaster());
 }
 
 void DirectShowLayer::updateAudioOutput() {
@@ -2295,6 +2362,7 @@ void DirectShowLayer::updateAudioOutput() {
         } else if (m_isAudioEnabled.load() && !AudioSettings::enableAudioOnMaster()) {
             enableAudio(false);
         }
+        restartAudioFromNode(); // audio to master: the output may have changed
     }
     if (!isAudioEnabled() || !m_portAudioInitialized.load())
         return;

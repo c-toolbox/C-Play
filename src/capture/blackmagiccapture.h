@@ -109,6 +109,7 @@ public:
 
     void updateAudio(bool wanted, float volume, bool reportLevels, bool mixToOutput,
                      const cplay::audio::SpatialSource& source) override;
+    void updateAudioSend(const std::shared_ptr<nodeaudio::NodeAudioSender>& sender) override;
     void restartAudio() override;
     float takeAudioPeak() override;
     bool audioRunning() const override;
@@ -157,6 +158,7 @@ private:
     // Newest frame (AddRef'd), handed from the capture thread to the render thread.
     std::mutex m_frameMutex;
     IDeckLinkVideoInputFrame* m_pendingFrame = nullptr;
+    int64_t m_pendingFrameArrivalNs = 0;
 
     // Render thread.
     std::unique_ptr<NdiGpuConversion> m_gpuConversion;
@@ -171,6 +173,10 @@ private:
 
     mutable std::mutex m_audioMutex; // m_audio is read by the capture thread
     std::unique_ptr<BlackmagicAudioCapture> m_audio; // only for sources with audio=true
+    // Audio to master: while kept alive, the capture thread sends the audio instead of playing it.
+    std::shared_ptr<nodeaudio::NodeAudioSender> m_audioSender;
+    std::chrono::steady_clock::time_point m_audioSendKeepAlive{};
+    std::vector<float> m_audioSendScratch;
 };
 
 #endif // BLACKMAGICCAPTURE_H

@@ -49,4 +49,9 @@ The live layers — **NDI**, **OMT**, **Capture**, **DirectShow** and **WebRTC**
 
 Each live layer can opt out of the up/down mix and of the spatial mapping in its Inspect view; both are on by default. See [Audio mapping](/settings/audio_mapping) for the complete structure.
 
+**Audio to master (capture layers on one node)**: a DirectShow or Capture layer that is captured on one node can send its audio to the master (see [Audio to master](/media/layer-operations#audio-to-master)).
+
+* **UDP port on the master** — the port the master receives the nodes' audio on (default 50110). Allow incoming UDP on it in the master's firewall.
+* **Extra audio delay (ms)** — added to the delay that keeps the audio in sync with the video shown on the node (default 0). Use positive values to make up for projector or display latency.
+
 These settings also apply to the mpv layers (Video, Audio, Stream and YouTube) that have **Audio mapping via JACK** turned on, which needs mpv's *jack* audio driver. In builds with JACK support the section heading says so, and a *mpv layers via JACK* section below it lists the steps. See [mpv layers via JACK](/settings/audio_mapping#mpv-layers-via-jack).

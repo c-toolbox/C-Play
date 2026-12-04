@@ -9,6 +9,7 @@
 #include "audiosettings.h"
 #include <capture/capturepresets.h>
 #include <capture/nodecaptureinventory.h>
+#include <nodeaudio/nodeaudiosender.h>
 #include <utils/texturesubdivision.h>
 #include <sgct/opengl.h>
 #include <sgct/sgct.h>
@@ -145,6 +146,7 @@ void CaptureLayer::encodeTypeCore(std::vector<std::byte>& data) {
     sgct::serializeObject(data, m_presetKey);
     sgct::serializeObject(data, m_useNoSignalImage.load());
     sgct::serializeObject(data, targetNode());
+    sgct::serializeObject(data, audioToMaster());
 }
 
 void CaptureLayer::decodeTypeCore(const std::vector<std::byte>& data, unsigned int& pos) {
@@ -154,6 +156,9 @@ void CaptureLayer::decodeTypeCore(const std::vector<std::byte>& data, unsigned i
     m_useNoSignalImage.store(useNoSignalImage);
     std::string target;
     sgct::deserializeObject(data, pos, target);
+    bool audioToMaster = false;
+    sgct::deserializeObject(data, pos, audioToMaster);
+    setAudioToMaster(audioToMaster);
     std::lock_guard<std::mutex> lock(m_targetMutex);
     m_targetNode = std::move(target);
 }
@@ -185,7 +190,8 @@ void CaptureLayer::decodeTypeProperties(const std::vector<std::byte>& data, unsi
 }
 
 bool CaptureLayer::hasAudio() const {
-    return (m_sourceHasAudio.load() && isAudioEnabled()) || (isMaster() && AudioSettings::enableAudioOnNodes());
+    return (m_sourceHasAudio.load() && isAudioEnabled()) || (isMaster() && AudioSettings::enableAudioOnNodes())
+           || (playsAudioFromNode() && isAudioEnabled());
 }
 
 bool CaptureLayer::isAudioEnabled() const {
@@ -197,8 +203,10 @@ void CaptureLayer::enableAudio(bool enabled) {
 }
 
 void CaptureLayer::updateAudioOutput() {
-    if (isMaster())
+    if (isMaster()) {
         enableAudio(AudioSettings::enableAudioOnMaster());
+        restartAudioFromNode(); // audio to master: the output may have changed
+    }
     std::shared_ptr<CaptureBackend> backend;
     {
         std::lock_guard<std::mutex> lock(m_backendMutex);
@@ -300,6 +308,12 @@ void CaptureLayer::updateCapture() {
             setLoadError(key, "capture backend '" + src.backend + "' is not available in this build");
     }
 
+    // Audio to master: the master plays the audio the capturing node sends back.
+    if (isMaster()) {
+        const float volume = m_volumeMute.load() ? 0.f : static_cast<float>(volumeAtAlpha(alpha())) / 100.f;
+        updateAudioFromNode(isAudioEnabled() && alpha() > 0.f, volume);
+    }
+
     if (updateMasterPlaceholder())
         return;
 
@@ -317,12 +331,25 @@ void CaptureLayer::updateCapture() {
     setLoadError(key, m_backend->error());
 
     m_sourceHasAudio.store(src.audio);
-    const float volume = m_volumeMute.load() ? 0.f : static_cast<float>(volumeAtAlpha(alpha())) / 100.f;
-    m_backend->updateAudio(isAudioEnabled() && alpha() > 0.f, volume, audioLevelsEnabled(), audioMixingEnabled(),
-                           audioSpatialSource());
-    const float peak = m_backend->takeAudioPeak();
-    if (peak >= 0.f)
-        reportAudioLevel(peak);
+    if (sendsAudioToMaster()) {
+        // Audio to master: this node captures the layer; its audio is played by the master, in
+        // sync with the frames shown here (volume and channel mapping are applied there).
+        const std::shared_ptr<nodeaudio::NodeAudioSender> sender = audioToMasterSender();
+        if (alpha() > 0.f)
+            m_backend->updateAudioSend(sender);
+        const uint64_t frameCount = m_backend->presentedFrameCount();
+        sender->noteVideoFrame(m_backend->presentedFrameArrivalNs(), frameCount != m_notedFrameCount);
+        m_notedFrameCount = frameCount;
+    } else {
+        if (!isMaster())
+            releaseAudioToMaster();
+        const float volume = m_volumeMute.load() ? 0.f : static_cast<float>(volumeAtAlpha(alpha())) / 100.f;
+        m_backend->updateAudio(isAudioEnabled() && alpha() > 0.f, volume, audioLevelsEnabled(), audioMixingEnabled(),
+                               audioSpatialSource());
+        const float peak = m_backend->takeAudioPeak();
+        if (peak >= 0.f)
+            reportAudioLevel(peak);
+    }
 
     renderData.width = m_backend->width();
     renderData.height = m_backend->height();

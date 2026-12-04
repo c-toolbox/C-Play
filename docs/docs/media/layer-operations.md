@@ -213,3 +213,21 @@ Often the master only needs to show *where* a live layer is, not its content. Re
 - **Stream:** a placeholder from a predefined stream entry and **Nodes only** can be combined; either one makes the master show the placeholder.
 
 Turning **Nodes only** off again makes the master reconnect to the source.
+
+### Audio to master
+
+DirectShow devices and capture cards often exist on one node only, while the speakers are connected to the master. When a **DirectShow** or **Capture** layer is set to **Capture on:** a single node, turn on **Audio to master** in the Inspect view toolbar. That node then sends the audio it captures to the master, and the master plays it in sync with the video shown on the node. The setting is saved with the presentation.
+
+The master plays the audio like the live layers that capture on the master. It uses the output for live layers in the [audio settings](/settings/audio#audio-settings-for-live-video-layers), the layer's volume, mute and visibility, the up/down mix and the [spatial mapping](/settings/audio_mapping). **Enable audio on: Master** must be on. The node does not play the audio itself, even with audio enabled on the nodes. The capture still needs audio: a DirectShow audio device, or `audio` enabled for the Capture input on that node.
+
+How the sync works:
+
+- Every frame, the master sends its clock time with the cluster sync data. The node compares it with its own clock and works out the offset between the two clocks.
+- The node measures its video latency: the time from a captured frame's arrival to the swap that shows it. It sends each block of audio over UDP with the master time at which to play it, which is the capture time plus that latency.
+- The master buffers the audio and plays each sample at that time, allowing for the latency of its audio output. Small differences between the node's and the master's audio clocks are corrected by adjusting the playback rate by at most 0.5 %. Larger errors resync at once.
+
+If the audio reaches the master too late to be played on time, the master delays it by the time missing rather than dropping out, and the toolbar tooltip shows that delay. This happens for example with DirectShow audio filters that deliver audio in large blocks. In that case, choose a microphone or line input as the DirectShow audio device (captured with low latency), or use a Capture layer.
+
+- **UDP port on the master** (audio settings, default 50110). The master syncs the port to the nodes, which send to the master address in the cluster configuration. Allow incoming UDP on this port in the master's firewall.
+- **Extra audio delay (ms)** (audio settings, default 0). Added to the delay above. Use positive values to make up for the latency of projectors or displays, which the node cannot measure.
+- Hover over **Audio to master** to see the state: the format received, the node's video latency, and any extra delay added for late audio.

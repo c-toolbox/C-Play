@@ -21,12 +21,17 @@
 // chosen in the audio settings. The PortAudio callback pulls PCM straight from the driver's
 // cyclic buffer (RGBAudioLoadOutputBuffer, zero-padded when short), so the output clock paces
 // the capture. Opening/closing runs on an own worker thread to keep device I/O off the render thread.
+//
+// Audio to master (keepAliveSend()): no output is opened; every few milliseconds the worker
+// reads the elapsed time's worth of PCM at the nominal sample rate and hands it to the sender.
 class DatapathAudioCapture {
 public:
     explicit DatapathAudioCapture(int input);
     ~DatapathAudioCapture();
 
     void keepAlive(float volume, bool reportLevels); // render thread, every frame while wanted
+    // Render thread, every frame while the audio should be sent to the master instead.
+    void keepAliveSend(const std::shared_ptr<nodeaudio::NodeAudioSender>& sender);
     cplay::audio::ChannelMixer& mixer() { return m_mixer; }
     // Up/down mix to the output layout; a change reopens the output with the new channel count.
     void setMixToOutput(bool mix);
@@ -39,8 +44,9 @@ public:
 
 private:
     void run();
-    bool open();
+    bool open(bool sendMode);
     void close();
+    void pumpSend(); // worker thread, send mode
 
     const int m_input; // 1-based
     std::thread m_thread;
@@ -65,6 +71,23 @@ private:
     std::atomic<bool> m_reportLevels{false};
     std::atomic<bool> m_mixToOutput{true};
     std::atomic<float> m_peak{-1.f};
+
+    // Audio to master. m_wantSend/m_sender are guarded by m_mutex, the rest is worker thread state.
+    bool m_wantSend = false;
+    std::shared_ptr<nodeaudio::NodeAudioSender> m_sender;
+    bool m_openSendMode = false;
+    int m_sampleRate = 0;
+    std::vector<float> m_sendBuffer;
+    int64_t m_sendLastNs = 0;
+    double m_sendCarry = 0.0;
+    // What the driver reports during the first seconds of sending, logged once per open.
+    int64_t m_sendStatStartNs = 0;
+    uint64_t m_sendStatRequested = 0;
+    uint64_t m_sendStatWritten = 0;
+    unsigned long m_sendStatReads = 0;
+    unsigned long m_sendStatFailed = 0;
+    unsigned long m_sendStatLastError = 0;
+    bool m_sendStatLogged = false;
 };
 
 // Datapath Vision capture through the RGBEasy SDK (RGBEasy.dll, installed with the Datapath driver).
@@ -87,6 +110,7 @@ public:
 
     void updateAudio(bool wanted, float volume, bool reportLevels, bool mixToOutput,
                      const cplay::audio::SpatialSource& source) override;
+    void updateAudioSend(const std::shared_ptr<nodeaudio::NodeAudioSender>& sender) override;
     void restartAudio() override;
     float takeAudioPeak() override;
     bool audioRunning() const override;
@@ -139,6 +163,7 @@ private:
     unsigned int* m_dataBuffer = nullptr; // filled by RGBDirectGPUInit
     std::mutex m_bufferMutex;
     int m_pendingIndex = -1;
+    int64_t m_pendingArrivalNs = 0; // guarded by m_bufferMutex
     int m_displayedIndex = -1;
     std::vector<RetiredBuffer> m_retired;
 
@@ -150,6 +175,7 @@ private:
     int m_cpuHeight = 0;
     bool m_cpuTopDown = true;
     bool m_cpuNewFrame = false;
+    int64_t m_cpuArrivalNs = 0; // guarded by m_cpuMutex
     unsigned int m_cpuTexture = 0;
     int m_cpuTexWidth = 0;
     int m_cpuTexHeight = 0;

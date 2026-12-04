@@ -942,6 +942,44 @@ Kirigami.ApplicationWindow {
                     }
                 }
                 ToolButton {
+                    id: audioToMasterButton
+
+                    // Refreshed while hovered: the state changes without a notification.
+                    property string statusText: ""
+
+                    checkable: true
+                    checked: layerViewItem.layerAudioToMaster
+                    // Only for a layer captured on one node; the master needs the layer to play it.
+                    enabled: layerViewItem.layerCaptureTargetNode !== "" && !layerViewItem.layerExistOnMasterOnly
+                    visible: layerViewItem.layerSupportsAudioToMaster
+                    focusPolicy: Qt.NoFocus
+                    icon.color: layerViewItem.layerAudioToMaster && enabled ? "lime" : "crimson"
+                    icon.name: "audio-volume-high"
+                    text: qsTr("Audio to master")
+
+                    onClicked: {
+                        layerViewItem.layerAudioToMaster = checked;
+                        app.slides.needsSync = true;
+                    }
+
+                    Timer {
+                        interval: 500
+                        repeat: true
+                        running: audioToMasterButton.hovered && layerViewItem.layerAudioToMaster
+                        triggeredOnStart: true
+                        onTriggered: audioToMasterButton.statusText = layerViewItem.layerAudioToMasterStatus()
+                    }
+
+                    ToolTip {
+                        text: !audioToMasterButton.enabled
+                            ? qsTr("Available when the layer is captured on one node (capture node set) and synced to the nodes")
+                            : (layerViewItem.layerAudioToMaster
+                                ? qsTr("Node %1 sends the audio it captures to the master, which plays it in sync with the video shown on the node.").arg(layerViewItem.layerCaptureTargetNode)
+                                  + (audioToMasterButton.statusText !== "" ? "\n" + audioToMasterButton.statusText : "")
+                                : qsTr("Check to send the audio captured on node %1 to the master and play it there, in sync with the video on the node.").arg(layerViewItem.layerCaptureTargetNode))
+                    }
+                }
+                ToolButton {
                     id: ndiOutputButton
 
                     checkable: true

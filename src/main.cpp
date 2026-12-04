@@ -33,6 +33,9 @@
 #include <capture/capturelayer.h>
 #endif
 #include <capture/nodecaptureinventory.h>
+#include <nodeaudio/clusterclock.h>
+#include <nodeaudio/nodeaudioprotocol.h>
+#include "audiosettings.h"
 #include <layersmodel.h>
 #include <QCoreApplication>
 #ifdef WEB_LAYER
@@ -46,6 +49,7 @@
 #include <KConfig>
 #include <KConfigGroup>
 #include <algorithm>
+#include <cstring>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -286,6 +290,9 @@ static void initOGL(GLFWwindow *) {
 
 static void preSync() {
     if (!Engine::instance().isMaster()) {
+        // SGCT calls preSync right after the swap: the time the last frame became visible, from
+        // which audio to master measures the latency of the node's video.
+        nodeaudio::ClusterClock::instance().onSwap();
         // Qt events may render web pages (Web layers rendered on the node) with their own
         // OpenGL context on this thread, so SGCT's context is made current again afterwards.
 #ifdef WEB_LAYER
@@ -309,6 +316,14 @@ static std::vector<std::byte> encode() {
     if (SyncHelper::instance().variables.terminateNodes) {
         return data;
     }
+
+    // Audio to master: the master's steady clock when the frame is sent, from which the nodes
+    // derive their clock offset (see ClusterClock), and the UDP port the master receives node
+    // audio on. The clock is filled in last, so the time spent serializing the rest of the frame
+    // does not count as network delay (which would make the audio play early on the master).
+    const size_t masterClockPos = data.size();
+    serializeObject(data, int64_t{0});
+    serializeObject(data, static_cast<uint16_t>(std::clamp(AudioSettings::nodeAudioPort(), 1, 65535)));
 
     // Runs on the render thread while the GUI thread may set the strings it sends.
     std::lock_guard<std::recursive_mutex> stringsLock(SyncHelper::instance().stringsMutex);
@@ -652,6 +667,9 @@ static std::vector<std::byte> encode() {
     // Send the current window policy to newly connected nodes on their first frame,
     // including while playback sync is paused. Keep the original field for older nodes.
     data.push_back(windowOnTop ? std::byte{1} : std::byte{0});
+
+    const int64_t masterClockNs = nodeaudio::steadyNowNs();
+    std::memcpy(data.data() + masterClockPos, &masterClockNs, sizeof(masterClockNs));
     return data;
 }
 
@@ -702,6 +720,14 @@ static void decode(const std::vector<std::byte> &data) {
     if (SyncHelper::instance().variables.terminateNodes) {
         return;
     }
+
+    // Audio to master clock reference (decode runs on SGCT's network thread as the data arrives).
+    if (!safeToRead(sizeof(int64_t) + sizeof(uint16_t))) return;
+    int64_t masterClockNs = 0;
+    uint16_t nodeAudioPort = 0;
+    deserializeObject(data, pos, masterClockNs);
+    deserializeObject(data, pos, nodeAudioPort);
+    nodeaudio::ClusterClock::instance().onMasterStamp(masterClockNs, nodeAudioPort);
 
     if (!safeToRead(sizeof(bool) + 3 * sizeof(float))) return;
     bool generalLoggingEnabled = false;
