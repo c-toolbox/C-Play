@@ -27,6 +27,9 @@
 //    libplacebo): for the mezzanine codecs listed in data/vulkan-engine-conf.json (ProRes,
 //    ProRes RAW, APV by default).
 //
+// The engine's FFmpeg checks each local file on a worker; mpv opens the file meanwhile, so
+// files that stay on mpv do not wait for the check.
+//
 // While the Vulkan engine plays a file, mpv is idle, or plays the audio only (companion):
 // a separate audio file, or the file itself with vid=no when the audio comes from the video
 // folder (audio-file-auto) or embedded_audio is set. The video follows mpv's audio clock on
@@ -141,12 +144,14 @@ private:
     std::string m_requestedPath;    // direct mode: the file to play
     bool m_reloadPending = false;
     std::string m_routedPath;       // the path the decision belongs to
-    bool m_routePending = false;    // probing: neither engine loads the file yet
+    bool m_routePending = false;    // probing: mpv opens the file meanwhile, the engine waits
+    std::string m_speculativePath;  // direct mode: mpv opened this file during the probe (render thread)
     std::atomic_bool m_useVulkan{false};
     std::string m_failedPath;       // engine failed on this file: mpv plays it
     std::future<Decision> m_routeFuture;
     bool m_engineOpened = false;
     std::string m_companionPath;    // what mpv plays while the engine plays (audio only)
+    bool m_companionApplied = false; // m_companionPath was given to mpv for the current file
     bool m_suppressEngineSeek = false;
     double m_lastEnginePos = 0.0;
     double m_lastFramePts = -1.0;   // of the newest frame taken from the engine, -1 = none

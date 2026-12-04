@@ -75,15 +75,21 @@ struct Config {
     double stallTimeout = 1.0;
 };
 
-// The loaded engine, or nullptr (not installed, wrong ABI, or disabled). Loads on first call.
+// The loaded engine, or nullptr (not installed, wrong ABI, or disabled). Loads the DLL and its
+// FFmpeg on first call, which takes a while: call it first off the render thread.
 const Api *api();
+// Reads data/vulkan-engine-conf.json on first call; does not load the engine.
 const Config &config();
+// The engine is enabled in the configuration (it may still fail to load).
+bool enabled();
 // Why api() is null, for logs and the UI.
 std::string unavailableReason();
 
-// Which engine should play path. Reads the container header with the engine's FFmpeg, which
-// also knows codecs the mpv FFmpeg does not (APV). Can block on slow storage: call it off the
-// render thread. codec receives the probed codec name (may be empty).
+// Which engine should play path. MP4/MOV files are decided by the codec in their headers,
+// without loading the engine when they play on mpv; other files are probed by the engine's
+// FFmpeg, which also knows codecs the mpv FFmpeg does not (APV). Decisions are kept per file
+// (size and modification time). Can block on slow storage and loads the engine when needed:
+// call it off the render thread. codec receives the codec name (may be empty).
 bool shouldUseVulkanEngine(const std::string &path, std::string &codec);
 
 // cpvk_config from config(); the strings point into config() and stay valid.

@@ -14,9 +14,14 @@
 #include <sgct/log.h>
 
 #include <algorithm>
+#include <cstdint>
 #include <filesystem>
 #include <format>
+#include <fstream>
+#include <iterator>
 #include <mutex>
+#include <optional>
+#include <unordered_map>
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -29,11 +34,23 @@ namespace cplay::vkengine {
 
 namespace {
 
+std::once_flag g_configOnce;
 std::once_flag g_loadOnce;
 Api g_api;
 bool g_loaded = false;
 Config g_config;
 std::string g_reason = "not loaded";
+
+// Routing decisions per file, valid while its size and modification time stay the same.
+struct CachedDecision {
+    uintmax_t size = 0;
+    std::filesystem::file_time_type modified{};
+    bool vulkan = false;
+    std::string codec;
+};
+std::mutex g_decisionMutex;
+std::unordered_map<std::string, CachedDecision> g_decisions;
+constexpr size_t kMaxCachedDecisions = 4096;
 
 std::string lower(std::string s) {
     std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
@@ -123,9 +140,13 @@ void readConfig() {
     c.stallTimeout = std::max(0.0, o.value(QStringLiteral("stall_timeout")).toDouble(c.stallTimeout));
 }
 
+bool engineEnabled() {
+    return g_config.enabled && g_config.routing != "off";
+}
+
 void load() {
-    readConfig();
-    if (!g_config.enabled || g_config.routing == "off") {
+    std::call_once(g_configOnce, readConfig);
+    if (!engineEnabled()) {
         g_reason = "disabled in data/vulkan-engine-conf.json";
         sgct::Log::Info("Vulkan engine: disabled in configuration, all videos play on mpv");
         return;
@@ -184,6 +205,184 @@ void load() {
 #endif
 }
 
+// --- MP4/MOV header check -----------------------------------------------------------------
+// The codec of an MP4/MOV video track is the type of the first sample entry in its stsd box.
+// Only the box headers on the way there are read (moov > trak > mdia > hdlr, minf > stbl >
+// stsd): a few small reads, where FFmpeg parses the whole moov box with its sample tables.
+
+constexpr uint32_t fourcc(const char (&s)[5]) {
+    return (static_cast<uint32_t>(static_cast<unsigned char>(s[0])) << 24)
+           | (static_cast<uint32_t>(static_cast<unsigned char>(s[1])) << 16)
+           | (static_cast<uint32_t>(static_cast<unsigned char>(s[2])) << 8)
+           | static_cast<uint32_t>(static_cast<unsigned char>(s[3]));
+}
+
+uint32_t be32(const unsigned char *p) {
+    return (static_cast<uint32_t>(p[0]) << 24) | (static_cast<uint32_t>(p[1]) << 16)
+           | (static_cast<uint32_t>(p[2]) << 8) | static_cast<uint32_t>(p[3]);
+}
+
+uint64_t be64(const unsigned char *p) {
+    return (static_cast<uint64_t>(be32(p)) << 32) | be32(p + 4);
+}
+
+class BoxReader {
+public:
+    explicit BoxReader(const std::filesystem::path &path, uint64_t size)
+        : m_file(path, std::ios::binary), m_size(size) {}
+    bool ok() const { return m_file.is_open(); }
+    uint64_t size() const { return m_size; }
+    bool readAt(uint64_t pos, unsigned char *dst, size_t count) {
+        if (pos > m_size || count > m_size - pos)
+            return false;
+        m_file.clear();
+        m_file.seekg(static_cast<std::streamoff>(pos));
+        m_file.read(reinterpret_cast<char *>(dst), static_cast<std::streamsize>(count));
+        return m_file.gcount() == static_cast<std::streamsize>(count);
+    }
+
+private:
+    std::ifstream m_file;
+    uint64_t m_size;
+};
+
+struct Box {
+    uint32_t type = 0;
+    uint64_t payload = 0; // first byte after the header
+    uint64_t end = 0;     // first byte after the box
+};
+
+// The box starting at pos, which must end by limit.
+bool readBox(BoxReader &r, uint64_t pos, uint64_t limit, Box &box) {
+    if (pos >= limit || limit - pos < 8)
+        return false;
+    unsigned char h[16];
+    if (!r.readAt(pos, h, 8))
+        return false;
+    uint64_t size = be32(h);
+    uint64_t header = 8;
+    if (size == 1) {
+        if (limit - pos < 16 || !r.readAt(pos + 8, h + 8, 8))
+            return false;
+        size = be64(h + 8);
+        header = 16;
+    } else if (size == 0) {
+        size = limit - pos; // to the end of the parent (or file)
+    }
+    if (size < header || size > limit - pos)
+        return false;
+    box.type = be32(h + 4);
+    box.payload = pos + header;
+    box.end = pos + size;
+    return true;
+}
+
+// The first child box of this type in [begin, end), looking at no more than maxBoxes.
+bool findChild(BoxReader &r, uint64_t begin, uint64_t end, uint32_t type, Box &found, int maxBoxes = 64) {
+    Box box;
+    for (int i = 0; i < maxBoxes && readBox(r, begin, end, box); ++i) {
+        if (box.type == type) {
+            found = box;
+            return true;
+        }
+        begin = box.end;
+    }
+    return false;
+}
+
+// FFmpeg's codec name for a sample entry type, "" for types not mapped here.
+std::string codecForSampleEntry(uint32_t type) {
+    switch (type) {
+    case fourcc("apch"): case fourcc("apcn"): case fourcc("apcs"):
+    case fourcc("apco"): case fourcc("ap4h"): case fourcc("ap4x"):
+        return "prores";
+    case fourcc("aprn"): case fourcc("aprh"):
+        return "prores_raw";
+    case fourcc("apv1"):
+        return "apv";
+    case fourcc("avc1"): case fourcc("avc3"): case fourcc("dva1"): case fourcc("dvav"):
+        return "h264";
+    case fourcc("hvc1"): case fourcc("hev1"): case fourcc("dvh1"): case fourcc("dvhe"):
+        return "hevc";
+    case fourcc("av01"): case fourcc("dav1"):
+        return "av1";
+    case fourcc("vp09"):
+        return "vp9";
+    case fourcc("vp08"):
+        return "vp8";
+    case fourcc("mp4v"):
+        return "mpeg4";
+    default:
+        return {};
+    }
+}
+
+// The video codec of an MP4/MOV file from its headers: "" when it has no video track, nullopt
+// when the headers do not tell for certain (another container, video tracks of different
+// codecs, an unmapped codec, a compressed or malformed header).
+std::optional<std::string> headerVideoCodec(const std::filesystem::path &path, uint64_t fileSize) {
+    BoxReader r(path, fileSize);
+    if (!r.ok())
+        return {};
+
+    // An MP4/MOV file starts with one of these boxes; anything else is another container.
+    Box top;
+    if (!readBox(r, 0, r.size(), top))
+        return {};
+    switch (top.type) {
+    case fourcc("ftyp"): case fourcc("moov"): case fourcc("mdat"): case fourcc("free"):
+    case fourcc("skip"): case fourcc("wide"): case fourcc("pnot"): case fourcc("uuid"):
+        break;
+    default:
+        return {};
+    }
+    // moov is usually first or right after mdat; fragmented files have it before the fragments.
+    Box moov;
+    if (!findChild(r, 0, r.size(), fourcc("moov"), moov, 16))
+        return {};
+
+    std::string codec;
+    Box trak;
+    uint64_t pos = moov.payload;
+    for (int i = 0; i < 256 && readBox(r, pos, moov.end, trak); ++i) {
+        pos = trak.end;
+        if (trak.type == fourcc("cmov"))
+            return {}; // compressed movie header (old QuickTime): FFmpeg reads it
+        if (trak.type != fourcc("trak"))
+            continue;
+        Box mdia, hdlr, minf, stbl, stsd;
+        if (!findChild(r, trak.payload, trak.end, fourcc("mdia"), mdia)
+            || !findChild(r, mdia.payload, mdia.end, fourcc("hdlr"), hdlr))
+            continue;
+        // hdlr: version/flags, pre_defined (QuickTime: component type), handler type.
+        unsigned char h[12];
+        if (hdlr.end - hdlr.payload < sizeof(h) || !r.readAt(hdlr.payload, h, sizeof(h)))
+            return {};
+        if (be32(h + 8) != fourcc("vide"))
+            continue; // audio, timecode, subtitles, ...
+        if (!findChild(r, mdia.payload, mdia.end, fourcc("minf"), minf)
+            || !findChild(r, minf.payload, minf.end, fourcc("stbl"), stbl)
+            || !findChild(r, stbl.payload, stbl.end, fourcc("stsd"), stsd))
+            return {};
+        // stsd: version/flags, entry count, then the first sample entry (size, type).
+        unsigned char s[16];
+        if (stsd.end - stsd.payload < sizeof(s) || !r.readAt(stsd.payload, s, sizeof(s)) || be32(s + 4) == 0)
+            return {};
+        const std::string trackCodec = codecForSampleEntry(be32(s + 12));
+        if (trackCodec.empty() || (!codec.empty() && trackCodec != codec))
+            return {}; // unmapped, or video tracks of different codecs: FFmpeg picks the best
+        codec = trackCodec;
+    }
+    if (codec.empty() && pos != moov.end)
+        return {}; // stopped early: a malformed box, or too many
+    return codec;
+}
+
+bool headerCheckable(const std::string &ext) {
+    static const char *const kExtensions[] = {"mov", "qt", "mp4", "m4v", "3gp", "3g2"};
+    return std::any_of(std::begin(kExtensions), std::end(kExtensions), [&](const char *e) { return ext == e; });
+}
+
 } // namespace
 
 const Api *api() {
@@ -192,8 +391,13 @@ const Api *api() {
 }
 
 const Config &config() {
-    std::call_once(g_loadOnce, load);
+    std::call_once(g_configOnce, readConfig);
     return g_config;
+}
+
+bool enabled() {
+    config();
+    return engineEnabled();
 }
 
 std::string unavailableReason() {
@@ -203,8 +407,7 @@ std::string unavailableReason() {
 
 bool shouldUseVulkanEngine(const std::string &path, std::string &codec) {
     codec.clear();
-    const Api *a = api();
-    if (!a || path.empty())
+    if (path.empty() || !enabled())
         return false;
     const Config &c = config();
 
@@ -215,20 +418,59 @@ bool shouldUseVulkanEngine(const std::string &path, std::string &codec) {
     if (!ext.empty() && ext.front() == '.')
         ext.erase(0, 1);
     if (!ext.empty() && std::find(c.extensions.begin(), c.extensions.end(), ext) != c.extensions.end())
-        return true;
+        return api() != nullptr;
 
     // Local files only: network streams stay on mpv (and probing them could stall).
     if (!std::filesystem::is_regular_file(p, ec))
         return false;
-
-    cpvk_media_info info{};
-    info.struct_size = sizeof(info);
-    if (a->probe(path.c_str(), &info) != 0)
+    const uintmax_t size = std::filesystem::file_size(p, ec);
+    if (ec)
         return false;
-    codec = lower(info.codec);
-    if (c.routing == "all")
-        return info.width > 0;
-    return std::find(c.codecs.begin(), c.codecs.end(), codec) != c.codecs.end();
+    const std::filesystem::file_time_type modified = std::filesystem::last_write_time(p, ec);
+    if (ec)
+        return false;
+
+    {
+        std::lock_guard<std::mutex> lock(g_decisionMutex);
+        const auto it = g_decisions.find(path);
+        if (it != g_decisions.end() && it->second.size == size && it->second.modified == modified) {
+            codec = it->second.codec;
+            return it->second.vulkan && api() != nullptr;
+        }
+    }
+
+    bool vulkan = false;
+    const char *source = "file header";
+    // A clear MP4/MOV header decides alone: files for mpv never load the engine.
+    std::optional<std::string> headerCodec;
+    if (c.routing == "codec" && headerCheckable(ext))
+        headerCodec = headerVideoCodec(p, size);
+    if (headerCodec) {
+        codec = *headerCodec; // "" = no video track: mpv
+        vulkan = !codec.empty() && std::find(c.codecs.begin(), c.codecs.end(), codec) != c.codecs.end();
+    } else {
+        const Api *a = api();
+        if (!a)
+            return false;
+        cpvk_media_info info{};
+        info.struct_size = sizeof(info);
+        if (a->probe(path.c_str(), &info) != 0)
+            return false; // not cached: it may open later (a file being copied, a slow share)
+        codec = lower(info.codec);
+        vulkan = c.routing == "all" ? info.width > 0
+                                    : std::find(c.codecs.begin(), c.codecs.end(), codec) != c.codecs.end();
+        source = "engine probe";
+    }
+    sgct::Log::Debug(std::format("Vulkan engine routing: {} is {} ({}): {}", path, codec.empty() ? "no video" : codec,
+                                 source, vulkan ? "Vulkan engine" : "mpv"));
+
+    {
+        std::lock_guard<std::mutex> lock(g_decisionMutex);
+        if (g_decisions.size() >= kMaxCachedDecisions)
+            g_decisions.clear();
+        g_decisions[path] = CachedDecision{size, modified, vulkan, codec};
+    }
+    return vulkan && api() != nullptr;
 }
 
 cpvk_config playerConfig() {

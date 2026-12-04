@@ -128,10 +128,9 @@ std::string VulkanVideoLayer::requestedPath() const {
 
 std::string VulkanVideoLayer::effectiveFilePath() const {
     std::lock_guard<std::mutex> lock(m_routeMutex);
-    // mpv is idle while the routing is decided, and plays only the audio (or nothing) while
-    // the Vulkan engine plays the video.
-    if (m_routePending)
-        return {};
+    // While the routing is decided m_useVulkan is false, so mpv opens the file already (most
+    // files stay on mpv). Once the Vulkan engine takes the video, mpv plays only its audio (or
+    // nothing).
     if (m_useVulkan)
         return m_companionPath;
     return VideoLayer::effectiveFilePath();
@@ -152,6 +151,7 @@ std::vector<std::string> VulkanVideoLayer::loadFileOptions(const std::string &fi
 void VulkanVideoLayer::tick() {
     const std::string path = requestedPath();
     bool decided = false;
+    bool speculate = false;
     Decision immediate;
     {
         std::lock_guard<std::mutex> lock(m_routeMutex);
@@ -161,6 +161,9 @@ void VulkanVideoLayer::tick() {
             m_routedPath = path;
             m_engineOpened = false;
             m_routePending = false;
+            m_companionPath.clear();
+            m_companionApplied = false;
+            m_speculativePath.clear();
             immediate.path = path;
             if (m_useVulkan) {
                 // Stop the previous file at once; the GL resources are kept in case the next
@@ -171,11 +174,11 @@ void VulkanVideoLayer::tick() {
             }
             m_vkReady = false;
             m_vkFailed = false;
-            if (path.empty() || path == m_failedPath || !vk::api()) {
+            if (path.empty() || path == m_failedPath || !vk::enabled()) {
                 decided = true; // mpv (or nothing)
             } else {
-                // The engine's FFmpeg reads the container header; slow storage must not stall
-                // the render loop, so this runs on a worker.
+                // Reads the container header and loads the engine if the file needs it; slow
+                // storage and the DLL load must not stall the render loop, so on a worker.
                 m_routePending = true;
                 m_routeFuture = std::async(std::launch::async, [path] {
                     Decision d;
@@ -183,6 +186,9 @@ void VulkanVideoLayer::tick() {
                     d.vulkan = vk::shouldUseVulkanEngine(path, d.codec);
                     return d;
                 });
+                // Meanwhile mpv opens the file, as most files play on it. Slide layers: the
+                // update() that follows loads effectiveFilePath(), which is this file now.
+                speculate = m_direct;
             }
         } else if (m_routePending && m_routeFuture.valid()
                    && m_routeFuture.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
@@ -190,6 +196,11 @@ void VulkanVideoLayer::tick() {
             m_routePending = false;
             decided = immediate.path == m_routedPath;
         }
+    }
+    if (speculate) {
+        // m_useVulkan is false: loaded with mpv's own options (video included).
+        MpvLayer::loadFile(path, true);
+        m_speculativePath = path;
     }
     if (decided)
         applyDecision(immediate);
@@ -234,9 +245,14 @@ void VulkanVideoLayer::tick() {
 }
 
 void VulkanVideoLayer::applyDecision(const Decision &decision) {
+    // mpv opened this file while the routing was decided (direct drive).
+    const bool mpvHasIt = !decision.path.empty() && m_speculativePath == decision.path
+                          && MpvLayer::loadedFile() == decision.path;
+    m_speculativePath.clear();
     if (decision.vulkan) {
         sgct::Log::Info(std::format("Video layer {}: {} ({}) plays on the Vulkan engine", identifier(),
                                     decision.path, decision.codec));
+        // updateCompanion() (in tick()) turns mpv into the audio companion, or unloads it.
         m_useVulkan = true;
         return;
     }
@@ -248,9 +264,11 @@ void VulkanVideoLayer::applyDecision(const Decision &decision) {
     {
         std::lock_guard<std::mutex> lock(m_routeMutex);
         m_companionPath.clear();
+        m_companionApplied = false;
     }
-    // Direct drive: mpv loads it now. Reload, as mpv may hold this file as audio-only companion.
-    if (m_direct && !decision.path.empty())
+    // Direct drive: mpv loads it now, unless it is loading it already. Reload, as mpv may hold
+    // this file as audio-only companion.
+    if (m_direct && !decision.path.empty() && !mpvHasIt)
         MpvLayer::loadFile(decision.path, true);
 }
 
@@ -261,6 +279,7 @@ void VulkanVideoLayer::switchToMpv(const std::string &reason) {
         path = m_routedPath;
         m_failedPath = path;
         m_companionPath.clear();
+        m_companionApplied = false;
     }
     sgct::Log::Warning(std::format("Video layer {}: Vulkan engine failed on {} ({}), playing it on mpv", identifier(),
                                    path, reason));
@@ -320,17 +339,19 @@ std::string VulkanVideoLayer::companionTarget() const {
 
 void VulkanVideoLayer::updateCompanion() {
     const std::string target = companionTarget();
-    if (target == m_companionPath)
+    // The first call for a file always applies: mpv opened the file with its video while the
+    // routing was decided.
+    if (m_companionApplied && target == m_companionPath)
         return;
     {
         std::lock_guard<std::mutex> lock(m_routeMutex);
         m_companionPath = target;
+        m_companionApplied = true;
     }
     if (target.empty())
         sgct::Log::Info(std::format("Video layer {}: no audio next to the Vulkan engine, mpv idle", identifier()));
     else
         sgct::Log::Info(std::format("Video layer {}: mpv plays the audio ({}) next to the Vulkan engine", identifier(), target));
-    // Slide layers: MpvLayer::update() loads effectiveFilePath() itself.
     if (m_direct) {
         if (target.empty()) {
             unload();
@@ -338,6 +359,10 @@ void VulkanVideoLayer::updateCompanion() {
             MpvLayer::loadFile(target, true);
             VideoLayer::setTimePosition(m_status.position, true);
         }
+    } else if (!target.empty() && target == MpvLayer::loadedFile()) {
+        // Slide layers: MpvLayer::update() loads effectiveFilePath() itself, but not a file mpv
+        // has already, which it opened with video while the routing was decided: vid=no now.
+        MpvLayer::loadFile(target, true);
     }
 }
 
@@ -527,6 +552,13 @@ bool VulkanVideoLayer::renderingIsOn() const {
 }
 
 void VulkanVideoLayer::collectLoadStatus() {
+    {
+        // mpv may be opening a file the Vulkan engine takes over (and mpv may not decode it):
+        // no verdict until the routing is decided.
+        std::lock_guard<std::mutex> lock(m_routeMutex);
+        if (m_routePending)
+            return;
+    }
     if (!m_useVulkan) {
         VideoLayer::collectLoadStatus();
         return;
