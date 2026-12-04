@@ -1332,6 +1332,28 @@ void MpvLayer::setTimePosition(double timePos, bool updateTime) {
         mpv::qt::set_property_async(m_data.handle, QStringLiteral("time-pos"), timePos);
 }
 
+bool MpvLayer::seekSettledAt(double target) {
+    if (!m_data.mpvInitialized || !m_data.handle || m_data.loadFailed || m_data.isStream || !m_data.hasVideo)
+        return true;
+    {
+        const std::lock_guard<std::mutex> lock(m_data.loadStatusMutex);
+        if (!m_data.fileLoaded || m_data.loadedFile.empty())
+            return true; // nothing to seek; loads are waited for on their own
+    }
+    // While a seek runs, time-pos already reads the target: wait until it is done.
+    int seeking = 0;
+    if (mpv_get_property(m_data.handle, "seeking", MPV_FORMAT_FLAG, &seeking) < 0 || seeking)
+        return false;
+    double position = 0.0;
+    if (mpv_get_property(m_data.handle, "time-pos", MPV_FORMAT_DOUBLE, &position) < 0)
+        return false;
+    // A target past the end (a shorter file on this node) stops at the last frame.
+    double duration = 0.0;
+    if (mpv_get_property(m_data.handle, "duration", MPV_FORMAT_DOUBLE, &duration) >= 0 && duration > 0.0)
+        target = std::min(target, duration);
+    return std::abs(position - target) <= kSeekSettledTolerance;
+}
+
 void MpvLayer::setLoopTime(double A, double B, bool enabled) {
     m_data.loopTimeEnabled = enabled;
     m_data.loopTimeA = A;

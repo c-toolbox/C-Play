@@ -47,6 +47,9 @@ struct NodeLoadFailure {
 // master holds playback (mainVideoReady()) until every node connected over DataTransfer has
 // answered for the current id. Nodes that are not connected cannot be asked and do not count.
 //
+// Seeks the master waits for (fade to here) work the same way: each carries an id, and each
+// node reports ("kind":"seekdone") once its main video shows the time of that id.
+//
 // Constructed on the main thread in both the master and the node processes; SGCT's network
 // callbacks run on network threads, so all shared state is mutex/atomic protected and QML
 // notifications are delivered through queued invocations.
@@ -104,10 +107,24 @@ public:
     // Sends a packet only when it changed, or after a DataTransfer reconnect.
     void reportMainVideo(int loadId, MpvLayer::LoadProgress progress);
 
+    // Master, GUI thread: a seek the master waits for starts. Returns its id, to sync to the
+    // nodes with the time. The nodes connected over DataTransfer now are waited for; none when
+    // tracked is false (the nodes do not follow the time, e.g. sync off).
+    int beginSeek(bool tracked = true);
+    // Master: the nodes that have not reported the current seek yet; empty when all have (or
+    // none is waited for). A node whose DataTransfer connection drops is not waited for.
+    QStringList seekWaiting() const;
+
+    // Node, render thread: the main video shows the time of seek seekId. Returns true once the
+    // report for seekId was sent (now or before); false when it could not be sent yet.
+    bool reportSeek(int seekId);
+
 Q_SIGNALS:
     void loadFailuresChanged();
     // Master: mainVideoReady() or the per-node progress of the current load changed.
     void mainVideoLoadChanged();
+    // Master: a node reported a seek, or a node waited for disconnected.
+    void seekReportsChanged();
 
 private:
     explicit NodeLoaderVerifier(QObject *parent = nullptr);
@@ -115,6 +132,7 @@ private:
 
     void sweepAndExpire(); // master-side timer tick: TTL for silent nodes
     void handleMainLoadPacket(int nodeId, int clientIndex, int loadId, const std::string &state);
+    void handleSeekPacket(int nodeId, int clientIndex, int seekId);
     void updateMainVideoReady(); // master, GUI thread: re-evaluates mainVideoReady()
 
     const bool m_isMaster;
@@ -143,6 +161,11 @@ private:
     std::atomic_bool m_mainReady = true;
     QJsonObject m_mainLoadState;
 
+    // Master side: waited-for seeks, guarded by m_mutex.
+    QHash<int, int> m_seekDone;                      // DataTransfer client index -> last seek id
+    QList<int> m_seekExpected;                       // clients connected when the seek began
+    int m_seekId = 0;
+
     // Node side: what has already been reported to the master, keyed by "path\0layerTitle".
     struct SentState {
         QString path;
@@ -155,6 +178,7 @@ private:
     // Node side: the main video progress last sent; reset on reconnect so it is sent again.
     int m_mainSentLoadId = 0;
     MpvLayer::LoadProgress m_mainSentProgress = MpvLayer::LoadProgress::Loading;
+    int m_seekSentId = 0; // node side: the last seek reported
     std::mutex m_nodeMutex; // guards m_lastSent, m_mainSent* + m_nodeConnected (network vs render thread)
 
     std::chrono::steady_clock::time_point m_lastCollect{};

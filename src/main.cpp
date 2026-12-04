@@ -151,6 +151,11 @@ std::shared_ptr<VideoLayer> mainVideoLayer;
 #endif
 // Id of the master's main video load that mainVideoLayer opened last (0: none yet).
 int mainVideoLoadId = 0;
+// Id of the master's last waited-for seek this node reported as done (0: none yet), and the
+// seek it checks now with the time it arrived: checked for at most 30 s (the master waits less).
+int mainSeekReportedId = 0;
+int mainSeekCheckedId = 0;
+std::chrono::steady_clock::time_point mainSeekCheckStart{};
 
 // What this node opens for the master's main video, resolved from the node media folder map
 // (NodeMediaFolder) whenever loadedFile or the map changes.
@@ -335,6 +340,7 @@ static std::vector<std::byte> encode() {
     serializeObject(data, SyncHelper::instance().variables.alpha);
     serializeObject(data, SyncHelper::instance().variables.alphaBg);
     serializeObject(data, SyncHelper::instance().variables.alphaFg);
+    serializeObject(data, SyncHelper::instance().variables.blackFade);
 
     // Startup mpv configuration folder, independent of playback synchronization.
     serializeObject(data, mpvConfFolderNeedSync);
@@ -349,6 +355,8 @@ static std::vector<std::byte> encode() {
         serializeObject(data, SyncHelper::instance().variables.timePosition);
         serializeObject(data, SyncHelper::instance().variables.timeDirty);
         SyncHelper::instance().variables.timeDirty = false;
+        serializeObject(data, SyncHelper::instance().variables.seekId);
+        serializeObject(data, SyncHelper::instance().variables.seekTarget);
 
         // Time threshold - only sync when dirty to save bandwidth
         serializeObject(data, SyncHelper::instance().variables.timeThresholdDirty);
@@ -729,13 +737,14 @@ static void decode(const std::vector<std::byte> &data) {
     deserializeObject(data, pos, nodeAudioPort);
     nodeaudio::ClusterClock::instance().onMasterStamp(masterClockNs, nodeAudioPort);
 
-    if (!safeToRead(sizeof(bool) + 3 * sizeof(float))) return;
+    if (!safeToRead(sizeof(bool) + 4 * sizeof(float))) return;
     bool generalLoggingEnabled = false;
     deserializeObject(data, pos, generalLoggingEnabled);
     SyncHelper::instance().variables.generalLoggingEnabled = generalLoggingEnabled;
     deserializeObject(data, pos, SyncHelper::instance().variables.alpha);
     deserializeObject(data, pos, SyncHelper::instance().variables.alphaBg);
     deserializeObject(data, pos, SyncHelper::instance().variables.alphaFg);
+    deserializeObject(data, pos, SyncHelper::instance().variables.blackFade);
 
     if (!safeToRead()) return;
     bool mpvConfFolderSync = false;
@@ -751,6 +760,9 @@ static void decode(const std::vector<std::byte> &data) {
         // Always synced time-related variables
         deserializeObject(data, pos, SyncHelper::instance().variables.timePosition);
         deserializeObject(data, pos, SyncHelper::instance().variables.timeDirty);
+        if (!safeToRead()) return;
+        deserializeObject(data, pos, SyncHelper::instance().variables.seekId);
+        deserializeObject(data, pos, SyncHelper::instance().variables.seekTarget);
 
         // Time threshold - only sync when dirty to save bandwidth
         if (!safeToRead()) return;
@@ -1940,12 +1952,16 @@ static void draw(const RenderData &data) {
     // that clear in the same pass (premultiplied, as rendered content).
     // "Hide instead of fading" keeps the clear opaque and fades everything to black with the
     // opacity instead (the windows are hidden at 0, see syncNodeWindowFeatures()).
+    // The black fade (fade to here) fades everything to black in the same way, and makes the
+    // clear opaque as it goes, so it is black also in windows that are see-through.
     const bool hideInsteadOfFade = SyncHelper::instance().variables.windowHideInsteadOfFade;
-    const float fadeToBlack = hideInsteadOfFade ?
-        std::clamp(SyncHelper::instance().variables.windowOpacity, 0.f, 1.f) : 1.f;
+    const float blackFade = std::clamp(SyncHelper::instance().variables.blackFade, 0.f, 1.f);
+    const float fadeToBlack = (hideInsteadOfFade ?
+        std::clamp(SyncHelper::instance().variables.windowOpacity, 0.f, 1.f) : 1.f) * blackFade;
     glEnable(GL_SCISSOR_TEST);
     float clearAlpha = nodeWindowContentBased && !hideInsteadOfFade ?
         SyncHelper::instance().variables.windowOpacity : 1.f;
+    clearAlpha += (1.f - clearAlpha) * (1.f - blackFade);
     if (nodeBackgroundColorShown) {
         const int rgb = SyncHelper::instance().variables.bgColor;
         const float a = std::clamp(SyncHelper::instance().variables.alphaBg, 0.f, 1.f) * fadeToBlack;
@@ -2008,6 +2024,23 @@ static void postDraw() {
     // file it loaded last. Sent only when the progress changes.
     if (NodeLoaderVerifier::isReady() && mainVideoLoadId > 0 && mainVideoLayer) {
         NodeLoaderVerifier::instance().reportMainVideo(mainVideoLoadId, mainVideoLayer->loadProgress());
+    }
+
+    // Fade to here: the master holds playback until every node shows the time it seeked to.
+    // Checked against the target, not the order of arrival, so a seek and its id may come in
+    // different sync frames. Reported once per seek.
+    if (NodeLoaderVerifier::isReady() && mainVideoLayer) {
+        const int seekId = SyncHelper::instance().variables.seekId;
+        if (seekId != mainSeekCheckedId) {
+            mainSeekCheckedId = seekId;
+            mainSeekCheckStart = std::chrono::steady_clock::now();
+        }
+        if (seekId > 0 && seekId != mainSeekReportedId
+            && std::chrono::steady_clock::now() - mainSeekCheckStart < std::chrono::seconds(30)
+            && mainVideoLayer->seekSettledAt(SyncHelper::instance().variables.seekTarget)
+            && NodeLoaderVerifier::instance().reportSeek(seekId)) {
+            mainSeekReportedId = seekId;
+        }
     }
 
     if (NodeCaptureInventory::isReady()) {

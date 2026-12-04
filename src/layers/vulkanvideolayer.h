@@ -77,6 +77,7 @@ public:
     void setEOFMode(int eofMode) override;
     void setTimePause(bool paused, bool updateTime = true) override;
     void setTimePosition(double timePos, bool updateTime = true) override;
+    bool seekSettledAt(double target) override;
     void setLoopTime(double A, double B, bool enabled) override;
 
     unsigned int textureId() const override;
@@ -148,6 +149,7 @@ private:
     std::string m_companionPath;    // what mpv plays while the engine plays (audio only)
     bool m_suppressEngineSeek = false;
     double m_lastEnginePos = 0.0;
+    double m_lastFramePts = -1.0;   // of the newest frame taken from the engine, -1 = none
     std::chrono::steady_clock::time_point m_lastCompanionSync{};
 
     // Stall watchdog (render thread)

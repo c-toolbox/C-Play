@@ -73,6 +73,65 @@ SettingsBasePage {
                 }
             }
         }
+        Label {
+            Layout.alignment: Qt.AlignRight
+            text: qsTr("Fade to here duration:")
+        }
+        RowLayout {
+            DeferredSpinBox {
+                id: fadeToHereDuration
+
+                from: 0
+                to: 5000
+                value: PlaybackSettings.fadeToHereDuration
+
+                onValueChanged: {
+                    PlaybackSettings.fadeToHereDuration = value;
+                    PlaybackSettings.save();
+                }
+            }
+            LabelWithTooltip {
+                Layout.fillWidth: true
+                elide: Text.ElideRight
+                text: qsTr("ms = \"Fade to here\" (seek preview) fades out, seeks, plays and fades up, %1 seconds each way").arg(Number(fadeToHereDuration.value / 1000.0).toFixed(3))
+            }
+        }
+        Label {
+            Layout.alignment: Qt.AlignRight
+            text: qsTr("Fade to here, longest seek wait:")
+        }
+        RowLayout {
+            DeferredSpinBox {
+                id: fadeToHereTimeout
+
+                from: 500
+                to: 30000
+                value: PlaybackSettings.fadeToHereTimeout
+
+                onValueChanged: {
+                    PlaybackSettings.fadeToHereTimeout = value;
+                    PlaybackSettings.save();
+                }
+            }
+            LabelWithTooltip {
+                Layout.fillWidth: true
+                elide: Text.ElideRight
+                text: qsTr("ms = Plays anyway when the master or a node has not shown the new time by then")
+            }
+        }
+        Item {
+            height: 1
+            width: 1
+        }
+        CheckBox {
+            checked: PlaybackSettings.fadeToHereAudio
+            text: qsTr("Fade to here: fade the volume with the picture")
+
+            onCheckedChanged: {
+                PlaybackSettings.fadeToHereAudio = checked;
+                PlaybackSettings.save();
+            }
+        }
         Item {
             height: 1
             width: 1

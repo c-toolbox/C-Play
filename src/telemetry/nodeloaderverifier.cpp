@@ -128,12 +128,12 @@ void NodeLoaderVerifier::handleNodeData(void* data, int length, int /*packageId*
             return;
         }
 
-        // Packet discriminator: only "loadfail" and "mainload" packets belong to this
-        // consumer. Telemetry packets carry no "kind" and are handled by NodeTelemetryManager.
+        // Packet discriminator: only "loadfail", "mainload" and "seekdone" packets belong to
+        // this consumer. Telemetry packets carry no "kind" and are handled by NodeTelemetryManager.
         if (!root.contains("kind") || !root["kind"].is_string())
             return;
         const std::string kind = root["kind"].get<std::string>();
-        if (kind != "loadfail" && kind != "mainload")
+        if (kind != "loadfail" && kind != "mainload" && kind != "seekdone")
             return;
 
         if (!root.contains("node") || !root["node"].is_number_integer())
@@ -147,6 +147,12 @@ void NodeLoaderVerifier::handleNodeData(void* data, int length, int /*packageId*
                 return;
             handleMainLoadPacket(nodeId, clientIndex, root["load"].get<int>(),
                                  root.value("state", std::string()));
+            return;
+        }
+        if (kind == "seekdone") {
+            if (!root.contains("seek") || !root["seek"].is_number_integer())
+                return;
+            handleSeekPacket(nodeId, clientIndex, root["seek"].get<int>());
             return;
         }
 
@@ -217,6 +223,7 @@ void NodeLoaderVerifier::handleNodeStatus(bool connected, int clientIndex) {
 
         bool changed = false;
         bool mainChanged = false;
+        bool seekChanged = false;
         {
             const std::lock_guard<std::mutex> lock(m_mutex);
             auto it = m_clientToNode.constFind(clientIndex);
@@ -229,11 +236,15 @@ void NodeLoaderVerifier::handleNodeStatus(bool connected, int clientIndex) {
             // A node that is gone cannot be waited for.
             mainChanged = m_mainLoad.remove(clientIndex);
             mainChanged = m_mainLoadExpected.removeAll(clientIndex) > 0 || mainChanged;
+            m_seekDone.remove(clientIndex);
+            seekChanged = m_seekExpected.removeAll(clientIndex) > 0;
         }
         if (changed)
             QMetaObject::invokeMethod(this, "loadFailuresChanged", Qt::QueuedConnection);
         if (mainChanged)
             QMetaObject::invokeMethod(this, &NodeLoaderVerifier::updateMainVideoReady, Qt::QueuedConnection);
+        if (seekChanged)
+            QMetaObject::invokeMethod(this, "seekReportsChanged", Qt::QueuedConnection);
     } else {
         // Node side: when the DataTransfer connection comes back after a drop (master restart,
         // network blip), reset the dedupe snapshot so still-failing paths are re-reported to the
@@ -362,6 +373,43 @@ void NodeLoaderVerifier::updateMainVideoReady() {
     m_mainLoadState = state;
     m_mainReady = ready;
     Q_EMIT mainVideoLoadChanged();
+}
+
+// ---------------------------------------------------------------------------
+// Master side: waited-for seeks
+// ---------------------------------------------------------------------------
+
+void NodeLoaderVerifier::handleSeekPacket(int nodeId, int clientIndex, int seekId) {
+    {
+        const std::lock_guard<std::mutex> lock(m_mutex);
+        m_clientToNode.insert(clientIndex, nodeId);
+        m_seekDone.insert(clientIndex, seekId);
+    }
+    QMetaObject::invokeMethod(this, "seekReportsChanged", Qt::QueuedConnection);
+}
+
+int NodeLoaderVerifier::beginSeek(bool tracked) {
+    const std::lock_guard<std::mutex> lock(m_mutex);
+    ++m_seekId;
+    // Only the nodes connected now get the seek with the next sync frame.
+    m_seekExpected = tracked && m_isMaster ? connectedDataTransferClients() : QList<int>();
+    return m_seekId;
+}
+
+QStringList NodeLoaderVerifier::seekWaiting() const {
+    QStringList waiting;
+    {
+        const std::lock_guard<std::mutex> lock(m_mutex);
+        for (int client : std::as_const(m_seekExpected)) {
+            if (m_seekDone.value(client) == m_seekId)
+                continue;
+            const auto node = m_clientToNode.constFind(client);
+            waiting.append(node != m_clientToNode.constEnd() ? nodeNameForId(node.value())
+                                                             : QStringLiteral("connection %1").arg(client));
+        }
+    }
+    waiting.sort();
+    return waiting;
 }
 
 QVariantList NodeLoaderVerifier::loadFailuresList() const {
@@ -525,4 +573,33 @@ void NodeLoaderVerifier::reportMainVideo(int loadId, MpvLayer::LoadProgress prog
     const std::lock_guard<std::mutex> lock(m_nodeMutex);
     m_mainSentLoadId = loadId;
     m_mainSentProgress = progress;
+}
+
+bool NodeLoaderVerifier::reportSeek(int seekId) {
+    if (m_isMaster || seekId <= 0)
+        return true;
+    {
+        const std::lock_guard<std::mutex> lock(m_nodeMutex);
+        if (seekId == m_seekSentId)
+            return true;
+    }
+    // transferData drops the packet without a connection; try again on a later frame then.
+    if (connectedDataTransferClients().isEmpty())
+        return false;
+
+    json root;
+    root["v"] = 1;
+    root["kind"] = "seekdone";
+    root["node"] = sgct::ClusterManager::instance().thisNodeId();
+    root["seek"] = seekId;
+    const std::string s = root.dump();
+    try {
+        sgct::NetworkManager::instance().transferData(
+            s.data(), static_cast<int>(s.size()), m_packageCounter.fetch_add(1));
+    } catch (...) {
+        return false; // retried on the next frame
+    }
+    const std::lock_guard<std::mutex> lock(m_nodeMutex);
+    m_seekSentId = seekId;
+    return true;
 }

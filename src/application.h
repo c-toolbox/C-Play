@@ -611,6 +611,11 @@ public:
         bool timeThresholdOnLoopOnly;
         double timeThresholdOnLoopCheckTime;
         bool timeDirty;
+        // Id of the master's last seek that it waits for (fade to here) and the time it seeks to,
+        // sent with the time. Nodes report back once their main video shows that time
+        // (NodeLoaderVerifier::reportSeek). 0: none yet.
+        int seekId;
+        double seekTarget;
         bool timeThresholdDirty;
         // Frame sync correction (ported decision logic from mpv-udp-framesync).
         bool frameSyncEnabled;
@@ -625,6 +630,10 @@ public:
         float alpha;
         float alphaBg;
         float alphaFg;
+        // Fades everything shown (background, layers, video) to black: 1 = as it is, 0 = black.
+        // Fade to here (MpvObject::fadeToPosition) fades through black with it, so the
+        // background never shows between the two places of the video.
+        float blackFade;
         int gridToMapOn;
         int gridToMapOnBg;
         int gridToMapOnFg;
@@ -762,6 +771,8 @@ public:
         /*timeThresholdOnLoopOnly*/ false,
         /*timeThresholdOnLoopCheckTime*/ 1.0,
         /*timeDirty*/ false,
+        /*seekId*/ 0,
+        /*seekTarget*/ 0.0,
         /*timeThresholdDirty*/ false,
         /*frameSyncEnabled*/ false,
         /*frameSyncSeekThreshold*/ 5.0,
@@ -775,6 +786,7 @@ public:
         /*alpha*/ 1.f,
         /*alphaBg*/ 1.f,
         /*alphaFg*/ 0.f,
+        /*blackFade*/ 1.f,
         /*gridToMapOn*/ 0,
         /*gridToMapOnBg*/ 0,
         /*gridToMapOnFg*/ 0,

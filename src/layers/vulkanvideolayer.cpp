@@ -303,6 +303,7 @@ void VulkanVideoLayer::destroyPlayer() {
         vk::api()->destroy(m_player);
         m_player = nullptr;
     }
+    m_lastFramePts = -1.0;
 }
 
 // --- companion mpv (audio) and clocks ---------------------------------------------------------
@@ -617,6 +618,16 @@ void VulkanVideoLayer::setTimePosition(double timePos, bool updateTime) {
     }
 }
 
+bool VulkanVideoLayer::seekSettledAt(double target) {
+    if (!m_useVulkan)
+        return VideoLayer::seekSettledAt(target);
+    if (!m_player || !m_status.opened || m_status.failed)
+        return true;
+    if (m_status.duration > 0.0)
+        target = std::min(target, m_status.duration);
+    return m_lastFramePts >= 0.0 && std::abs(m_lastFramePts - target) <= kSeekSettledTolerance;
+}
+
 void VulkanVideoLayer::setLoopTime(double A, double B, bool enabled) {
     VideoLayer::setLoopTime(A, B, enabled);
     if (m_useVulkan && m_player)
@@ -901,6 +912,7 @@ void VulkanVideoLayer::presentInteropFrame() {
             m_pendingReleases.push_back({previous, m_frontSlot});
         m_front = index;
         m_frontSlot = frame.slot;
+        m_lastFramePts = frame.pts;
         publishTextureFence();
     }
     serviceInteropReleases();
@@ -1105,5 +1117,6 @@ void VulkanVideoLayer::uploadHostFrame() {
     slot.fence = glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
     slot.acquiredSlot = frame.slot;
     m_front = back;
+    m_lastFramePts = frame.pts;
     publishTextureFence();
 }

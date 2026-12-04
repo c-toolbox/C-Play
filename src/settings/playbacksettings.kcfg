@@ -34,6 +34,18 @@
     <entry name="FadeDuration" type="int">
       <default>2000</default>
     </entry>
+    <entry name="FadeToHereDuration" type="int">
+      <label>Fade to here: duration of the fade out and of the fade up (ms)</label>
+      <default>400</default>
+    </entry>
+    <entry name="FadeToHereAudio" type="bool">
+      <label>Fade to here: fade the volume with the picture</label>
+      <default>true</default>
+    </entry>
+    <entry name="FadeToHereTimeout" type="int">
+      <label>Fade to here: longest wait for the master and nodes to seek (ms)</label>
+      <default>3000</default>
+    </entry>
     <entry name="RewindOnEOFwhenPause" type="bool">
       <label>Rewind media if end of file + pause</label>
       <default>false</default>

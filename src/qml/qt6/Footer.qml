@@ -96,8 +96,11 @@ ToolBar {
             id: progressBar
 
             Layout.fillWidth: true
+            fadeToActive: mpv.fadeToHereActive
+            fadeToEnabled: true
             to: mpv.duration
 
+            onFadeToRequested: time => mpv.fadeToPosition(time)
             onPressedChanged: {
                 if (pressed) {
                     seekStarted = true;

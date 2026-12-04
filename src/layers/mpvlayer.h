@@ -251,6 +251,7 @@ public:
     void setEOFMode(int eofMode) override;
     void setTimePause(bool paused, bool updateTime = true) override;
     void setTimePosition(double timePos, bool updateTime = true) override;
+    bool seekSettledAt(double target) override;
     bool loopTimeEnabled() const override;
     double loopTimeA() const override;
     double loopTimeB() const override;

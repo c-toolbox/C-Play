@@ -976,6 +976,10 @@ void BaseLayer::setTimePosition(double, bool) {
     // Overwrite in derived class
 }
 
+bool BaseLayer::seekSettledAt(double) {
+    return true;
+}
+
 void BaseLayer::setLoopTime(double, double, bool) {
     // Overwrite in derived class
 }

@@ -82,6 +82,7 @@ public:
     // --- MpvLayer overrides — forward to sub-players when active ---
     void setTimePosition(double timePos, bool updateTime = true) override;
     void setTimePause(bool paused, bool updateTime = true) override;
+    bool seekSettledAt(double target) override;
     void setEOFMode(int eofMode) override;
     void setLoopTime(double A, double B, bool enabled) override;
     void setValue(std::string param, int val) override;

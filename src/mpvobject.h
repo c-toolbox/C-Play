@@ -10,6 +10,7 @@
 #define MPVOBJECT_H
 
 #include <QQuickFramebufferObject>
+#include <QElapsedTimer>
 #include <QTimer>
 #include <QVector3D>
 
@@ -87,6 +88,11 @@ public:
     Q_PROPERTY(bool nodesLoadTimedOut
                    READ nodesLoadTimedOut
                        NOTIFY nodesLoadReadyChanged)
+
+    // True while fadeToPosition() runs (fade out, seek, play, fade up).
+    Q_PROPERTY(bool fadeToHereActive
+                   READ fadeToHereActive
+                       NOTIFY fadeToHereActiveChanged)
 
     Q_PROPERTY(bool autoPlay
                    READ autoPlay
@@ -471,6 +477,16 @@ public:
     Q_INVOKABLE void clearRecentPlaylist();
     Q_INVOKABLE void performRewind();
     Q_INVOKABLE void seek(int timeInSec);
+    // Fade to here: fades everything to black (SyncVariables::blackFade, not the visibility, so
+    // no background shows) and the audio out (see PlaybackSettings::fadeToHereAudio), seeks to
+    // seconds, waits until the master and the nodes show that time, plays (only if it played
+    // before) and fades up again, with the short PlaybackSettings::fadeToHereDuration. Called again while it fades out or
+    // waits, it seeks to the new time instead; while it fades up, it starts over.
+    Q_INVOKABLE void fadeToPosition(double seconds);
+    // Stops fadeToPosition() where it is: a part faded to black becomes the same visibility, and
+    // the volume stays as it is. For the user's own fades, play/pause and loads.
+    Q_INVOKABLE void cancelFadeToHere();
+    bool fadeToHereActive() const;
     Q_INVOKABLE static void mpvEvents(void *ctx);
     Q_INVOKABLE void eventHandler();
     Q_INVOKABLE void performSurfaceTransition();
@@ -564,6 +580,9 @@ Q_SIGNALS:
     void fadeImageUp();
     void rewind();
     void fadeDownTheRewind();
+    void fadeToHereActiveChanged();
+    // fadeToPosition() starts: other fades of the main video stop.
+    void fadeToHereStarted();
 
 private:
     PlayListItem *loadMediaFileDescription(const QString &file);
@@ -642,6 +661,26 @@ private:
     bool m_autoPlay;
     // A play asked for while the nodes load the main video, done once they have it.
     bool m_playWhenNodesReady = false;
+
+    // Fade to here (fadeToPosition()), on the GUI thread.
+    enum class FadeToHereStage { Idle, FadeOut, Seek, FadeIn };
+    void fadeToHereTick();
+    void fadeToHereSeek();
+    void fadeToHereFadeIn();
+    void setFadeToHereStage(FadeToHereStage stage);
+    FadeToHereStage m_fthStage = FadeToHereStage::Idle;
+    QTimer *m_fthTimer = nullptr;
+    QElapsedTimer m_fthClock;      // since the stage began
+    qint64 m_fthStageMs = 0;       // length of the fade of the stage
+    double m_fthTarget = 0.0;
+    int m_fthSeekId = 0;
+    bool m_fthAudio = true;        // the volume fades too
+    bool m_fthWasPaused = false;   // paused when it began: stays paused at the new time
+    int m_fthVisibilityLevel = 100; // the visibility it plays at
+    int m_fthVolumeLevel = 100;    // what the volume fades up to
+    float m_fthFromBlack = 1.f;    // where the fade starts (SyncVariables::blackFade)
+    int m_fthFromVolume = 0;
+    bool m_fthInternal = false;    // setPause() calls of the sequence itself
 
     // Flags the main video file for the nodes, with a new load id the nodes report back on.
     void syncMainVideoLoad();

@@ -311,6 +311,11 @@ public:
     virtual void setEOFMode(int eofMode);
     virtual void setTimePause(bool paused, bool updateTime = true);
     virtual void setTimePosition(double timePos, bool updateTime = true);
+    // Node, render thread: the layer shows the frame at target (within kSeekSettledTolerance),
+    // after a seek there. True when there is nothing to wait for: no video, not loaded, a
+    // stream, or a layer that does not play media.
+    virtual bool seekSettledAt(double target);
+    static constexpr double kSeekSettledTolerance = 0.25; // seconds
     virtual bool loopTimeEnabled() const;
     virtual double loopTimeA() const;
     virtual double loopTimeB() const;

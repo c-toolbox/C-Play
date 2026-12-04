@@ -2743,7 +2743,8 @@ void LayersRendererQtOpenGLObject::renderLayer(const BaseLayer* layer, int eyeMo
         return;
     }
 
-    const float alpha = layer->renderAlpha();
+    // Faded to black like on the nodes (fade to here, see SyncVariables::blackFade).
+    const float alpha = layer->renderAlpha() * std::clamp(SyncHelper::instance().variables.blackFade, 0.f, 1.f);
     const glm::vec3 rot = layer->renderRotate();
     const glm::vec3 trans = layer->renderTranslate();
     const cplay::anim::LayerAnimState &anim = layer->animState();
@@ -3162,7 +3163,8 @@ void LayersRendererQtOpenGLObject::renderMpvObject(MpvObject* mpv, int eyeMode, 
         return;
 
     const unsigned int texId = mpv->fboTextureId();
-    const float alpha = static_cast<float>(mpv->visibility()) / 100.f;
+    const float alpha = static_cast<float>(mpv->visibility()) / 100.f
+                        * std::clamp(SyncHelper::instance().variables.blackFade, 0.f, 1.f);
     const int texW = mpv->fboWidth();
     const int texH = mpv->fboHeight();
 
@@ -3713,7 +3715,8 @@ void LayersRendererQtOpenGLObject::renderLayers(float angle,
     if (!mediaCoversBackground && SyncHelper::instance().variables.backgroundMode == 1
         && SyncHelper::instance().variables.alphaBg > 0.f) {
         const int rgb = SyncHelper::instance().variables.bgColor;
-        const float a = std::clamp(SyncHelper::instance().variables.alphaBg, 0.f, 1.f);
+        const float a = std::clamp(SyncHelper::instance().variables.alphaBg, 0.f, 1.f)
+                        * std::clamp(SyncHelper::instance().variables.blackFade, 0.f, 1.f);
         GLint vp[4];
         glGetIntegerv(GL_VIEWPORT, vp);
         GLboolean scissorWasEnabled = glIsEnabled(GL_SCISSOR_TEST);

@@ -35,6 +35,9 @@
 #include "utils/mediasizeprobe.h"
 #include "utils/nodemediafolder.h"
 #include "utils/pathutils.h"
+#include <algorithm>
+#include <cmath>
+#include <format>
 #include <iostream>
 #include <thread>
 #ifdef MULTI_VIDEO_LAYER
@@ -192,6 +195,9 @@ MpvObject::MpvObject(QQuickItem *parent)
 
     connect(this, &MpvObject::fileLoaded,
             this, &MpvObject::loadTracks);
+    // A new file: the time to fade to belonged to the previous one.
+    connect(this, &MpvObject::fileLoaded,
+            this, &MpvObject::cancelFadeToHere);
 
     connect(&NodeLoaderVerifier::instance(), &NodeLoaderVerifier::mainVideoLoadChanged, this, [this]() {
         if (m_playWhenNodesReady && nodesLoadReady()) {
@@ -422,6 +428,10 @@ bool MpvObject::pause() {
 }
 
 void MpvObject::setPause(bool value) {
+    // The user's play/pause while fading to here fades out or waits for the seek: stop it there.
+    if (!m_fthInternal && (m_fthStage == FadeToHereStage::FadeOut || m_fthStage == FadeToHereStage::Seek))
+        cancelFadeToHere();
+
     // Playback starts together on all nodes: until they have the main video loaded, a play is
     // held (see the mainVideoLoadChanged connection).
     if (!value && !nodesLoadReady()) {
@@ -437,8 +447,8 @@ void MpvObject::setPause(bool value) {
     setProperty(QStringLiteral("pause"), value);
     Q_EMIT pauseChanged();
 
-    // If playing again and no visibility -> Fade up
-    if (!value && (visibility() == 0)) {
+    // If playing again and no visibility -> Fade up (fade to here fades up itself)
+    if (!value && (visibility() == 0) && m_fthStage == FadeToHereStage::Idle) {
         Q_EMIT fadeImageUp();
     }
 }
@@ -557,6 +567,168 @@ void MpvObject::seek(int timeInSec) {
     setPause(true);
     command(QStringList() << QStringLiteral("seek") << QString::number(timeInSec) << QStringLiteral("exact"));
     SyncHelper::instance().variables.timeDirty = true;
+}
+
+// --- Fade to here ---------------------------------------------------------------------------
+
+bool MpvObject::fadeToHereActive() const {
+    return m_fthStage != FadeToHereStage::Idle;
+}
+
+void MpvObject::setFadeToHereStage(FadeToHereStage stage) {
+    const bool wasActive = fadeToHereActive();
+    m_fthStage = stage;
+    m_fthClock.start();
+    if (stage == FadeToHereStage::Idle) {
+        if (m_fthTimer)
+            m_fthTimer->stop();
+    } else {
+        if (!m_fthTimer) {
+            m_fthTimer = new QTimer(this);
+            m_fthTimer->setTimerType(Qt::PreciseTimer);
+            m_fthTimer->setInterval(15);
+            connect(m_fthTimer, &QTimer::timeout, this, &MpvObject::fadeToHereTick);
+        }
+        if (!m_fthTimer->isActive())
+            m_fthTimer->start();
+    }
+    if (wasActive != fadeToHereActive())
+        Q_EMIT fadeToHereActiveChanged();
+}
+
+void MpvObject::fadeToPosition(double seconds) {
+    const double length = duration();
+    if (!std::isfinite(seconds) || length <= 0.0 || !getProperty(QStringLiteral("seekable")).toBool())
+        return;
+    m_fthTarget = std::clamp(seconds, 0.0, std::max(0.0, length - 0.05));
+    sgct::Log::Info(std::format("Fade to here: {:.3f} s", m_fthTarget));
+
+    switch (m_fthStage) {
+    case FadeToHereStage::FadeOut:
+        return; // seeks to the new time when the fade out ends
+    case FadeToHereStage::Seek:
+        fadeToHereSeek(); // seeks again
+        return;
+    case FadeToHereStage::Idle: {
+        // Plays at the levels of now. Faded out already: at full again, also the volume when
+        // it was faded out with the picture (not a volume turned down on its own).
+        m_fthAudio = PlaybackSettings::fadeToHereAudio();
+        // Goes on as it was: playing, or paused at the new time.
+        m_fthWasPaused = pause();
+        const int visibilityNow = visibility();
+        const int volumeNow = volume();
+        m_fthVisibilityLevel = visibilityNow > 0 ? visibilityNow : 100;
+        m_fthVolumeLevel = volumeNow > 0 ? volumeNow : (visibilityNow == 0 ? 100 : 0);
+        break;
+    }
+    case FadeToHereStage::FadeIn:
+        break; // fades out from where the fade up is, then up to the same levels
+    }
+
+    Q_EMIT fadeToHereStarted();
+    // Fades to black whatever shows, the background too when the video is not fully visible.
+    m_fthFromBlack = std::clamp(SyncHelper::instance().variables.blackFade, 0.f, 1.f);
+    m_fthFromVolume = volume();
+    // A partly faded picture fades out in the same part of the time.
+    const qint64 fadeMs = std::max(0, PlaybackSettings::fadeToHereDuration());
+    m_fthStageMs = qint64(std::lround(fadeMs * double(m_fthFromBlack)));
+    if (m_fthFromBlack <= 0.f && (!m_fthAudio || m_fthFromVolume <= 0)) {
+        fadeToHereSeek();
+        return;
+    }
+    if (m_fthFromBlack <= 0.f)
+        m_fthStageMs = fadeMs; // only the volume fades out
+    setFadeToHereStage(FadeToHereStage::FadeOut);
+}
+
+void MpvObject::cancelFadeToHere() {
+    if (m_fthStage == FadeToHereStage::Idle)
+        return;
+    sgct::Log::Info("Fade to here: stopped");
+    setFadeToHereStage(FadeToHereStage::Idle);
+    // The black fade has no control of its own: a part faded to black goes on as the same
+    // visibility (the background may show through it then, as with any visibility).
+    const float black = std::clamp(SyncHelper::instance().variables.blackFade, 0.f, 1.f);
+    if (black < 1.f) {
+        setVisibility(int(std::lround(visibility() * black)));
+        SyncHelper::instance().variables.blackFade = 1.f;
+    }
+}
+
+void MpvObject::fadeToHereSeek() {
+    setFadeToHereStage(FadeToHereStage::Seek);
+    // All black: the visibility to play at can be set without being seen.
+    SyncHelper::instance().variables.blackFade = 0.f;
+    if (visibility() != m_fthVisibilityLevel)
+        setVisibility(m_fthVisibilityLevel);
+    if (m_fthAudio)
+        setVolume(0);
+    m_fthInternal = true;
+    setPause(true);
+    m_fthInternal = false;
+    // The nodes report back once their main video shows the target (see main.cpp); the target
+    // goes first, so a sync frame never carries the new id with an old target.
+    m_fthSeekId = NodeLoaderVerifier::instance().beginSeek(SyncHelper::instance().variables.syncOn);
+    SyncHelper::instance().variables.seekTarget = m_fthTarget;
+    SyncHelper::instance().variables.seekId = m_fthSeekId;
+    setPosition(m_fthTarget);
+}
+
+void MpvObject::fadeToHereFadeIn() {
+    m_fthFromBlack = std::clamp(SyncHelper::instance().variables.blackFade, 0.f, 1.f);
+    m_fthFromVolume = volume();
+    m_fthStageMs = std::max(0, PlaybackSettings::fadeToHereDuration());
+    // The stage first: playing at no visibility starts no fade of its own then (see setPause).
+    // Paused before the fade to here: stays paused, showing the new time.
+    setFadeToHereStage(FadeToHereStage::FadeIn);
+    if (!m_fthWasPaused) {
+        m_fthInternal = true;
+        setPause(false);
+        m_fthInternal = false;
+    }
+}
+
+void MpvObject::fadeToHereTick() {
+    const qint64 elapsed = m_fthClock.elapsed();
+    const double t = m_fthStageMs > 0 ? std::min(1.0, double(elapsed) / double(m_fthStageMs)) : 1.0;
+    switch (m_fthStage) {
+    case FadeToHereStage::Idle:
+        return;
+    case FadeToHereStage::FadeOut:
+        SyncHelper::instance().variables.blackFade = float(m_fthFromBlack * (1.0 - t));
+        if (m_fthAudio)
+            setVolume(int(std::lround(m_fthFromVolume * (1.0 - t))));
+        if (t >= 1.0)
+            fadeToHereSeek();
+        return;
+    case FadeToHereStage::Seek: {
+        // The master: done seeking and at the target (time-pos reads the target while seeking).
+        // A target past the last frame stops at the last frame.
+        const double target = std::min(m_fthTarget, duration());
+        const bool masterDone = elapsed >= 30 && !getProperty(QStringLiteral("seeking")).toBool()
+                                && std::abs(position() - target) <= 0.25;
+        const QStringList waiting = NodeLoaderVerifier::instance().seekWaiting();
+        if (masterDone && waiting.isEmpty()) {
+            sgct::Log::Info(std::format("Fade to here: master and nodes at {:.3f} s after {} ms", m_fthTarget, elapsed));
+            fadeToHereFadeIn();
+        } else if (elapsed >= PlaybackSettings::fadeToHereTimeout()) {
+            QStringList late = waiting;
+            if (!masterDone)
+                late.prepend(QStringLiteral("master"));
+            sgct::Log::Warning(std::format("Fade to here: no seek to {:.3f} s from {} after {} ms, playing anyway",
+                                           m_fthTarget, late.join(QStringLiteral(", ")).toStdString(), elapsed));
+            fadeToHereFadeIn();
+        }
+        return;
+    }
+    case FadeToHereStage::FadeIn:
+        SyncHelper::instance().variables.blackFade = float(m_fthFromBlack + (1.0 - m_fthFromBlack) * t);
+        if (m_fthAudio)
+            setVolume(int(std::lround(m_fthFromVolume + (m_fthVolumeLevel - m_fthFromVolume) * t)));
+        if (t >= 1.0)
+            setFadeToHereStage(FadeToHereStage::Idle);
+        return;
+    }
 }
 
 int MpvObject::volume() {

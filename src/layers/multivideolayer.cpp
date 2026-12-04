@@ -199,6 +199,18 @@ void MultiVideoLayer::setTimePause(bool paused, bool updateTime) {
     }
 }
 
+bool MultiVideoLayer::seekSettledAt(double target) {
+    if (!MultiVideoBaseLayer::seekSettledAt(target))
+        return false;
+    if (m_handler && m_handler->isActive()) {
+        for (const auto &sub : m_handler->subLayers()) {
+            if (sub && !sub->seekSettledAt(target))
+                return false;
+        }
+    }
+    return true;
+}
+
 void MultiVideoLayer::setEOFMode(int eofMode) {
     // Apply to base (parent) mpv instance for the master preview playback...
     MultiVideoBaseLayer::setEOFMode(eofMode);

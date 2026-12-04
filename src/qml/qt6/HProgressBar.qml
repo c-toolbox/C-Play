@@ -37,6 +37,12 @@ Slider {
     // The wanted picture could not be made (not a video ffmpeg can read, or no ffmpeg).
     readonly property bool previewMissing: !previewLoading && previewBack.status === Image.Error
                                            && String(previewBack.source) === String(previewDelay.wanted)
+    // Shows a "Fade to here" button under the time; a click asks for fadeToRequested(time).
+    property bool fadeToEnabled: false
+    // Shown on the button while the fade runs (a click still fades to the new time).
+    property bool fadeToActive: false
+
+    signal fadeToRequested(real time)
 
     // Asks for the picture at time, rounded to a pixel of the bar (at least a quarter second), so
     // the same spot gives the same picture from the cache.
@@ -122,72 +128,116 @@ Slider {
             height: parent.height
             width: root.visualPosition * parent.width
         }
-        ToolTip {
+        Popup {
             id: progressBarToolTip
 
             property real time: 0
 
-            delay: 0
-            timeout: -1
-            // Stays while the mouse is over the bar (or drags it), whether a picture is ready or not.
-            visible: progressBarMouseArea.containsMouse || root.pressed
+            // Stays while the mouse is over the bar (or drags it), whether a picture is ready or
+            // not, and while it is over the box itself: moving from the bar into the box keeps the
+            // time, for the "Fade to here" button. It goes a moment after the mouse left both.
+            // No gap to the bar and no padding outside the hover area: the mouse is over the bar
+            // or the box all the way to the button (the space around the box is inside it).
+            closePolicy: Popup.NoAutoClose
+            focus: false
+            modal: false
+            padding: 0
+            visible: progressBarMouseArea.containsMouse || root.pressed || previewHover.hovered || previewLinger.running
             // Above the bar when it has a picture box, below it with only the time.
-            y: root.previewActive ? -height - Kirigami.Units.smallSpacing : root.height
+            y: root.previewActive ? -height : root.height
 
-            contentItem: ColumnLayout {
-                spacing: Kirigami.Units.smallSpacing
+            contentItem: Item {
+                implicitHeight: previewColumn.implicitHeight + 2 * Kirigami.Units.smallSpacing
+                implicitWidth: previewColumn.implicitWidth + 2 * Kirigami.Units.smallSpacing
 
-                Rectangle {
-                    id: previewBox
+                HoverHandler {
+                    id: previewHover
 
-                    Layout.alignment: Qt.AlignHCenter
-                    Layout.preferredHeight: Math.round(root.previewWidth / root.previewAspect)
-                    Layout.preferredWidth: root.previewWidth
-                    color: "black"
-                    visible: root.previewActive
-
-                    Image {
-                        id: previewA
-
-                        anchors.fill: parent
-                        asynchronous: true
-                        fillMode: Image.PreserveAspectFit
-                        // The last picture, dimmed while the next one loads.
-                        opacity: root.previewSlow ? 0.5 : 1
-                        visible: root.previewFrontIsA && status === Image.Ready
-
-                        onStatusChanged: root.previewStatusChanged(previewA)
+                    onHoveredChanged: {
+                        if (hovered)
+                            previewLinger.stop();
+                        else
+                            previewLinger.restart();
                     }
-                    Image {
-                        id: previewB
+                }
 
-                        anchors.fill: parent
-                        asynchronous: true
-                        fillMode: Image.PreserveAspectFit
-                        opacity: root.previewSlow ? 0.5 : 1
-                        visible: !root.previewFrontIsA && status === Image.Ready
+                ColumnLayout {
+                    id: previewColumn
 
-                        onStatusChanged: root.previewStatusChanged(previewB)
-                    }
-                    BusyIndicator {
-                        anchors.centerIn: parent
-                        height: Kirigami.Units.iconSizes.medium
-                        running: visible
-                        visible: root.previewSlow
-                        width: height
+                    anchors.centerIn: parent
+                    spacing: Kirigami.Units.smallSpacing
+
+                    Rectangle {
+                        id: previewBox
+
+                        Layout.alignment: Qt.AlignHCenter
+                        Layout.preferredHeight: Math.round(root.previewWidth / root.previewAspect)
+                        Layout.preferredWidth: root.previewWidth
+                        color: "black"
+                        visible: root.previewActive
+
+                        Image {
+                            id: previewA
+
+                            anchors.fill: parent
+                            asynchronous: true
+                            fillMode: Image.PreserveAspectFit
+                            // The last picture, dimmed while the next one loads.
+                            opacity: root.previewSlow ? 0.5 : 1
+                            visible: root.previewFrontIsA && status === Image.Ready
+
+                            onStatusChanged: root.previewStatusChanged(previewA)
+                        }
+                        Image {
+                            id: previewB
+
+                            anchors.fill: parent
+                            asynchronous: true
+                            fillMode: Image.PreserveAspectFit
+                            opacity: root.previewSlow ? 0.5 : 1
+                            visible: !root.previewFrontIsA && status === Image.Ready
+
+                            onStatusChanged: root.previewStatusChanged(previewB)
+                        }
+                        BusyIndicator {
+                            anchors.centerIn: parent
+                            height: Kirigami.Units.iconSizes.medium
+                            running: visible
+                            visible: root.previewSlow
+                            width: height
+                        }
+                        Label {
+                            anchors.centerIn: parent
+                            color: "white"
+                            text: qsTr("No preview")
+                            visible: root.previewMissing && root.previewFront.status !== Image.Ready
+                        }
                     }
                     Label {
-                        anchors.centerIn: parent
-                        color: "white"
-                        text: qsTr("No preview")
-                        visible: root.previewMissing && root.previewFront.status !== Image.Ready
+                        Layout.alignment: Qt.AlignHCenter
+                        text: app.formatTime(progressBarToolTip.time)
+                    }
+                    Button {
+                        Layout.alignment: Qt.AlignHCenter
+                        focusPolicy: Qt.NoFocus
+                        icon.name: "media-seek-forward"
+                        text: root.fadeToActive ? qsTr("Fading…") : qsTr("Fade to here")
+                        visible: root.fadeToEnabled
+
+                        onClicked: root.fadeToRequested(progressBarToolTip.time)
+
+                        ToolTip.delay: Kirigami.Units.toolTipDelay
+                        ToolTip.text: qsTr("Fades to black, seeks here and fades up, playing or paused as before (Settings > Playback)")
+                        ToolTip.visible: hovered
                     }
                 }
-                Label {
-                    Layout.alignment: Qt.AlignHCenter
-                    text: app.formatTime(progressBarToolTip.time)
-                }
             }
+        }
+        Timer {
+            id: previewLinger
+
+            // Time to move the mouse from the bar into the box (or back), also a bit off the way.
+            interval: 500
         }
         Timer {
             id: previewDelay
@@ -219,8 +269,10 @@ Slider {
 
             onClicked: {}
             onEntered: {
+                previewLinger.stop();
                 progressBarToolTip.x = mouseX - (progressBarToolTip.width * 0.5);
             }
+            onExited: previewLinger.restart()
             onMouseXChanged: {
                 if (root.pressed)
                     return; // onMoved follows the drag

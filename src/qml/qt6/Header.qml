@@ -130,6 +130,7 @@ ToolBar {
             icon.name: "audio-volume-low"
 
             onClicked: {
+                mpv.cancelFadeToHere();
                 if (!volume_fade_down_animation.running && mpv.volume > 0) {
                     volume_fade_up_animation.to = mpv.volume;
                     volume_fade_down_animation.start();
@@ -146,6 +147,10 @@ ToolBar {
         VolumeSlider {
             id: volumeSlider
 
+            onPressedChanged: {
+                if (pressed)
+                    mpv.cancelFadeToHere();
+            }
             onValueChanged: {
                 if (value.toFixed(0) !== mpv.volume) {
                     mpv.volume = value.toFixed(0);
@@ -175,6 +180,7 @@ ToolBar {
             icon.name: "audio-volume-high"
 
             onClicked: {
+                mpv.cancelFadeToHere();
                 if (!volume_fade_up_animation.running && mpv.volume < 100) {
                     volume_fade_up_animation.start();
                     if (mpv.syncVolumeVisibilityFading && !visibility_fade_in_animation.running) {
@@ -268,6 +274,7 @@ ToolBar {
             icon.name: "view-hidden"
 
             onClicked: {
+                mpv.cancelFadeToHere();
                 if (!visibility_fade_out_animation.running) {
                     visibility_fade_out_animation.start();
                     if (mpv.syncVolumeVisibilityFading && !volume_fade_down_animation.running && mpv.volume > 0) {
@@ -284,6 +291,10 @@ ToolBar {
         VisibilitySlider {
             id: visibilitySlider
 
+            onPressedChanged: {
+                if (pressed)
+                    mpv.cancelFadeToHere();
+            }
             onValueChanged: {
                 if (value.toFixed(0) !== mpv.visibility) {
                     mpv.visibility = value.toFixed(0);
@@ -309,6 +320,7 @@ ToolBar {
             icon.name: "view-visible"
 
             onClicked: {
+                mpv.cancelFadeToHere();
                 if (!visibility_fade_in_animation.running) {
                     visibility_fade_in_animation.start();
                     if (mpv.syncVolumeVisibilityFading && !volume_fade_up_animation.running && mpv.volume < 100) {
@@ -339,6 +351,13 @@ ToolBar {
                 else if (!mpv.syncVolumeVisibilityFading && !fai_no_fade_sync.checked) {
                     fai_no_fade_sync.checked = true;
                 }
+            }
+            function onFadeToHereStarted() {
+                // Fade to here fades the picture and volume itself.
+                volume_fade_down_animation.stop();
+                volume_fade_up_animation.stop();
+                visibility_fade_out_animation.stop();
+                visibility_fade_in_animation.stop();
             }
             function onFadeImageDown() {
                 fade_image_out.clicked();
