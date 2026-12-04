@@ -15,6 +15,9 @@
     <entry name="RecentLoadedMediaFiles" type="StringList">
       <label>Recently loaded media files</label>
     </entry>
+    <entry name="RecentLoadedMediaLayouts" type="StringList">
+      <label>Stereo and grid mode last shown for each recent media file, as "stereo,grid,path"</label>
+    </entry>
     <entry name="RecentLoadedPlaylists" type="StringList">
       <label>Recently loaded playlists</label>
     </entry>

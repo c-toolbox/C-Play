@@ -300,7 +300,10 @@ bool MovieController::openRecentFile(const QString &path) {
     if (!m_mpv || path.isEmpty() || !(m_mpv->recentPlaylists().contains(path) || m_mpv->recentMediaFiles().contains(path)))
         return false;
     disconnect(m_pendingCue);
-    m_mpv->loadFile(path);
+    // A media file comes back with the stereo/grid mode it was last shown with. One with
+    // none remembered loads as it is, as the view has no open dialog to choose them in.
+    if (!m_mpv->loadRecentMediaFile(path))
+        m_mpv->loadFile(path);
     return true;
 }
 

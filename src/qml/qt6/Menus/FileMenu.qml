@@ -42,10 +42,7 @@ Menu {
             delegate: MenuItem {
                 text: modelData
 
-                onTriggered: {
-                    loadNotice.expect(modelData);
-                    mpv.loadFile(modelData);
-                }
+                onTriggered: window.openRecentMediaFile(modelData)
             }
 
             onObjectAdded: function(index, object) {

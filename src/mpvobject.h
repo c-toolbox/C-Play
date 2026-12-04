@@ -457,6 +457,13 @@ public:
     // Probes the video size of file off the GUI thread and emits gridModeProbed() with the
     // grid mode guessed from it, or -1 when the size gives no hint or guessing is turned off.
     Q_INVOKABLE void probeGridModeForFile(const QString &file);
+    // The stereo and grid mode last shown for a recent media file: {stereo, grid}, or an
+    // empty map when none is remembered for it.
+    Q_INVOKABLE QVariantMap recentMediaLayout(const QString &file) const;
+    // Loads a recent media file with the layout last shown for it. A playlist or C-Play
+    // file is loaded as it is (it has its own modes). Returns false, loading nothing, for
+    // a media file with no remembered layout.
+    Q_INVOKABLE bool loadRecentMediaFile(const QString &file);
     Q_INVOKABLE void loadMultiVideo(const QString &jsonPath, bool updateLastPlayedFile = true);
     // Adds the file at row index of the playlist, or appends it when index is out of range.
     // Returns the row the file landed on, or -1 when it could not be loaded.
@@ -645,6 +652,9 @@ private:
     int m_currentSectionsIndex;
     PlayListItemData::Section m_currentSection;
     QString m_loadedFileStructure;
+    // The standalone media file shown now, whose stereo/grid mode is remembered in the
+    // recent media list as it changes; empty for playlist items and C-Play files.
+    QString m_layoutRememberFile;
     QString m_separateAudioFile;
     QString m_multiVideoConfigPath;  // Stores cplaymulti file path for SaveAsCPlayFile dialog
     double m_startTime;
@@ -712,6 +722,12 @@ private:
 
     void loadTracks();
     void updateRecentLoadedMediaFiles(QString path);
+    // False for playlists and C-Play files, which carry their own stereo/grid mode.
+    static bool isPlainMediaFile(const QString &file);
+    // Saves the current stereo/grid mode for m_layoutRememberFile, if set.
+    void rememberMediaLayout();
+    // Drops remembered layouts of files no longer in the recent media list.
+    void pruneRecentMediaLayouts(QStringList layouts) const;
     void updateRecentLoadedPlaylists(QString path);
     QString md5(const QString &str);
 

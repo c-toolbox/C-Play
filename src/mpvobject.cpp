@@ -542,6 +542,7 @@ void MpvObject::togglePlayPause() {
 void MpvObject::clearRecentMediaFilelist() {
     QStringList empty;
     LocationSettings::setRecentLoadedMediaFiles(empty);
+    LocationSettings::setRecentLoadedMediaLayouts(empty);
     Q_EMIT recentMediaFilesChanged();
     LocationSettings::self()->save();
 }
@@ -975,6 +976,7 @@ void MpvObject::setStereoscopicMode(int value) {
     SyncHelper::instance().variables.stereoscopicMode = value;
     SyncHelper::instance().variables.mpvNeedSync = true;
     Q_EMIT stereoscopicModeChanged();
+    rememberMediaLayout();
 }
 
 int MpvObject::gridToMapOn() {
@@ -986,6 +988,7 @@ void MpvObject::setGridToMapOn(int value) {
         SyncHelper::instance().variables.gridToMapOn = value;
         SyncHelper::instance().variables.mpvNeedSync = true;
         Q_EMIT gridToMapOnChanged();
+        rememberMediaLayout();
     }
 }
 
@@ -1247,6 +1250,7 @@ void MpvObject::loadFile(const QString &file, bool updateLastPlayedFile, bool gu
         fileInfo.setFile(fileToLoad);
     }
 
+    m_layoutRememberFile.clear();
     m_playlistModel->setPlayingVideo(-1);
     m_currentSectionsIndex = -1;
     m_playSectionsModel->clear();
@@ -1312,6 +1316,12 @@ void MpvObject::loadFile(const QString &file, bool updateLastPlayedFile, bool gu
         if (updateLastPlayedFile) {
             LocationSettings::setLastPlayedFile(file);
             updateRecentLoadedMediaFiles(fileToLoad);
+            // Remember the layout it is shown with now; later stereo/grid changes
+            // (the open dialog, the grid guess, the menus) update it.
+            if (!Autosave::isAutosave(fileToLoad)) {
+                m_layoutRememberFile = fileToLoad;
+                rememberMediaLayout();
+            }
             LocationSettings::self()->save();
         } else {
             PlaylistSettings::setLastPlaylistIndex(m_playlistModel->getPlayingVideo());
@@ -1324,6 +1334,7 @@ void MpvObject::loadMultiVideo(const QString &jsonPath, bool updateLastPlayedFil
 #ifdef MULTI_VIDEO_LAYER
     const QString resolvedPath = PathUtils::checkAndCorrectPath(jsonPath, {});
     const QString path = resolvedPath.isEmpty() ? PathUtils::toLocalPath(jsonPath) : resolvedPath;
+    m_layoutRememberFile.clear();
     m_guessGridModeOnVideoReconfig = false;
     m_gridGuessPlaylistItem.clear();
 
@@ -1607,6 +1618,7 @@ void MpvObject::loadItem(int playListIndex, bool updateLastPlayedFile) {
     if (playListIndex < 0 || playListIndex >= m_playlistModel->getPlayListSize()) {
         return;
     }
+    m_layoutRememberFile.clear();
 
     try {
         QPointer<PlayListItem> item = m_playlistModel->getItem(playListIndex);
@@ -1676,6 +1688,7 @@ void MpvObject::loadItem(int playListIndex, bool updateLastPlayedFile) {
 }
 
 void MpvObject::loadItem(PlayListItemData itemData, bool updateLastPlayedFile, QString flag) {
+    m_layoutRememberFile.clear();
     try {
         m_guessGridModeOnVideoReconfig = false;
         m_gridGuessPlaylistItem.clear();
@@ -1756,6 +1769,12 @@ void MpvObject::loadItem(PlayListItemData itemData, bool updateLastPlayedFile, Q
         if (updateLastPlayedFile) {
             LocationSettings::setLastPlayedFile(itemData.filePath());
             updateRecentLoadedMediaFiles(itemData.filePath());
+            // A plain media file (not a C-Play file with its own modes) remembers the
+            // layout it is shown with, for opening it again from the recent list.
+            if (isPlainMediaFile(itemData.filePath()) && !Autosave::isAutosave(itemData.filePath())) {
+                m_layoutRememberFile = itemData.filePath();
+                rememberMediaLayout();
+            }
         } else {
             PlaylistSettings::setLastPlaylistIndex(m_playlistModel->getPlayingVideo());
             PlaylistSettings::self()->save();
@@ -2654,8 +2673,90 @@ void MpvObject::updateRecentLoadedMediaFiles(QString path) {
     if (recentMediaFiles.size() > 8)
         recentMediaFiles.pop_back();
     LocationSettings::setRecentLoadedMediaFiles(recentMediaFiles);
+    pruneRecentMediaLayouts(LocationSettings::recentLoadedMediaLayouts());
     Q_EMIT recentMediaFilesChanged();
     LocationSettings::self()->save();
+}
+
+namespace {
+// Remembered layouts are stored as "stereo,grid,path", the path last as it may hold commas.
+QString layoutEntryPath(const QString &entry) {
+    return entry.section(QLatin1Char(','), 2);
+}
+
+bool sameMediaPath(const QString &a, const QString &b) {
+    const QString pathA = QDir::cleanPath(PathUtils::toLocalPath(a));
+    const QString pathB = QDir::cleanPath(PathUtils::toLocalPath(b));
+#ifdef Q_OS_WIN
+    return pathA.compare(pathB, Qt::CaseInsensitive) == 0;
+#else
+    return pathA == pathB;
+#endif
+}
+} // namespace
+
+bool MpvObject::isPlainMediaFile(const QString &file) {
+    static const QStringList descriptionSuffixes = {QStringLiteral("cplayfile"), QStringLiteral("cplay_file"),
+        QStringLiteral("fdv"), QStringLiteral("playlist"), QStringLiteral("cplaylist"),
+        QStringLiteral("cplay_playlist"), QStringLiteral("cplay_list"), QStringLiteral("cplaymulti"),
+        QStringLiteral("cplaypres")};
+    const QString suffix = QFileInfo(PathUtils::toLocalPath(file)).suffix();
+    return !descriptionSuffixes.contains(suffix, Qt::CaseInsensitive);
+}
+
+void MpvObject::pruneRecentMediaLayouts(QStringList layouts) const {
+    const QStringList recentMediaFiles = LocationSettings::recentLoadedMediaFiles();
+    layouts.removeIf([&recentMediaFiles](const QString &entry) {
+        const QString path = layoutEntryPath(entry);
+        return std::none_of(recentMediaFiles.cbegin(), recentMediaFiles.cend(),
+            [&path](const QString &recent) { return sameMediaPath(recent, path); });
+    });
+    LocationSettings::setRecentLoadedMediaLayouts(layouts);
+}
+
+void MpvObject::rememberMediaLayout() {
+    if (m_layoutRememberFile.isEmpty())
+        return;
+    QStringList layouts = LocationSettings::recentLoadedMediaLayouts();
+    layouts.removeIf([this](const QString &entry) { return sameMediaPath(layoutEntryPath(entry), m_layoutRememberFile); });
+    layouts.push_front(QStringLiteral("%1,%2,%3").arg(stereoscopicMode()).arg(gridToMapOn()).arg(m_layoutRememberFile));
+    pruneRecentMediaLayouts(layouts);
+    LocationSettings::self()->save();
+}
+
+QVariantMap MpvObject::recentMediaLayout(const QString &file) const {
+    if (file.isEmpty())
+        return {};
+    const QStringList layouts = LocationSettings::recentLoadedMediaLayouts();
+    for (const QString &entry : layouts) {
+        if (!sameMediaPath(layoutEntryPath(entry), file))
+            continue;
+        bool stereoOk = false;
+        bool gridOk = false;
+        const int stereo = entry.section(QLatin1Char(','), 0, 0).toInt(&stereoOk);
+        const int grid = entry.section(QLatin1Char(','), 1, 1).toInt(&gridOk);
+        if (!stereoOk || !gridOk)
+            return {};
+        return {{QStringLiteral("stereo"), stereo}, {QStringLiteral("grid"), grid}};
+    }
+    return {};
+}
+
+bool MpvObject::loadRecentMediaFile(const QString &file) {
+    if (!isPlainMediaFile(file)) {
+        loadFile(file);
+        return true;
+    }
+    const QVariantMap layout = recentMediaLayout(file);
+    if (layout.isEmpty())
+        return false;
+    loadFile(file);
+    // Only when the file was found and loaded, else the modes would land on the file shown before.
+    if (!m_layoutRememberFile.isEmpty() && sameMediaPath(m_layoutRememberFile, file)) {
+        setStereoscopicMode(layout.value(QStringLiteral("stereo")).toInt());
+        setGridToMapOn(layout.value(QStringLiteral("grid")).toInt());
+    }
+    return true;
 }
 
 void MpvObject::updateRecentLoadedPlaylists(QString path) {

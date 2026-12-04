@@ -290,8 +290,10 @@ Kirigami.ApplicationWindow {
         && openFileExt != "cplaymulti"){
             openFileValuesDialogLabel.text = playerController.returnFileName(path.toString());
             newMediaFileToOpen = path;
+            openFileValuesDialog.loadSiblings = PlaylistSettings.loadSiblings;
             openFileValuesDialog.open();
-            if (fromDrop === true)
+            // A file with a remembered layout keeps it instead of a guess from the video size.
+            if (fromDrop === true && !openFileValuesDialog.layoutRemembered)
                 openFileValuesDialog.probeGridMode(path.toString());
         }
         else{
@@ -304,6 +306,27 @@ Kirigami.ApplicationWindow {
         mpv.focus = true;
         LocationSettings.fileDialogLastLocation = app.parentUrl(path);
         LocationSettings.save();
+    }
+
+    // File > Open Recent Media Files: the file comes back with the stereo/grid mode it was
+    // last shown with. One with none remembered asks for them in the open dialog, if
+    // that is turned on, as File > Open does.
+    function openRecentMediaFile(path) {
+        // The load is reported by an mpv event, handled after this function returns.
+        if (mpv.loadRecentMediaFile(path)) {
+            loadNotice.expect(path);
+            return;
+        }
+        if (!UserInterfaceSettings.mappingModeOnOpenFile) {
+            loadNotice.expect(path);
+            mpv.loadFile(path);
+            return;
+        }
+        openFileValuesDialogLabel.text = playerController.returnFileName(path);
+        newMediaFileToOpen = app.pathToUrl(path);
+        // Opened from the recent list as before, without the folder's other videos.
+        openFileValuesDialog.loadSiblings = false;
+        openFileValuesDialog.open();
     }
 
     Connections {
@@ -1234,6 +1257,10 @@ Kirigami.ApplicationWindow {
         property bool probingGrid: false
         property bool gridSuggested: false
         property bool gridChosenByUser: false
+        // The modes are preset from the layout last shown for the file, not the defaults.
+        property bool layoutRemembered: false
+        // Ok also loads the other videos in the file's folder (File > Open, not the recent list).
+        property bool loadSiblings: true
 
         function probeGridMode(path) {
             probedFile = path;
@@ -1393,14 +1420,18 @@ Kirigami.ApplicationWindow {
             probingGrid = false;
             gridSuggested = false;
             gridChosenByUser = false;
+            const layout = visible ? mpv.recentMediaLayout(newMediaFileToOpen.toString()) : ({});
+            layoutRemembered = layout.stereo !== undefined && layout.grid !== undefined;
+            const presetStereo = layoutRemembered ? layout.stereo : playerController.backgroundStereoMode();
+            const presetGrid = layoutRemembered ? layout.grid : playerController.backgroundGridMode();
             for (let i = 0; i < stereoscopicModeList.count; ++i) {
-                if (stereoscopicModeList.get(i).value === playerController.backgroundStereoMode()) {
+                if (stereoscopicModeList.get(i).value === presetStereo) {
                     stereoscopicMode.currentIndex = i;
                     break;
                 }
             }
             for (let i = 0; i < gridModeList.count; ++i) {
-                if (gridModeList.get(i).value === playerController.backgroundGridMode()) {
+                if (gridModeList.get(i).value === presetGrid) {
                     gridMode.currentIndex = i;
                     break;
                 }
@@ -1411,7 +1442,7 @@ Kirigami.ApplicationWindow {
             if (stereoscopicMode.currentIndex < 0 || gridMode.currentIndex < 0)
                 return;
             loadNotice.expect(newMediaFileToOpen);
-            openMediaFile(newMediaFileToOpen.toString(), true, PlaylistSettings.loadSiblings);
+            openMediaFile(newMediaFileToOpen.toString(), true, loadSiblings);
             mpv.stereoscopicMode = stereoscopicModeList.get(stereoscopicMode.currentIndex).value;
             mpv.gridToMapOn = gridModeList.get(gridMode.currentIndex).value;
             // the timer scrolls the playlist to the playing file
