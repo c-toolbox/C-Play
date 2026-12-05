@@ -668,6 +668,9 @@ public:
         double planeHeight;
         double planeElevation;
         double planeDistance;
+        double planeAzimuth;
+        double planeHorizontal;
+        double planeVertical;
         int planeConsiderAspectRatio;
         bool eqDirty;
         int eqContrast;
@@ -816,7 +819,10 @@ public:
         /*planeWidth*/ 0,
         /*planeHeight*/ 0,
         /*planeElevation*/ 0,
-        /*planeElevation*/ 0,
+        /*planeDistance*/ 0,
+        /*planeAzimuth*/ 0,
+        /*planeHorizontal*/ 0,
+        /*planeVertical*/ 0,
         /*planeConsiderAspectRatio*/ 0,
         /*eqDirty*/ false,
         /*eqContrast*/ 0,

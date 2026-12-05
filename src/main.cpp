@@ -415,6 +415,9 @@ static std::vector<std::byte> encode() {
             serializeObject(data, SyncHelper::instance().variables.planeHeight);
             serializeObject(data, SyncHelper::instance().variables.planeElevation);
             serializeObject(data, SyncHelper::instance().variables.planeDistance);
+            serializeObject(data, SyncHelper::instance().variables.planeAzimuth);
+            serializeObject(data, SyncHelper::instance().variables.planeHorizontal);
+            serializeObject(data, SyncHelper::instance().variables.planeVertical);
             serializeObject(data, SyncHelper::instance().variables.planeConsiderAspectRatio);
 
             SyncHelper::instance().variables.circularEnabled = GridSettings::circularEnabled();
@@ -825,6 +828,9 @@ static void decode(const std::vector<std::byte> &data) {
             deserializeObject(data, pos, SyncHelper::instance().variables.planeHeight);
             deserializeObject(data, pos, SyncHelper::instance().variables.planeElevation);
             deserializeObject(data, pos, SyncHelper::instance().variables.planeDistance);
+            deserializeObject(data, pos, SyncHelper::instance().variables.planeAzimuth);
+            deserializeObject(data, pos, SyncHelper::instance().variables.planeHorizontal);
+            deserializeObject(data, pos, SyncHelper::instance().variables.planeVertical);
             deserializeObject(data, pos, SyncHelper::instance().variables.planeConsiderAspectRatio);
 
             deserializeObject(data, pos, SyncHelper::instance().variables.circularEnabled);
@@ -1402,6 +1408,9 @@ static bool updateMasterNdiLayer(const glm::vec3 &rotXYZ, const glm::vec3 &trans
 
     masterNdiLayer->setPlaneDistance(SyncHelper::instance().variables.planeDistance);
     masterNdiLayer->setPlaneElevation(SyncHelper::instance().variables.planeElevation);
+    masterNdiLayer->setPlaneAzimuth(SyncHelper::instance().variables.planeAzimuth);
+    masterNdiLayer->setPlaneHorizontal(SyncHelper::instance().variables.planeHorizontal);
+    masterNdiLayer->setPlaneVertical(SyncHelper::instance().variables.planeVertical);
     masterNdiLayer->setPlaneSize(glm::vec2(float(SyncHelper::instance().variables.planeWidth),
                                            float(SyncHelper::instance().variables.planeHeight)),
                                  static_cast<uint8_t>(SyncHelper::instance().variables.planeConsiderAspectRatio));
@@ -1916,6 +1925,9 @@ static void postSyncPreDraw() {
                 continue;
             layer->setPlaneDistance(SyncHelper::instance().variables.planeDistance);
             layer->setPlaneElevation(SyncHelper::instance().variables.planeElevation);
+            layer->setPlaneAzimuth(SyncHelper::instance().variables.planeAzimuth);
+            layer->setPlaneHorizontal(SyncHelper::instance().variables.planeHorizontal);
+            layer->setPlaneVertical(SyncHelper::instance().variables.planeVertical);
             layer->setPlaneSize(planeSize, static_cast<uint8_t>(SyncHelper::instance().variables.planeConsiderAspectRatio));
         }
         // Only plane consideration for subtitle layer (as other plane parameters are set individually)

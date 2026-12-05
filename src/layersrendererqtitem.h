@@ -362,6 +362,10 @@ class LayersRendererQtItem : public QQuickItem {
     Q_PROPERTY(MpvObject* mpvObject READ mpvObject WRITE setMpvObject NOTIFY mpvObjectChanged)
     Q_PROPERTY(bool uiPopupOpen READ isUiPopupOpen WRITE setUiPopupOpen NOTIFY uiPopupOpenChanged)
     Q_PROPERTY(int selectedPlaneLayerIndex READ selectedPlaneLayerIndex NOTIFY planeSelectionChanged)
+    // When on, Ctrl/Alt/Shift+drag moves the main video (mpvObject) instead of the layer
+    // selected in the Layers panel: its plane placement, or its dome/sphere orientation.
+    // Main.qml sets it before each drag from UserInterfaceSettings.dragMovesMainVideo.
+    Q_PROPERTY(bool mainVideoDragTarget READ mainVideoDragTarget WRITE setMainVideoDragTarget NOTIFY mainVideoDragTargetChanged)
 
 #ifdef CLUX_SUPPORT
     // C-Lux preview overlay toggle + live frame (driven from the CLux UI / client).
@@ -439,6 +443,9 @@ public:
 
     int selectedPlaneLayerIndex() const;
 
+    bool mainVideoDragTarget() const;
+    void setMainVideoDragTarget(bool value);
+
     // Moving of 3D-grid layers in the view. The selected layer comes from the Layers panel
     // (setPlaneSelectionByIndex); no hit testing is done in the 3D view. subLayer > 0 selects
     // that sublayer (1-based, e.g. a duplicate) of the row instead of the row's own layer.
@@ -487,6 +494,7 @@ Q_SIGNALS:
     void mpvObjectChanged();
     void uiPopupOpenChanged();
     void planeSelectionChanged();
+    void mainVideoDragTargetChanged();
     // The requested snapshot, a null image when it could not be rendered.
     void snapshotReady(const QImage& image);
 
@@ -510,7 +518,8 @@ private:
 
     // Dragging helpers (GUI thread, pure CPU math on the live camera state).
     bool rayFromScreenPoint(float x, float y, QVector3D& origin, QVector3D& direction) const;
-    bool aimAtScreenPointLocked(const BaseLayer* layer, float x, float y, double& azimuthDeg, double& elevationDeg) const;
+    // Azimuth/elevation the pointer aims a plane at, for a plane at planeDistanceCm.
+    bool aimAtScreenPointLocked(double planeDistanceCm, float x, float y, double& azimuthDeg, double& elevationDeg) const;
     // Azimuth/elevation (dome frame) of the point where the view ray through a pixel meets a
     // sphere of radius radiusM around the dome centre (perspective camera).
     bool domeAnglesAtScreenPoint(float x, float y, double radiusM, double& azimuthDeg, double& elevationDeg) const;
@@ -526,13 +535,30 @@ private:
     bool selectedLayerStillValidLocked();
     // Pointer sensitivity for flat-layer drags in cm per pixel, derived from the camera FOV and
     // the plane's distance from it, so that resizing/distance drags track the pointer on screen.
-    double planeMoveCmPerPixelLocked() const;
-    // Screen-space projection (pixels per cm) of the selected plane's own horizontal and vertical
-    // axes, so horizontal/vertical move drags follow the pointer exactly regardless of the plane's
+    double planeMoveCmPerPixelLocked(double planeDistanceCm) const;
+    // Placement of a flat plane, as the renderer transforms it (angles in degrees, cm).
+    struct PlanePose {
+        double azimuth = 0.0;
+        double elevation = 0.0;
+        double roll = 0.0;
+        double horizontal = 0.0;
+        double vertical = 0.0;
+        double distance = 0.0;
+    };
+    // Screen-space projection (pixels per cm) of a plane's own horizontal and vertical axes, so
+    // horizontal/vertical move drags follow the pointer exactly regardless of the plane's
     // orientation (azimuth/elevation/roll) or the camera pose. Each pair gives the pointer delta
-    // (dx right, dy down) that a unit change of the parameter produces on screen. Caller holds the lock.
-    void planeMoveAxesLocked(double& rightPerCmH, double& downPerCmH,
+    // (dx right, dy down) that a unit change of the parameter produces on screen. circularLayer
+    // is the layer when it is mapped on the circular screen (its copies are considered), else
+    // null. Caller holds the lock when a layer is passed.
+    void planeMoveAxesLocked(const PlanePose& pose, const BaseLayer* circularLayer,
+                             double& rightPerCmH, double& downPerCmH,
                              double& rightPerCmV, double& downPerCmV) const;
+    // The main video (mpvObject) as drag target: its grid mode as rendered (grid 0 shows with
+    // the background grid on the master), and the drag start/continue for it (GUI thread).
+    int mainVideoGridMode() const;
+    bool beginMainVideoDrag(int action, float x, float y);
+    bool dragMainVideoTo(float x, float y);
 
     // 3D-grid layer selection and drag state (GUI thread only).
     std::shared_ptr<BaseLayer> m_selectedPlaneLayer;
@@ -541,6 +567,10 @@ private:
     std::weak_ptr<BaseLayer> m_poseEditLayer;
     int m_selectedPlaneIndex = -1;
     bool m_planeDragActive = false;
+    bool m_mainVideoDragTarget = false;
+    // True while a drag started with the main video as target runs (m_planeDragActive is set too).
+    bool m_mainVideoDragActive = false;
+    int m_mainVideoDragGrid = 0;   // main video grid mode at press time
     // Which layer-drag operation is active while m_planeDragActive (see the kDrag* values in
     // the .cpp): decides which grid parameters dragPlaneTo() updates. -1 when no drag.
     int m_planeDragAction = -1;

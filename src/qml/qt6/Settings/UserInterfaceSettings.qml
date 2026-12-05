@@ -75,6 +75,46 @@ SettingsBasePage {
                 width: 1
             }
             CheckBox {
+                checked: UserInterfaceSettings.showNavigationHint
+                text: qsTr("Show navigation hints when a plane, dome or sphere video is loaded")
+
+                onCheckedChanged: {
+                    UserInterfaceSettings.showNavigationHint = checked;
+                    UserInterfaceSettings.save();
+                }
+
+                ToolTip.text: qsTr("Shows at the bottom of the master view how to look around in the 3D views and how to move or turn the main video (not for pre-split files).")
+                ToolTip.visible: hovered
+            }
+            Item {
+                Layout.fillWidth: true
+            }
+
+            Item {
+                height: 1
+                width: 1
+            }
+            CheckBox {
+                checked: UserInterfaceSettings.dragMovesMainVideo
+                text: qsTr("Ctrl/Alt/Shift+drag moves the main video in the 3D master views")
+
+                onCheckedChanged: {
+                    UserInterfaceSettings.dragMovesMainVideo = checked;
+                    UserInterfaceSettings.save();
+                }
+
+                ToolTip.text: qsTr("A flat main video moves like a flat layer (operations chosen in the Presentation settings), a dome or sphere video turns with the pointer. While the Layers panel is shown with a layer selected, the drag moves that layer instead. Save the placement with Save As C-Play File.")
+                ToolTip.visible: hovered
+            }
+            Item {
+                Layout.fillWidth: true
+            }
+
+            Item {
+                height: 1
+                width: 1
+            }
+            CheckBox {
                 checked: UserInterfaceSettings.showSeekPreview
                 text: qsTr("Show a seek preview picture when hovering over the progress bar")
 

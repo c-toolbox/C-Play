@@ -134,6 +134,43 @@ bool PlayListItemData::saveOrientation() const {
     return m_saveOrientation;
 }
 
+PlayListItemData::PlanePlacement PlayListItemData::planePlacement() const {
+    return m_planePlacement;
+}
+
+bool PlayListItemData::savePlanePlacement() const {
+    return m_savePlanePlacement;
+}
+
+namespace {
+// The "plane" block of a C-Play file: where the main video plane is placed when the grid is
+// "plane". Keys match the plane values of flat layers in presentations.
+QJsonObject planePlacementToJson(const PlayListItemData::PlanePlacement &p) {
+    QJsonObject o;
+    o.insert(QStringLiteral("azimuth"), p.azimuth);
+    o.insert(QStringLiteral("elevation"), p.elevation);
+    o.insert(QStringLiteral("distance"), p.distance);
+    o.insert(QStringLiteral("horizontal"), p.horizontal);
+    o.insert(QStringLiteral("vertical"), p.vertical);
+    o.insert(QStringLiteral("width"), p.width);
+    o.insert(QStringLiteral("height"), p.height);
+    o.insert(QStringLiteral("size_from_video"), p.sizeFromVideo);
+    return o;
+}
+
+PlayListItemData::PlanePlacement planePlacementFromJson(const QJsonObject &o, PlayListItemData::PlanePlacement p) {
+    p.azimuth = o.value(QStringLiteral("azimuth")).toDouble(p.azimuth);
+    p.elevation = o.value(QStringLiteral("elevation")).toDouble(p.elevation);
+    p.distance = o.value(QStringLiteral("distance")).toDouble(p.distance);
+    p.horizontal = o.value(QStringLiteral("horizontal")).toDouble(p.horizontal);
+    p.vertical = o.value(QStringLiteral("vertical")).toDouble(p.vertical);
+    p.width = o.value(QStringLiteral("width")).toDouble(p.width);
+    p.height = o.value(QStringLiteral("height")).toDouble(p.height);
+    p.sizeFromVideo = std::clamp(o.value(QStringLiteral("size_from_video")).toInt(p.sizeFromVideo), 0, 2);
+    return p;
+}
+} // namespace
+
 QList<PlayListItemData::Section> PlayListItemData::sections() const {
     return m_sections;
 }
@@ -411,6 +448,46 @@ void PlayListItem::setSaveOrientation(bool value) {
     m_data.m_saveOrientation = value;
 }
 
+QVariantMap PlayListItem::planePlacement() const {
+    const auto &p = m_data.m_planePlacement;
+    return {{QStringLiteral("azimuth"), p.azimuth},
+            {QStringLiteral("elevation"), p.elevation},
+            {QStringLiteral("distance"), p.distance},
+            {QStringLiteral("horizontal"), p.horizontal},
+            {QStringLiteral("vertical"), p.vertical},
+            {QStringLiteral("width"), p.width},
+            {QStringLiteral("height"), p.height},
+            {QStringLiteral("sizeFromVideo"), p.sizeFromVideo}};
+}
+
+void PlayListItem::setPlanePlacement(const QVariantMap &values) {
+    auto &p = m_data.m_planePlacement;
+    p.azimuth = values.value(QStringLiteral("azimuth"), p.azimuth).toDouble();
+    p.elevation = values.value(QStringLiteral("elevation"), p.elevation).toDouble();
+    p.distance = values.value(QStringLiteral("distance"), p.distance).toDouble();
+    p.horizontal = values.value(QStringLiteral("horizontal"), p.horizontal).toDouble();
+    p.vertical = values.value(QStringLiteral("vertical"), p.vertical).toDouble();
+    p.width = values.value(QStringLiteral("width"), p.width).toDouble();
+    p.height = values.value(QStringLiteral("height"), p.height).toDouble();
+    p.sizeFromVideo = values.value(QStringLiteral("sizeFromVideo"), p.sizeFromVideo).toInt();
+}
+
+PlayListItemData::PlanePlacement PlayListItem::planePlacementData() const {
+    return m_data.m_planePlacement;
+}
+
+void PlayListItem::setPlanePlacementData(const PlayListItemData::PlanePlacement &values) {
+    m_data.m_planePlacement = values;
+}
+
+bool PlayListItem::savePlanePlacement() const {
+    return m_data.m_savePlanePlacement;
+}
+
+void PlayListItem::setSavePlanePlacement(bool value) {
+    m_data.m_savePlanePlacement = value;
+}
+
 bool PlayListItem::isPlaying() const {
     return m_data.m_isPlaying;
 }
@@ -590,6 +667,9 @@ QJsonDocument PlayListItem::asJSONPlayFileDocument(const QStringList &pathsToCon
         obj.insert(QStringLiteral("orientation"), rotationObj);
     }
 
+    if (m_data.m_savePlanePlacement && gridIdx == BaseLayer::GridMode::Plane)
+        obj.insert(QStringLiteral("plane"), planePlacementToJson(m_data.m_planePlacement));
+
     QJsonArray sectionsArray;
     for (int i = 0; i < m_data.m_sections.size(); i++) {
         QJsonObject item_data;
@@ -707,6 +787,9 @@ void PlayListItem::asJSON(QJsonObject& obj) {
         rotationObj.insert(QStringLiteral("roll"), m_data.m_rotateZ);
         obj.insert(QStringLiteral("orientation"), rotationObj);
     }
+
+    if (m_data.m_savePlanePlacement && gridIdx == BaseLayer::GridMode::Plane)
+        obj.insert(QStringLiteral("plane"), planePlacementToJson(m_data.m_planePlacement));
 
     QJsonArray sectionsArray;
     for (int i = 0; i < m_data.m_sections.size(); i++) {
@@ -941,6 +1024,12 @@ void PlayListItem::loadJSONPlayfile() {
         if (orientationObj.contains(QStringLiteral("roll")))
             setRotateZ(orientationObj.value(QStringLiteral("roll")).toDouble());
         setSaveOrientation(true);
+    }
+
+    if (obj.contains(QStringLiteral("plane")) && obj.value(QStringLiteral("plane")).isObject()) {
+        setPlanePlacementData(planePlacementFromJson(obj.value(QStringLiteral("plane")).toObject(),
+                                                     m_data.m_planePlacement));
+        setSavePlanePlacement(true);
     }
 
     if (obj.contains(QStringLiteral("stereoscopic"))) {

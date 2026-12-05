@@ -77,6 +77,15 @@
     <entry name="Plane_Distance_CM" type="double">
       <default>740</default>
     </entry>
+    <entry name="Plane_Azimuth_Degrees" type="double">
+      <default>0</default>
+    </entry>
+    <entry name="Plane_Horizontal_CM" type="double">
+      <default>0</default>
+    </entry>
+    <entry name="Plane_Vertical_CM" type="double">
+      <default>0</default>
+    </entry>
     <entry name="Plane_Horizontal_Range_CM" type="double">
       <default>5000</default>
     </entry>

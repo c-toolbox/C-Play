@@ -8,7 +8,7 @@ set(CPLAY_VERSION_MAJOR 2)
 set(CPLAY_VERSION_MINOR 4)
 set(CPLAY_VERSION_PATCH 1)
 set(CPLAY_VERSION_PR_NAME "Beta")
-set(CPLAY_VERSION_PR_VERS 10)
+set(CPLAY_VERSION_PR_VERS 11)
 
 qt_add_executable(${TARGET_NAME})
 set_compile_options(${TARGET_NAME})
@@ -462,6 +462,8 @@ set(QML_SRC_FILES
     qml/qt6/HProgressBar.qml
     qml/qt6/Header.qml
     qml/qt6/LoadNotice.qml
+    qml/qt6/NavigationHint.qml
+    qml/qt6/MainVideoResetButton.qml
     qml/qt6/NodeShutdownNotice.qml
     qml/qt6/MpvVideo.qml
     qml/qt6/Osd.qml

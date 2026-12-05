@@ -12,6 +12,7 @@
 #include <QJsonDocument>
 #include <QObject>
 #include <QString>
+#include <QVariantMap>
 #include <QtQml/qqmlregistration.h>
 
 class PlayListItemData {
@@ -59,6 +60,21 @@ public:
     double rotateY() const;
     double rotateZ() const;
     bool saveOrientation() const;
+    // Main video plane placement (grid mode plane), saved as the "plane" block of a C-Play
+    // file when savePlanePlacement is set. Sizes and offsets in cm, angles in degrees.
+    struct PlanePlacement {
+        double azimuth{0.0};
+        double elevation{0.0};
+        double distance{0.0};
+        double horizontal{0.0};
+        double vertical{0.0};
+        double width{0.0};
+        double height{0.0};
+        // 0 = width and height as given, 1 = width from the video, 2 = height from the video
+        int sizeFromVideo{0};
+    };
+    PlanePlacement planePlacement() const;
+    bool savePlanePlacement() const;
     QList<PlayListItemData::Section> sections() const;
 
     bool isPlaying() const;
@@ -86,6 +102,8 @@ public:
     double m_rotateY{0.0};
     double m_rotateZ{0.0};
     bool m_saveOrientation{false};
+    PlanePlacement m_planePlacement;
+    bool m_savePlanePlacement{false};
     int m_listStereoMode{0};
     bool m_useListStereoMode{false};
     int m_listGridMode{0};
@@ -209,6 +227,16 @@ public:
 
     Q_INVOKABLE bool saveOrientation() const;
     Q_INVOKABLE void setSaveOrientation(bool value);
+
+    // Main video plane placement as a map with the keys azimuth, elevation, distance,
+    // horizontal, vertical, width, height and sizeFromVideo (see PlayListItemData::PlanePlacement).
+    Q_INVOKABLE QVariantMap planePlacement() const;
+    Q_INVOKABLE void setPlanePlacement(const QVariantMap &values);
+    PlayListItemData::PlanePlacement planePlacementData() const;
+    void setPlanePlacementData(const PlayListItemData::PlanePlacement &values);
+
+    Q_INVOKABLE bool savePlanePlacement() const;
+    Q_INVOKABLE void setSavePlanePlacement(bool value);
 
     Q_INVOKABLE bool isPlaying() const;
     Q_INVOKABLE void setIsPlaying(bool isPlaying);

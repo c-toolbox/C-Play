@@ -1094,7 +1094,7 @@ bool LayersRendererQtItem::sphereDirectionAtPoint(float x, float y, QVector3D& d
     return true;
 }
 
-bool LayersRendererQtItem::aimAtScreenPointLocked(const BaseLayer* layer, float x, float y, double& azimuthDeg, double& elevationDeg) const {
+bool LayersRendererQtItem::aimAtScreenPointLocked(double planeDistanceCm, float x, float y, double& azimuthDeg, double& elevationDeg) const {
     if (m_renderAsSphere) {
         // Every direction is shown on the sphere surface, so the pointer aims along the one under it.
         QVector3D direction;
@@ -1112,7 +1112,7 @@ bool LayersRendererQtItem::aimAtScreenPointLocked(const BaseLayer* layer, float 
         directionToAngles(direction, azimuthDeg, elevationDeg);
         return true;
     }
-    return domeAnglesAtScreenPoint(x, y, layer->planeDistance() / 100.0, azimuthDeg, elevationDeg);
+    return domeAnglesAtScreenPoint(x, y, planeDistanceCm / 100.0, azimuthDeg, elevationDeg);
 }
 
 bool LayersRendererQtItem::domeAnglesAtScreenPoint(float x, float y, double radiusM, double& azimuthDeg, double& elevationDeg) const {
@@ -1228,12 +1228,12 @@ bool LayersRendererQtItem::selectedLayerStillValidLocked() {
     return valid;
 }
 
-double LayersRendererQtItem::planeMoveCmPerPixelLocked() const {
+double LayersRendererQtItem::planeMoveCmPerPixelLocked(double planeDistanceCm) const {
     // Sensitivity in cm per pixel, derived so the layer follows the pointer on screen:
     // one pixel subtends 2*tan(fov/2)/height radians at the plane's distance from the
     // camera (which sits at the dome centre). Fall back to the mesh radius when the
     // plane is placed at the centre.
-    const double distCm = std::abs(m_selectedPlaneLayer->planeDistance());
+    const double distCm = std::abs(planeDistanceCm);
     const double refDistCm = (distCm > 1e-6) ? distCm : m_meshRadius;
     const float fovDeg = (m_fieldOfView > 1.0f && m_fieldOfView < 179.0f) ? m_fieldOfView : 90.0f;
     const double hPx = std::max(1.0, static_cast<double>(height()));
@@ -1466,14 +1466,15 @@ QVariantMap LayersRendererQtItem::domeDirectionAtPoint(float x, float y) const {
     return result;
 }
 
-void LayersRendererQtItem::planeMoveAxesLocked(double& rightPerCmH, double& downPerCmH,
+void LayersRendererQtItem::planeMoveAxesLocked(const PlanePose& pose, const BaseLayer* circularLayer,
+                                               double& rightPerCmH, double& downPerCmH,
                                                double& rightPerCmV, double& downPerCmV) const {
     // Neutral fronto-parallel fallback (a plane facing the camera at the mesh radius): a
     // horizontal drag maps 1:1 to plane horizontal and a vertical drag to plane vertical.
     const float fovDeg = (m_fieldOfView > 1.0f && m_fieldOfView < 179.0f) ? m_fieldOfView : 90.0f;
     const double hPx = std::max(1.0, static_cast<double>(height()));
     const double wPx = std::max(1.0, static_cast<double>(width()));
-    const double distCm = std::abs(m_selectedPlaneLayer->planeDistance());
+    const double distCm = std::abs(pose.distance);
     const double refDistCm = (distCm > 1e-6) ? distCm : m_meshRadius;
     const double tanHalf = std::tan(fovDeg * kPi / 360.0);
     const double pxPerCm = hPx / (2.0 * tanHalf * refDistCm);
@@ -1488,15 +1489,15 @@ void LayersRendererQtItem::planeMoveAxesLocked(double& rightPerCmH, double& down
     QMatrix4x4 model;
     if (lens == Lens::Perspective)
         model.rotate(float(-m_meshAngle), 1.0f, 0.0f, 0.0f);
-    model.rotate(float(m_selectedPlaneLayer->planeAzimuth()), 0.0f, -1.0f, 0.0f);
-    model.rotate(float(m_selectedPlaneLayer->planeElevation()), 1.0f, 0.0f, 0.0f);
-    model.rotate(float(m_selectedPlaneLayer->planeRoll()), 0.0f, 0.0f, 1.0f);
-    model.translate(float(m_selectedPlaneLayer->planeHorizontal()) / 100.0f,
-                    float(m_selectedPlaneLayer->planeVertical()) / 100.0f,
-                    float(-m_selectedPlaneLayer->planeDistance()) / 100.0f);
+    model.rotate(float(pose.azimuth), 0.0f, -1.0f, 0.0f);
+    model.rotate(float(pose.elevation), 1.0f, 0.0f, 0.0f);
+    model.rotate(float(pose.roll), 0.0f, 0.0f, 1.0f);
+    model.translate(float(pose.horizontal) / 100.0f,
+                    float(pose.vertical) / 100.0f,
+                    float(-pose.distance) / 100.0f);
 
-    if (m_selectedPlaneLayer->circularPlaneActive()) {
-        QMatrix4x4 circularModel(glm::value_ptr(m_selectedPlaneLayer->circularPlaneModel(false)));
+    if (circularLayer) {
+        QMatrix4x4 circularModel(glm::value_ptr(circularLayer->circularPlaneModel(false)));
         model.setToIdentity();
         if (lens == Lens::Perspective) model.rotate(float(-m_meshAngle), 1, 0, 0);
         model *= circularModel.transposed();
@@ -1507,10 +1508,10 @@ void LayersRendererQtItem::planeMoveAxesLocked(double& rightPerCmH, double& down
         activeCameraMatrices(static_cast<float>(width()), static_cast<float>(height()),
                              viewMatrix, projectionMatrix);
 
-    if (m_selectedPlaneLayer->circularPlaneActive()) {
-        const auto mapping = m_selectedPlaneLayer->circularMapping();
-        const auto copies = cplay::circular::copies(m_selectedPlaneLayer->circularPlaneModel(false),
-                                                   m_selectedPlaneLayer->planeActualSize(), mapping.widthCm);
+    if (circularLayer) {
+        const auto mapping = circularLayer->circularMapping();
+        const auto copies = cplay::circular::copies(circularLayer->circularPlaneModel(false),
+                                                   circularLayer->planeActualSize(), mapping.widthCm);
         double best = std::numeric_limits<double>::max();
         for (const auto &copy : copies) {
             QMatrix4x4 candidate(glm::value_ptr(copy.model)); candidate = candidate.transposed();
@@ -1529,11 +1530,11 @@ void LayersRendererQtItem::planeMoveAxesLocked(double& rightPerCmH, double& down
     // per cm along each axis for the *active* projection, so the drag follows the pointer for any
     // plane orientation, camera pose, or lens (perspective, fisheye or sphere) without special-casing.
     QVector3D horizontalAxis(0.01f, 0, 0), verticalAxis(0, 0.01f, 0);
-    if (m_selectedPlaneLayer->circularPlaneActive()) {
+    if (circularLayer) {
         QMatrix4x4 orientation;
-        orientation.rotate(float(m_selectedPlaneLayer->planeAzimuth()), 0, -1, 0);
-        orientation.rotate(float(m_selectedPlaneLayer->planeElevation()), 1, 0, 0);
-        orientation.rotate(float(m_selectedPlaneLayer->planeRoll()), 0, 0, 1);
+        orientation.rotate(float(pose.azimuth), 0, -1, 0);
+        orientation.rotate(float(pose.elevation), 1, 0, 0);
+        orientation.rotate(float(pose.roll), 0, 0, 1);
         horizontalAxis = orientation.inverted().mapVector(horizontalAxis);
         verticalAxis = orientation.inverted().mapVector(verticalAxis);
     }
@@ -1554,7 +1555,202 @@ void LayersRendererQtItem::planeMoveAxesLocked(double& rightPerCmH, double& down
     downPerCmV = clampScale(double(cV.y() - c0.y()));
 }
 
+namespace {
+// Horizontal/vertical move operations: maps the pointer delta since press (dx right, dy down)
+// to new plane horizontal/vertical offsets (cm). The plane's own axes project onto the screen
+// as (hRx, hRy) for horizontal and (vRx, vRy) for vertical (pixels per cm); the delta is solved
+// for the parameter change that reproduces it, so the plane tracks the pointer for any
+// orientation. Only the axes the operation enables change.
+void solvePlaneMove(int action, double dx, double dy,
+                    double hRx, double hRy, double vRx, double vRy,
+                    double& newH, double& newV, bool& hEnabled, bool& vEnabled) {
+    hEnabled = (action == kDragMoveHorizontalVertical || action == kDragMoveHorizontalOnly);
+    vEnabled = (action == kDragMoveHorizontalVertical || action == kDragMoveVerticalOnly);
+    const double det = hRx * vRy - vRx * hRy;
+    if (hEnabled && vEnabled && std::abs(det) > 1e-9) {
+        // Exact 2x2 solve: both parameters free to match the pointer on screen.
+        newH += (vRy * dx - vRx * dy) / det;
+        newV += (hRx * dy - hRy * dx) / det;
+        return;
+    }
+    // One axis (or a degenerate projection): least-squares fit of the pointer delta onto
+    // each enabled axis independently.
+    if (hEnabled) {
+        const double nn = hRx * hRx + hRy * hRy;
+        if (nn > 1e-12)
+            newH += (hRx * dx + hRy * dy) / nn;
+    }
+    if (vEnabled) {
+        const double nn = vRx * vRx + vRy * vRy;
+        if (nn > 1e-12)
+            newV += (vRx * dx + vRy * dy) / nn;
+    }
+}
+} // namespace
+
+bool LayersRendererQtItem::mainVideoDragTarget() const {
+    return m_mainVideoDragTarget;
+}
+
+void LayersRendererQtItem::setMainVideoDragTarget(bool value) {
+    if (m_mainVideoDragTarget == value)
+        return;
+    if (m_planeDragActive)
+        endPlaneDrag();
+    m_mainVideoDragTarget = value;
+    Q_EMIT mainVideoDragTargetChanged();
+}
+
+int LayersRendererQtItem::mainVideoGridMode() const {
+    if (!m_mpvObject)
+        return 0;
+    // Same choice as renderMpvObject(): grid 0 shows with the background grid on the master.
+    int grid = m_mpvObject->gridToMapOn();
+    if (grid == 0)
+        grid = SyncHelper::instance().variables.gridToMapOnBg;
+    return grid;
+}
+
+bool LayersRendererQtItem::beginMainVideoDrag(int action, float x, float y) {
+    m_planeDragActive = false;
+    m_mainVideoDragActive = false;
+    MpvObject* mpv = m_mpvObject;
+    if (!mpv || LayersRendererQtItem::isShuttingDown())
+        return false;
+
+    const int grid = mainVideoGridMode();
+    if (grid == static_cast<int>(BaseLayer::GridMode::Plane)) {
+        // The same operations as flat layers, on the main video's plane values. The main video
+        // plane has no roll and no circular mapping.
+        const double startWidthCm = mpv->planeWidth();
+        const double startHeightCm = mpv->planeHeight();
+        if (action == kDragResizePlaneSize && (startWidthCm <= 0.0 || startHeightCm <= 0.0))
+            return false;   // no valid plane size yet: QML falls back to orbiting
+        double hitAz = 0.0, hitEl = 0.0;
+        if (!aimAtScreenPointLocked(mpv->planeDistance(), x, y, hitAz, hitEl))
+            return false;
+
+        // Grab offsets so the plane does not jump to the cursor on press.
+        m_grabAzimuthOffsetDeg = normalizeAngleDegrees(mpv->planeAzimuth() - hitAz);
+        m_grabElevationOffsetDeg = mpv->planeElevation() - hitEl;
+        m_planeDragStartHorizontalCm = mpv->planeHorizontal();
+        m_planeDragStartVerticalCm = mpv->planeVertical();
+        m_planeDragStartWidthCm = startWidthCm;
+        m_planeDragStartHeightCm = startHeightCm;
+        m_planeDragStartDistanceCm = mpv->planeDistance();
+        m_planeMoveCmPerPixel = planeMoveCmPerPixelLocked(mpv->planeDistance());
+
+        PlanePose pose;
+        pose.azimuth = mpv->planeAzimuth();
+        pose.elevation = mpv->planeElevation();
+        pose.horizontal = mpv->planeHorizontal();
+        pose.vertical = mpv->planeVertical();
+        pose.distance = mpv->planeDistance();
+        planeMoveAxesLocked(pose, nullptr,
+                            m_planeDragRightPerCmH, m_planeDragDownPerCmH,
+                            m_planeDragRightPerCmV, m_planeDragDownPerCmV);
+    } else if (grid == static_cast<int>(BaseLayer::GridMode::Dome)
+               || grid == static_cast<int>(BaseLayer::GridMode::Sphere_EQR)
+               || grid == static_cast<int>(BaseLayer::GridMode::Sphere_EAC)) {
+        // Dome/sphere: the orientation follows the pointer delta since press.
+        const QVector3D rot = mpv->rotate();
+        m_dragStartPitchDeg = rot.x();
+        m_dragStartYawDeg = rot.y();
+    } else {
+        return false;   // flat 2D video: nothing to move, QML falls back to orbiting
+    }
+
+    m_dragStartX = x;
+    m_dragStartY = y;
+    m_mainVideoDragGrid = grid;
+    m_planeDragAction = action;
+    m_mainVideoDragActive = true;
+    m_planeDragActive = true;
+    return true;
+}
+
+bool LayersRendererQtItem::dragMainVideoTo(float x, float y) {
+    MpvObject* mpv = m_mpvObject;
+    if (!mpv || LayersRendererQtItem::isShuttingDown())
+        return false;
+
+    if (m_mainVideoDragGrid != static_cast<int>(BaseLayer::GridMode::Plane)) {
+        // Same mapping as dome/sphere layers: X drag -> yaw, Y drag -> pitch for spheres;
+        // domes turn in yaw only.
+        const bool domeYawOnly = (m_mainVideoDragGrid == static_cast<int>(BaseLayer::GridMode::Dome));
+        const double newYaw = m_dragStartYawDeg - (x - m_dragStartX) * kDragDegreesPerPixel;
+        const double newPitch = domeYawOnly ? m_dragStartPitchDeg
+                                            : m_dragStartPitchDeg - (y - m_dragStartY) * kDragDegreesPerPixel;
+        QVector3D rot = mpv->rotate();
+        if (std::abs(newYaw - double(rot.y())) <= 1e-4 && std::abs(newPitch - double(rot.x())) <= 1e-4)
+            return false;
+        rot.setX(float(newPitch));
+        rot.setY(float(newYaw));
+        mpv->setRotate(rot);
+        return true;
+    }
+
+    switch (m_planeDragAction) {
+    case kDragMoveHorizontalVertical:
+    case kDragMoveHorizontalOnly:
+    case kDragMoveVerticalOnly: {
+        double newH = m_planeDragStartHorizontalCm;
+        double newV = m_planeDragStartVerticalCm;
+        bool hEnabled = false, vEnabled = false;
+        solvePlaneMove(m_planeDragAction, x - m_dragStartX, y - m_dragStartY,
+                       m_planeDragRightPerCmH, m_planeDragDownPerCmH,
+                       m_planeDragRightPerCmV, m_planeDragDownPerCmV,
+                       newH, newV, hEnabled, vEnabled);
+        const bool hChanged = hEnabled && std::abs(newH - mpv->planeHorizontal()) > 1e-4;
+        const bool vChanged = vEnabled && std::abs(newV - mpv->planeVertical()) > 1e-4;
+        if (hChanged)
+            mpv->setPlaneHorizontal(newH);
+        if (vChanged)
+            mpv->setPlaneVertical(newV);
+        return hChanged || vChanged;
+    }
+    case kDragResizePlaneSize: {
+        const double dyCm = (y - m_dragStartY) * m_planeMoveCmPerPixel;
+        const double factor = 1.0 + dyCm / m_planeDragStartHeightCm;
+        const double newW = std::clamp(m_planeDragStartWidthCm * factor, kPlaneSizeMinCm, kPlaneSizeMaxCm);
+        const double newH = std::clamp(m_planeDragStartHeightCm * factor, kPlaneSizeMinCm, kPlaneSizeMaxCm);
+        if (newW == mpv->planeWidth() && newH == mpv->planeHeight())
+            return false;
+        mpv->setPlaneWidth(newW, false);
+        mpv->setPlaneHeight(newH);   // emits planeChanged once for both
+        return true;
+    }
+    case kDragMovePlaneDistance: {
+        const double newDist = std::clamp(m_planeDragStartDistanceCm + (y - m_dragStartY) * m_planeMoveCmPerPixel,
+                                          kPlaneDistanceMinCm, kPlaneDistanceMaxCm);
+        if (std::abs(newDist - mpv->planeDistance()) <= 1e-4)
+            return false;
+        mpv->setPlaneDistance(newDist);
+        return true;
+    }
+    default: {   // aim operations
+        double targetAz = 0.0, targetEl = 0.0;
+        if (!aimAtScreenPointLocked(mpv->planeDistance(), x, y, targetAz, targetEl))
+            return false;
+        const bool azEnabled = (m_planeDragAction == kDragAimElevationAzimuth || m_planeDragAction == kDragAimAzimuthOnly);
+        const bool elEnabled = (m_planeDragAction == kDragAimElevationAzimuth || m_planeDragAction == kDragAimElevationOnly);
+        const double newAz = normalizeAngleDegrees(targetAz + m_grabAzimuthOffsetDeg);
+        const double newEl = targetEl + m_grabElevationOffsetDeg;
+        const bool azChanged = azEnabled && std::abs(newAz - mpv->planeAzimuth()) > 1e-4;
+        const bool elChanged = elEnabled && std::abs(newEl - mpv->planeElevation()) > 1e-4;
+        if (azChanged)
+            mpv->setPlaneAzimuth(newAz);
+        if (elChanged)
+            mpv->setPlaneElevation(newEl);
+        return azChanged || elChanged;
+    }
+    }
+}
+
 bool LayersRendererQtItem::beginLayerDrag(int action, float x, float y) {
+    if (m_mainVideoDragTarget)
+        return beginMainVideoDrag(action, x, y);
+    m_mainVideoDragActive = false;
     bool ok = false;
     double hitAz = 0.0, hitEl = 0.0;
     uint8_t mode = 0;
@@ -1573,7 +1769,7 @@ bool LayersRendererQtItem::beginLayerDrag(int action, float x, float y) {
                     m_poseEditLayer = m_selectedPlaneLayer;
                 }
                 // Flat layer: no hit testing, wherever the pointer is it aims at the layer.
-                ok = aimAtScreenPointLocked(m_selectedPlaneLayer.get(), x, y, hitAz, hitEl);
+                ok = aimAtScreenPointLocked(m_selectedPlaneLayer->planeDistance(), x, y, hitAz, hitEl);
                 startWidthCm = m_selectedPlaneLayer->circularPlaneActive()
                     ? m_selectedPlaneLayer->planeWidthDegrees() : m_selectedPlaneLayer->planeWidth();
                 startHeightCm = m_selectedPlaneLayer->planeHeight();
@@ -1616,8 +1812,16 @@ bool LayersRendererQtItem::beginLayerDrag(int action, float x, float y) {
         // Sensitivity in cm per pixel for the resize/distance drags, plus the screen-space
         // projection of the plane's own axes for the horizontal/vertical move drags, so the layer
         // follows the pointer exactly for any plane orientation or camera pose.
-        m_planeMoveCmPerPixel = planeMoveCmPerPixelLocked();
-        planeMoveAxesLocked(m_planeDragRightPerCmH, m_planeDragDownPerCmH,
+        m_planeMoveCmPerPixel = planeMoveCmPerPixelLocked(m_selectedPlaneLayer->planeDistance());
+        PlanePose pose;
+        pose.azimuth = m_selectedPlaneLayer->planeAzimuth();
+        pose.elevation = m_selectedPlaneLayer->planeElevation();
+        pose.roll = m_selectedPlaneLayer->planeRoll();
+        pose.horizontal = m_selectedPlaneLayer->planeHorizontal();
+        pose.vertical = m_selectedPlaneLayer->planeVertical();
+        pose.distance = m_selectedPlaneLayer->planeDistance();
+        planeMoveAxesLocked(pose, m_selectedPlaneLayer->circularPlaneActive() ? m_selectedPlaneLayer.get() : nullptr,
+                            m_planeDragRightPerCmH, m_planeDragDownPerCmH,
                             m_planeDragRightPerCmV, m_planeDragDownPerCmV);
     } else {
         // Sphere/dome: remember the press point and current rotation as the drag baseline.
@@ -1631,6 +1835,8 @@ bool LayersRendererQtItem::beginLayerDrag(int action, float x, float y) {
 }
 
 bool LayersRendererQtItem::dragPlaneTo(float x, float y) {
+    if (m_planeDragActive && m_mainVideoDragActive)
+        return dragMainVideoTo(x, y);
     if (!m_planeDragActive || !m_selectedPlaneLayer)
         return false;
 
@@ -1668,39 +1874,14 @@ bool LayersRendererQtItem::dragPlaneTo(float x, float y) {
         // Horizontal/vertical move operations: map the pointer delta since press to plane
         // horizontal/vertical offsets. The content follows the pointer — dragging right moves
         // the layer right, dragging up moves it upward (screen y points down).
-        const bool hEnabled = (m_planeDragAction == kDragMoveHorizontalVertical || m_planeDragAction == kDragMoveHorizontalOnly);
-        const bool vEnabled = (m_planeDragAction == kDragMoveHorizontalVertical || m_planeDragAction == kDragMoveVerticalOnly);
-
-        // The plane's own axes project onto the screen as (hRx, hRy) for horizontal and
-        // (vRx, vRy) for vertical (pixels per cm, dx right / dy down). Solve the pointer delta
-        // for the parameter change that reproduces it, so the layer tracks the pointer for any
-        // plane orientation instead of a single fixed cm-per-pixel scale.
-        const double dx = x - m_dragStartX;
-        const double dy = y - m_dragStartY;
-        const double hRx = m_planeDragRightPerCmH, vRx = m_planeDragRightPerCmV;
-        const double hRy = m_planeDragDownPerCmH, vRy = m_planeDragDownPerCmV;
-
+        // The plane's own axes as projected at press time decide the offsets (see solvePlaneMove).
         double newH = m_planeDragStartHorizontalCm;
         double newV = m_planeDragStartVerticalCm;
-        const double det = hRx * vRy - vRx * hRy;
-        if (hEnabled && vEnabled && std::abs(det) > 1e-9) {
-            // Exact 2x2 solve: both parameters free to match the pointer on screen.
-            newH += (vRy * dx - vRx * dy) / det;
-            newV += (hRx * dy - hRy * dx) / det;
-        } else {
-            // One axis (or a degenerate projection): least-squares fit of the pointer delta onto
-            // each enabled axis independently.
-            if (hEnabled) {
-                const double nn = hRx * hRx + hRy * hRy;
-                if (nn > 1e-12)
-                    newH += (hRx * dx + hRy * dy) / nn;
-            }
-            if (vEnabled) {
-                const double nn = vRx * vRx + vRy * vRy;
-                if (nn > 1e-12)
-                    newV += (vRx * dx + vRy * dy) / nn;
-            }
-        }
+        bool hEnabled = false, vEnabled = false;
+        solvePlaneMove(m_planeDragAction, x - m_dragStartX, y - m_dragStartY,
+                       m_planeDragRightPerCmH, m_planeDragDownPerCmH,
+                       m_planeDragRightPerCmV, m_planeDragDownPerCmV,
+                       newH, newV, hEnabled, vEnabled);
 
         const bool hChanged = hEnabled && std::abs(newH - m_selectedPlaneLayer->planeHorizontalForRendering(false)) > 1e-4;
         const bool vChanged = vEnabled && std::abs(newV - m_selectedPlaneLayer->planeVertical()) > 1e-4;
@@ -1753,7 +1934,7 @@ bool LayersRendererQtItem::dragPlaneTo(float x, float y) {
     }
     default: {   // aim operations (kDragAimElevationAzimuth is the default), or unknown values
         double targetAz = 0.0, targetEl = 0.0;
-        if (!aimAtScreenPointLocked(m_selectedPlaneLayer.get(), x, y, targetAz, targetEl))
+        if (!aimAtScreenPointLocked(m_selectedPlaneLayer->planeDistance(), x, y, targetAz, targetEl))
             return false;
 
         // Elevation & azimuth is the default; the other aim operations change only one of them
@@ -1790,6 +1971,7 @@ void LayersRendererQtItem::endPlaneDrag() {
         m_poseEditLayer.reset();
     }
     m_planeDragActive = false;
+    m_mainVideoDragActive = false;
     m_planeDragAction = -1;
 }
 
@@ -3463,8 +3645,11 @@ void LayersRendererQtOpenGLObject::renderMpvObject(MpvObject* mpv, int eyeMode, 
         // In fisheye mode the output is zenith-locked, so the dome tilt must not be applied.
         if (!lensProjection())
             planeTransform.rotate(-angle, 1, 0, 0);                                      // dome angle
+        planeTransform.rotate(float(mpv->planeAzimuth()), 0, -1, 0);                     // azimuth
         planeTransform.rotate(float(mpv->planeElevation()), 1, 0, 0);                    // elevation
-        planeTransform.translate(0.f, 0.f, float(-mpv->planeDistance()) / 100.f);        // distance
+        planeTransform.translate(float(mpv->planeHorizontal()) / 100.f,                  // offsets and distance
+                                 float(mpv->planeVertical()) / 100.f,
+                                 float(-mpv->planeDistance()) / 100.f);
 
         if (lensProjection()) {
             // The fisheye lens needs the plane in world space, without any camera.
@@ -3550,6 +3735,9 @@ void LayersRendererQtOpenGLObject::updateLayers() {
         layer->setPlaneSize(planeSize, static_cast<uint8_t>(SyncHelper::instance().variables.planeConsiderAspectRatio));
         layer->setPlaneElevation(SyncHelper::instance().variables.planeElevation);
         layer->setPlaneDistance(SyncHelper::instance().variables.planeDistance);
+        layer->setPlaneAzimuth(SyncHelper::instance().variables.planeAzimuth);
+        layer->setPlaneHorizontal(SyncHelper::instance().variables.planeHorizontal);
+        layer->setPlaneVertical(SyncHelper::instance().variables.planeVertical);
 
         if (!layer->hasPlane() || layer->needSync()) {
             layer->updatePlane();

@@ -54,6 +54,9 @@ SettingsBasePage {
                     mpv.planeHeight = GridSettings.plane_Height_CM;
                     mpv.planeElevation = GridSettings.plane_Elevation_Degrees;
                     mpv.planeDistance = GridSettings.plane_Distance_CM;
+                    mpv.planeAzimuth = GridSettings.plane_Azimuth_Degrees;
+                    mpv.planeHorizontal = GridSettings.plane_Horizontal_CM;
+                    mpv.planeVertical = GridSettings.plane_Vertical_CM;
                     planeHorizontalRangeBox.value = GridSettings.plane_Horizontal_Range_CM;
                     planeVerticalRangeBox.value = GridSettings.plane_Vertical_Range_CM;
                     mpv.planeConsiderAspectRatio = GridSettings.plane_Calculate_Size_Based_on_Video;
@@ -80,6 +83,9 @@ SettingsBasePage {
                     GridSettings.plane_Height_CM = mpv.planeHeight;
                     GridSettings.plane_Elevation_Degrees = mpv.planeElevation;
                     GridSettings.plane_Distance_CM = mpv.planeDistance;
+                    GridSettings.plane_Azimuth_Degrees = mpv.planeAzimuth;
+                    GridSettings.plane_Horizontal_CM = mpv.planeHorizontal;
+                    GridSettings.plane_Vertical_CM = mpv.planeVertical;
                     GridSettings.plane_Horizontal_Range_CM = planeHorizontalRangeBox.value;
                     GridSettings.plane_Vertical_Range_CM = planeVerticalRangeBox.value;
                     GridSettings.plane_Calculate_Size_Based_on_Video = mpv.planeConsiderAspectRatio;
@@ -169,16 +175,18 @@ SettingsBasePage {
             text: qsTr("Plane width:")
         }
         RowLayout {
-            DeferredSpinBox {
+            // The plane values follow the main video, also while it is dragged in the 3D view.
+            DecimalSpinBox {
                 id: planeWidthBox
 
                 enabled: mpv.planeConsiderAspectRatio !== 1
-                from: 0
-                stepSize: 1
-                to: 20000
-                Component.onCompleted: value = mpv.planeWidth
+                decimals: 1
+                realFrom: 0
+                realStepSize: 1
+                realTo: 20000
+                realValue: mpv.planeWidth
 
-                onValueChanged: mpv.planeWidth = value
+                onRealValueModified: (newValue) => mpv.planeWidth = newValue
             }
             LabelWithTooltip {
                 Layout.fillWidth: true
@@ -199,16 +207,17 @@ SettingsBasePage {
             text: qsTr("Plane height:")
         }
         RowLayout {
-            DeferredSpinBox {
+            DecimalSpinBox {
                 id: planeHeightBox
 
                 enabled: mpv.planeConsiderAspectRatio !== 2
-                from: 0
-                stepSize: 1
-                to: 20000
-                Component.onCompleted: value = mpv.planeHeight
+                decimals: 1
+                realFrom: 0
+                realStepSize: 1
+                realTo: 20000
+                realValue: mpv.planeHeight
 
-                onValueChanged: mpv.planeHeight = value
+                onRealValueModified: (newValue) => mpv.planeHeight = newValue
             }
             Label {
                 Layout.alignment: Qt.AlignLeft
@@ -237,14 +246,16 @@ SettingsBasePage {
             text: qsTr("Plane elevation:")
         }
         RowLayout {
-            DeferredSpinBox {
+            DecimalSpinBox {
                 id: planeElevationBox
 
-                from: 0
-                to: 360
-                value: mpv.planeElevation
+                decimals: 1
+                realFrom: -360
+                realStepSize: 1
+                realTo: 360
+                realValue: mpv.planeElevation
 
-                onValueChanged: mpv.planeElevation = value
+                onRealValueModified: (newValue) => mpv.planeElevation = newValue
             }
             Label {
                 Layout.alignment: Qt.AlignLeft
@@ -275,15 +286,16 @@ SettingsBasePage {
         RowLayout {
             Layout.columnSpan: 2
 
-            DeferredSpinBox {
+            DecimalSpinBox {
                 id: planeDistanceBox
 
-                from: 0
-                stepSize: 1
-                to: 20000
-                value: mpv.planeDistance
+                decimals: 1
+                realFrom: 0
+                realStepSize: 1
+                realTo: 20000
+                realValue: mpv.planeDistance
 
-                onValueChanged: mpv.planeDistance = value
+                onRealValueModified: (newValue) => mpv.planeDistance = newValue
             }
             LabelWithTooltip {
                 Layout.alignment: Qt.AlignLeft
@@ -292,6 +304,75 @@ SettingsBasePage {
                 text: {
                     qsTr("cm");
                 }
+            }
+        }
+        Label {
+            text: qsTr("Plane azimuth:")
+        }
+        RowLayout {
+            Layout.columnSpan: 2
+
+            DecimalSpinBox {
+                id: planeAzimuthBox
+
+                decimals: 1
+                realFrom: -180
+                realStepSize: 1
+                realTo: 180
+                realValue: mpv.planeAzimuth
+
+                onRealValueModified: (newValue) => mpv.planeAzimuth = newValue
+            }
+            Label {
+                Layout.alignment: Qt.AlignLeft
+                Layout.fillWidth: true
+                text: qsTr("degrees")
+            }
+        }
+        Label {
+            text: qsTr("Plane horizontal offset:")
+        }
+        RowLayout {
+            Layout.columnSpan: 2
+
+            DecimalSpinBox {
+                id: planeHorizontalBox
+
+                decimals: 1
+                realFrom: -20000
+                realStepSize: 1
+                realTo: 20000
+                realValue: mpv.planeHorizontal
+
+                onRealValueModified: (newValue) => mpv.planeHorizontal = newValue
+            }
+            Label {
+                Layout.alignment: Qt.AlignLeft
+                Layout.fillWidth: true
+                text: qsTr("cm")
+            }
+        }
+        Label {
+            text: qsTr("Plane vertical offset:")
+        }
+        RowLayout {
+            Layout.columnSpan: 2
+
+            DecimalSpinBox {
+                id: planeVerticalBox
+
+                decimals: 1
+                realFrom: -20000
+                realStepSize: 1
+                realTo: 20000
+                realValue: mpv.planeVertical
+
+                onRealValueModified: (newValue) => mpv.planeVertical = newValue
+            }
+            Label {
+                Layout.alignment: Qt.AlignLeft
+                Layout.fillWidth: true
+                text: qsTr("cm")
             }
         }
         Label {

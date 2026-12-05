@@ -634,6 +634,8 @@ Kirigami.ApplicationWindow {
             property real lastX: 0
             property real lastY: 0
             property bool layerDragChanged: false
+            // The committed layer drag moves the main video (see mainVideoDragTarget).
+            property bool dragMovesMainVideo: false
             // Which modifier was held when the current press started; decides between orbiting
             // and dragging the selected layer once the drag is committed, and which operation
             // (configured per modifier combo in the Presentation settings) that drag performs.
@@ -680,8 +682,13 @@ Kirigami.ApplicationWindow {
                     else if (shiftHeldAtPress)
                         action = PresentationSettings.shiftDragLayerAction;
                     if (action >= 0) {
+                        // The main video is moved (if allowed) unless the Layers panel is shown
+                        // with a layer selected.
+                        viewLayersIn3DRenderItem.mainVideoDragTarget = UserInterfaceSettings.dragMovesMainVideo
+                            && !(layers.visible && viewLayersIn3DRenderItem.selectedPlaneLayerIndex >= 0);
                         const started = viewLayersIn3DRenderItem.beginLayerDrag(action, pressX, pressY);
                         dragMode = started ? (ctrlHeldAtPress ? 3 : altHeldAtPress ? 4 : 5) : 2;
+                        dragMovesMainVideo = started && viewLayersIn3DRenderItem.mainVideoDragTarget;
                     } else {
                         dragMode = 2;
                     }
@@ -748,7 +755,8 @@ Kirigami.ApplicationWindow {
                 } else if (dragMode === 3 || dragMode === 4 || dragMode === 5) {
                     if (viewLayersIn3DRenderItem.dragPlaneTo(mouse.x, mouse.y))
                         layerDragChanged = true;
-                    refreshGridParamsDialog();
+                    if (!dragMovesMainVideo)
+                        refreshGridParamsDialog();
                 }
             }
 
@@ -762,9 +770,16 @@ Kirigami.ApplicationWindow {
                     viewLayersIn3DRenderItem.endPlaneDrag();
                 dragMode = 0;
                 if (wasLayerDrag && layerDragChanged) {
-                    app.slides.selected.setLayersNeedsSave(true);
-                    refreshGridParamsDialog();
+                    if (dragMovesMainVideo) {
+                        // The new plane placement/orientation can be saved into the C-Play file.
+                        if (!mpv.playSectionsModel.isEmpty())
+                            mpv.playSectionsModel.setCurrentEditItemIsEdited(true);
+                    } else {
+                        app.slides.selected.setLayersNeedsSave(true);
+                        refreshGridParamsDialog();
+                    }
                 }
+                dragMovesMainVideo = false;
             }
 
             // Dolly zoom along the camera's view axis (mouse wheel / touchpad scroll).
@@ -1061,6 +1076,26 @@ Kirigami.ApplicationWindow {
         anchors.horizontalCenter: mpv.horizontalCenter
         anchors.top: mpv.top
         anchors.topMargin: Kirigami.Units.largeSpacing
+    }
+
+    // Hints on how to navigate and move the main video when a file mapped on a plane, dome or
+    // sphere was loaded (unless turned off in the settings). Centered at the bottom of the main
+    // viewport.
+    NavigationHint {
+        id: navigationHint
+
+        anchors.horizontalCenter: mpv.horizontalCenter
+        anchors.bottom: mpv.bottom
+        anchors.bottomMargin: Kirigami.Units.gridUnit * 2
+    }
+
+    MainVideoResetButton {
+        id: mainVideoResetButton
+
+        anchors.right: mpv.right
+        anchors.bottom: mpv.bottom
+        anchors.rightMargin: Kirigami.Units.largeSpacing
+        anchors.bottomMargin: Kirigami.Units.gridUnit * 2
     }
 
     // Follows the nodes closing when C-Play quits, and reports nodes that closed on their

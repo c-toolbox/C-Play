@@ -121,6 +121,9 @@ MpvObject::MpvObject(QQuickItem *parent)
     m_planeHeight = GridSettings::plane_Height_CM();
     m_planeElevation = GridSettings::plane_Elevation_Degrees();
     m_planeDistance = GridSettings::plane_Distance_CM();
+    m_planeAzimuth = GridSettings::plane_Azimuth_Degrees();
+    m_planeHorizontal = GridSettings::plane_Horizontal_CM();
+    m_planeVertical = GridSettings::plane_Vertical_CM();
     m_planeConsiderAspectRatio = GridSettings::plane_Calculate_Size_Based_on_Video();
     updatePlane();
 
@@ -140,12 +143,18 @@ MpvObject::MpvObject(QQuickItem *parent)
     SyncHelper::instance().variables.planeHeight = m_planeHeight;
     SyncHelper::instance().variables.planeElevation = m_planeElevation;
     SyncHelper::instance().variables.planeDistance = m_planeDistance;
+    SyncHelper::instance().variables.planeAzimuth = m_planeAzimuth;
+    SyncHelper::instance().variables.planeHorizontal = m_planeHorizontal;
+    SyncHelper::instance().variables.planeVertical = m_planeVertical;
     SyncHelper::instance().variables.alpha = float(PlaybackSettings::visibility()) / 100.f;
    
     QString loadSubtitleInVidFolder = SubtitleSettings::loadSubtitleFileInVideoFolder() ? QStringLiteral("all") : QStringLiteral("no");
     setProperty(QStringLiteral("sub-auto"), loadSubtitleInVidFolder);
     setProperty(QStringLiteral("slang"), SubtitleSettings::preferredLanguage());
     SyncHelper::instance().variables.subtitleText = new TextLayer();
+    SyncHelper::instance().variables.subtitleText->setPlaneAzimuth(m_planeAzimuth);
+    SyncHelper::instance().variables.subtitleText->setPlaneHorizontal(m_planeHorizontal);
+    SyncHelper::instance().variables.subtitleText->setPlaneVertical(m_planeVertical);
     
     setProperty(QStringLiteral("volume-max"), QStringLiteral("100"));
     setProperty(QStringLiteral("keep-open"), QStringLiteral("yes"));
@@ -1110,7 +1119,10 @@ void MpvObject::setPlaneElevation(double value) {
     if (SyncHelper::instance().variables.subtitleText) {
         SyncHelper::instance().variables.subtitleText->setPlaneElevation(value + SubtitleSettings::subtitlePlaneElevationDegrees());
     }
+    const bool changed = m_planeElevation != value;
     m_planeElevation = value;
+    if (changed)
+        Q_EMIT planeChanged();
 }
 
 double MpvObject::planeDistance() {
@@ -1123,7 +1135,96 @@ void MpvObject::setPlaneDistance(double value) {
     if (SyncHelper::instance().variables.subtitleText) {
         SyncHelper::instance().variables.subtitleText->setPlaneDistance(value + SubtitleSettings::subtitlePlaneDistanceCM());
     }
+    const bool changed = m_planeDistance != value;
     m_planeDistance = value;
+    if (changed)
+        Q_EMIT planeChanged();
+}
+
+PlayListItemData::PlanePlacement MpvObject::currentPlanePlacement() const {
+    PlayListItemData::PlanePlacement p;
+    p.azimuth = m_planeAzimuth;
+    p.elevation = m_planeElevation;
+    p.distance = m_planeDistance;
+    p.horizontal = m_planeHorizontal;
+    p.vertical = m_planeVertical;
+    p.width = m_planeWidth;
+    p.height = m_planeHeight;
+    p.sizeFromVideo = m_planeConsiderAspectRatio;
+    return p;
+}
+
+void MpvObject::applyPlanePlacement(const PlayListItemData::PlanePlacement &p) {
+    setPlaneAzimuth(p.azimuth);
+    setPlaneElevation(p.elevation);
+    setPlaneDistance(p.distance);
+    setPlaneHorizontal(p.horizontal);
+    setPlaneVertical(p.vertical);
+    if (p.width > 0.0)
+        setPlaneWidth(p.width, false);
+    if (p.height > 0.0)
+        setPlaneHeight(p.height, false);
+    m_planeConsiderAspectRatio = p.sizeFromVideo;
+    Q_EMIT planeChanged();
+}
+
+void MpvObject::resetPlanePlacement() {
+    PlayListItemData::PlanePlacement p;
+    p.azimuth = GridSettings::plane_Azimuth_Degrees();
+    p.elevation = GridSettings::plane_Elevation_Degrees();
+    p.distance = GridSettings::plane_Distance_CM();
+    p.horizontal = GridSettings::plane_Horizontal_CM();
+    p.vertical = GridSettings::plane_Vertical_CM();
+    p.width = GridSettings::plane_Width_CM();
+    p.height = GridSettings::plane_Height_CM();
+    p.sizeFromVideo = GridSettings::plane_Calculate_Size_Based_on_Video();
+    applyPlanePlacement(p);
+}
+
+double MpvObject::planeAzimuth() {
+    return m_planeAzimuth;
+}
+
+void MpvObject::setPlaneAzimuth(double value) {
+    SyncHelper::instance().variables.planeAzimuth = value;
+    SyncHelper::instance().variables.mpvNeedSync = true;
+    // The subtitles stay on the main video plane: same azimuth and offsets.
+    if (SyncHelper::instance().variables.subtitleText)
+        SyncHelper::instance().variables.subtitleText->setPlaneAzimuth(value);
+    if (m_planeAzimuth == value)
+        return;
+    m_planeAzimuth = value;
+    Q_EMIT planeChanged();
+}
+
+double MpvObject::planeHorizontal() {
+    return m_planeHorizontal;
+}
+
+void MpvObject::setPlaneHorizontal(double value) {
+    SyncHelper::instance().variables.planeHorizontal = value;
+    SyncHelper::instance().variables.mpvNeedSync = true;
+    if (SyncHelper::instance().variables.subtitleText)
+        SyncHelper::instance().variables.subtitleText->setPlaneHorizontal(value);
+    if (m_planeHorizontal == value)
+        return;
+    m_planeHorizontal = value;
+    Q_EMIT planeChanged();
+}
+
+double MpvObject::planeVertical() {
+    return m_planeVertical;
+}
+
+void MpvObject::setPlaneVertical(double value) {
+    SyncHelper::instance().variables.planeVertical = value;
+    SyncHelper::instance().variables.mpvNeedSync = true;
+    if (SyncHelper::instance().variables.subtitleText)
+        SyncHelper::instance().variables.subtitleText->setPlaneVertical(value);
+    if (m_planeVertical == value)
+        return;
+    m_planeVertical = value;
+    Q_EMIT planeChanged();
 }
 
 int MpvObject::planeConsiderAspectRatio() {
@@ -1559,6 +1660,7 @@ void MpvObject::setLoadedAsCurrentEditItem() {
     newCurrentItem.setRotateX(m_rotate.x());
     newCurrentItem.setRotateY(m_rotate.y());
     newCurrentItem.setRotateZ(m_rotate.z());
+    newCurrentItem.setPlanePlacementData(currentPlanePlacement());
 
     // Set multi-video config file if we're in multi-video mode
     if (SyncHelper::instance().variables.multiVideoEnabled && !m_multiVideoConfigPath.isEmpty()) {
@@ -1761,6 +1863,17 @@ void MpvObject::loadItem(PlayListItemData itemData, bool updateLastPlayedFile, Q
         }
         else {
             setRotate(QVector3D(GridSettings::surfaceRotateX(), GridSettings::surfaceRotateY(), GridSettings::surfaceRotateZ()));
+        }
+
+        // A file with a saved plane placement puts the main video plane there. The next file
+        // without one goes back to the startup values from the grid settings, but plane values
+        // changed by hand are kept while no file placed the plane.
+        if (itemData.savePlanePlacement()) {
+            applyPlanePlacement(itemData.planePlacement());
+            m_planePlacedByFile = true;
+        } else if (m_planePlacedByFile) {
+            resetPlanePlacement();
+            m_planePlacedByFile = false;
         }
 
         if (itemData.eofMode() >= 0)

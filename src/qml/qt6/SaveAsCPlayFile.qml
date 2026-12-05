@@ -47,7 +47,37 @@ Kirigami.ApplicationWindow {
             multivideoJsonTextField.enabled = multivideoJsonCheckBox.checked;
             orientationCheckBox.checked = mpv.playSectionsModel.currentEditItem.saveOrientation();
             updateOrientationDisplay();
+            updatePlaneDisplay(true);
         }
+    }
+
+    // The main video plane placement (also changed by dragging it in the 3D view) is saved
+    // for the grid mode plane. It is ticked when the file had one or when it differs from the
+    // startup values in the grid settings.
+    function updatePlaneDisplay(initial) {
+        if (!hasCurrentEditItem() || gridModeToSaveComboBox.currentIndex < 0 || gridModeToSaveComboBox.currentIndex >= gridModeToSave.count)
+            return;
+        const isPlane = gridModeToSave.get(gridModeToSaveComboBox.currentIndex).value === 1;
+        const item = mpv.playSectionsModel.currentEditItem;
+        const p = item.planePlacement();
+        const differs = Math.abs(p.azimuth - GridSettings.plane_Azimuth_Degrees) > 0.001
+            || Math.abs(p.elevation - GridSettings.plane_Elevation_Degrees) > 0.001
+            || Math.abs(p.distance - GridSettings.plane_Distance_CM) > 0.001
+            || Math.abs(p.horizontal - GridSettings.plane_Horizontal_CM) > 0.001
+            || Math.abs(p.vertical - GridSettings.plane_Vertical_CM) > 0.001
+            || Math.abs(p.width - GridSettings.plane_Width_CM) > 0.001
+            || Math.abs(p.height - GridSettings.plane_Height_CM) > 0.001
+            || p.sizeFromVideo !== GridSettings.plane_Calculate_Size_Based_on_Video;
+        planeCheckBox.enabled = isPlane;
+        if (initial)
+            planeCheckBox.checked = isPlane && (item.savePlanePlacement() || differs);
+        else if (!isPlane)
+            planeCheckBox.checked = false;
+        planeValuesLabel.text = qsTr("Azimuth %1°, elevation %2°, distance %3 cm, offset %4/%5 cm, size %6×%7 cm")
+            .arg(p.azimuth.toFixed(1)).arg(p.elevation.toFixed(1)).arg(p.distance.toFixed(0))
+            .arg(p.horizontal.toFixed(0)).arg(p.vertical.toFixed(0))
+            .arg(p.width.toFixed(0)).arg(p.height.toFixed(0));
+        planeValuesLabel.visible = isPlane;
     }
 
     function updateOrientationDisplay() {
@@ -87,7 +117,7 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    height: 440
+    height: 470
     title: qsTr("Save As C-Play File")
     visible: false
     width: 600
@@ -333,6 +363,7 @@ Kirigami.ApplicationWindow {
                     mpv.playSectionsModel.currentEditItem.setGridToMapOn(model.get(index).value);
                 }
                 updateOrientationDisplay();
+                updatePlaneDisplay(false);
             }
         }
         CheckBox {
@@ -598,6 +629,33 @@ Kirigami.ApplicationWindow {
             Item {
                 Layout.fillWidth: true
             }
+        }
+        CheckBox {
+            id: planeCheckBox
+
+            checked: false
+            enabled: false
+            text: qsTr("")
+
+            onCheckedChanged: {
+                if (hasCurrentEditItem()) {
+                    mpv.playSectionsModel.currentEditItem.setSavePlanePlacement(checked);
+                }
+            }
+
+            ToolTip {
+                text: qsTr("Save where the main video plane is placed (grid mode plane) into the file")
+            }
+        }
+        Label {
+            text: qsTr("Save Plane Placement:")
+        }
+        Label {
+            id: planeValuesLabel
+
+            Layout.fillWidth: true
+            elide: Text.ElideRight
+            visible: false
         }
         Item {
             Layout.columnSpan: 3

@@ -91,6 +91,14 @@
       <label>Show a notice in the master view when a main video file has been loaded.</label>
       <default>true</default>
     </entry>
+    <entry name="DragMovesMainVideo" type="bool">
+      <label>In the 3D master views, Ctrl/Alt/Shift+drag moves the main video when no layer is selected in a shown Layers panel.</label>
+      <default>true</default>
+    </entry>
+    <entry name="ShowNavigationHint" type="bool">
+      <label>Show hints at the bottom of the master view on how to navigate and move a main video mapped on a plane, dome or sphere when it has been loaded.</label>
+      <default>true</default>
+    </entry>
     <entry name="ShowSeekPreview" type="bool">
       <label>Show a picture of the video when hovering over the progress bar.</label>
       <default>true</default>

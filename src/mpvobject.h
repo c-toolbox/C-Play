@@ -255,6 +255,24 @@ public:
                            WRITE setPlaneDistance
                                NOTIFY planeChanged)
 
+    // Main video plane placement beyond elevation/distance, like a flat layer's: azimuth
+    // (degrees, turning the plane around the dome's vertical axis) and horizontal/vertical
+    // offsets (cm) along the plane's own axes. Synced to the nodes with the other plane values.
+    Q_PROPERTY(double planeAzimuth
+                   READ planeAzimuth
+                       WRITE setPlaneAzimuth
+                           NOTIFY planeChanged)
+
+    Q_PROPERTY(double planeHorizontal
+                   READ planeHorizontal
+                       WRITE setPlaneHorizontal
+                           NOTIFY planeChanged)
+
+    Q_PROPERTY(double planeVertical
+                   READ planeVertical
+                       WRITE setPlaneVertical
+                           NOTIFY planeChanged)
+
     Q_PROPERTY(int planeConsiderAspectRatio
                    MEMBER m_planeConsiderAspectRatio
                        READ planeConsiderAspectRatio
@@ -426,6 +444,21 @@ public:
 
     double planeDistance();
     void setPlaneDistance(double value);
+
+    double planeAzimuth();
+    void setPlaneAzimuth(double value);
+
+    double planeHorizontal();
+    void setPlaneHorizontal(double value);
+
+    double planeVertical();
+    void setPlaneVertical(double value);
+
+    // Main video plane placement as saved in C-Play files: the current values, putting the
+    // plane at saved values, and back to the startup values of the grid settings.
+    PlayListItemData::PlanePlacement currentPlanePlacement() const;
+    void applyPlanePlacement(const PlayListItemData::PlanePlacement &placement);
+    Q_INVOKABLE void resetPlanePlacement();
 
     int planeConsiderAspectRatio();
     void setPlaneConsiderAspectRatio(int value);
@@ -642,6 +675,11 @@ private:
     double m_planeHeight;
     double m_planeElevation;
     double m_planeDistance;
+    double m_planeAzimuth = 0.0;
+    double m_planeHorizontal = 0.0;
+    double m_planeVertical = 0.0;
+    // True while the plane placement comes from the loaded C-Play file (see loadItem).
+    bool m_planePlacedByFile = false;
     int m_planeConsiderAspectRatio;
     int m_surfaceTransitionTime;
     bool m_surfaceTransitionOnGoing;
