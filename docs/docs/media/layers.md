@@ -37,6 +37,7 @@ The types available depend on the platform and the features enabled in your C-Pl
 | [WebRTC](#webrtc) | A live network feed served over WHEP | A WHEP URL |
 | [Stream](#stream) | Live camera or encoder feeds over SRT, RTSP, or other MPV inputs | A URL or predefined stream |
 | [YouTube](#youtube) | A single online video with recorded-video controls | A YouTube video URL |
+| [Web](#web) | A web page, such as a WebGL dome application, rendered as a layer (v2.4.1 Beta) | A page URL |
 | [Control](#control) | Playback, fades, loading, or orientation commands inside C-Play | An operation and parameter |
 | [REST](#rest) | HTTP or WebSocket commands to external systems | A saved command or custom request |
 | [TCP](#tcp) | Commands sent through persistent device connections | A saved TCP command |
@@ -202,6 +203,42 @@ An optional **yt-dlp format** string in [*Settings → Streaming*](/settings/str
 A per-layer options profile named **Youtube** (from `data/mpv-conf/youtube_youtube.json`) is available in the *Inspect* view options dropdown for cache/demuxer tuning.
 
 Cookies, authentication and age-restricted content are out of scope, as are channel and playlist URLs (single video URLs only).
+
+### Web
+
+*C-Play v2.4.1 Beta and newer.*
+
+A Web layer shows a web page as a layer, rendered offscreen with Qt WebEngine. Use it for browser-based content such as a WebGL dome application that draws a fisheye domemaster or an equirectangular frame, an HTML overlay, or an information page.
+
+When choosing *"Web"*, enter the page's **URL** and the **Page size** in pixels (default 2048 × 2048). The page size is the layer's texture size: square for a fisheye domemaster, 2:1 for equirectangular content. If you leave the title empty, it defaults to the page's host name. Choose the mapping that matches what the page draws.
+
+![Add Web layer](/assets/ui/layer_add_web.png)
+
+**On the nodes.** By default the master renders the page and streams it to the nodes with [Node stream](/playback/node-streaming), so every node shows the same frame. You can turn this off, with *Nodes read from original source* in the add dialog or the **Nodes** button in Inspect view later. Each node then renders the page itself: sharper and without stream delay, but each node runs its own browser, muted (only the master plays sound), and the URL has to be reachable from every node.
+
+**In Inspect view**, the toolbar has these Web layer controls:
+
+![Inspect view toolbar of a Web layer with Interact, Reload, Slide keys and Sync timing](/assets/ui/layer_view_web_toolbar.png)
+
+* **Interact** — Use the page with the mouse and keyboard in the preview; Esc stops. With Node stream the nodes show the result; nodes that render the page themselves get the same input. Keys the page does not use run C-Play's shortcuts.
+* **Reload** — Reloads the page, on the nodes too.
+* **Slide keys** — *Off*, *← →*, *PgUp PgDn* or *↑ ↓*. When on, stepping to the next or previous slide (keys, clicker, presenter view or remote) first sends that key to the page. The slide only changes when the page does not use the key, so a page with its own steps goes through them first. Alt+Right and Alt+Left step the slide without asking the page.
+* **Sync timing** — Shown when the nodes render the page themselves (**Nodes** off), and on by default. Keeps their copies in step even if the page was not written for C-Play: the page's clock (`performance.now`, `requestAnimationFrame`, `Date.now`) runs on C-Play's shared clock and starts on every node at the same moment, a little after the master has loaded the page; random numbers are the same on every node; and video, audio, CSS animations and the scroll position follow the master. Most animated pages stay within about a frame. Timers, web workers, iframes and data the page fetches itself are not synced. Changing it reloads the page.
+
+**Pages written for C-Play** can use `window.cplay`, which C-Play adds to every page:
+
+| | |
+| --- | --- |
+| `cplay.isMaster` | `true` on the master (and outside a cluster), `false` on the nodes |
+| `cplay.ready` | A promise, resolved once the shared clock is known (at most 2 s) |
+| `cplay.now()` | The presentation time in milliseconds, the same on every machine. Use it instead of `performance.now()` so all nodes animate alike |
+| `cplay.next()`, `cplay.previous()` | Step C-Play's slide (master only, while the layer is shown on the current slide) |
+| `cplay.sync(state)` | On the master: shares a JSON value with every machine's copy of the page |
+| `cplay.onSync(fn)` | Calls `fn(state)` on every machine, the master included, for each shared state, and right away with the newest one (also after a reload) |
+
+Pages that use `window.cplay` keep in step whether **Sync timing** is on or off.
+
+The Web layer needs a build with Qt WebEngine (CMake option `BUILD_CPLAY_WITH_WEB_LAYER`, on by default; it is left out when Qt WebEngine Quick is not found). When **Web** is missing from the type list, the build does not include it.
 
 ## Automation layers
 

@@ -24,6 +24,10 @@ These define the default plane geometry for flat media:
 * **Plane height** — Height of the plane in centimeters (default 740).
 * **Plane elevation** — Vertical tilt angle in degrees (default 39).
 * **Plane distance** — Distance from the camera in centimeters (default 740).
+* **Plane azimuth** (C-Play v2.4.1 Beta and newer) — Horizontal angle of the plane in degrees (default 0).
+* **Plane horizontal offset** / **Plane vertical offset** (C-Play v2.4.1 Beta and newer) — Moves the plane sideways and up or down, in centimeters (default 0).
+
+Dragging a flat main video in the 3D view changes its placement, which is synced to the nodes, and a C-Play file can save a placement of its own. While the main video is placed differently from the values saved for startup here, a **Reset video placement** button in the master view puts it back to them (**Reset video orientation** for dome and sphere videos). See [Moving the main video in the 3D view](/playback/views#moving-the-main-video-in-the-3d-view).
 * **Horizontal slider range** — Maximum horizontal range in centimeters for plane positioning (default 5000).
 * **Vertical slider range** — Maximum vertical range in centimeters for plane positioning (default 5000).
 

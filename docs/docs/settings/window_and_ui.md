@@ -61,9 +61,17 @@ A windowed node window that exactly covers its monitor, the usual borderless pro
 
 ### Open file behavior
 
-* **Show mapping mode on open file** — When opening non-`.cplayfile` files, prompt for the grid mapping mode to use (default on).
+* **Show mapping mode on open file** — When opening non-`.cplayfile` files, prompt for the grid mapping mode to use (default on). In C-Play v2.4.1 Beta and newer, a media file reopened from the recent list (*File → Open Recent* or the [movie view](/remote-control/web-views#loading-a-recent-playlist-or-media-file)) comes back with the stereo and grid mode it was last shown with, without the prompt. A recent file with no saved modes opens the prompt as before.
 * **Show a notice when a file is loaded** — After a main video file is loaded with *Open File*, drag and drop or the playlist (double-click, next/previous, or a playlist item loaded remotely), a notice at the top of the master view confirms the load (default on). It warns when the media visibility is 0% (with a button to fade it up) and, when the file is synced to cluster nodes, shows how many nodes have loaded it and which nodes failed or did not answer. The notice is not shown in fullscreen.
 * **Use native file/folder dialogs when available** — When opening file or folder dialog, the default is to use Windows native dialogs, but they can sometimes fail. C-Play handles this and launches the Qt/QML version if this happens. Clear this checkbox to always use the Qt/QML dialog.
+
+### Master view hints and seek preview
+
+These options are new in C-Play v2.4.1 Beta and are all on by default.
+
+* **Show navigation hints when a plane, dome or sphere video is loaded** — After a main video mapped on a plane, dome or sphere is loaded, a hint at the bottom of the master view shows how to look around in the 3D views and how to move or turn the video. It closes by itself after a few seconds, or with its close button. Not shown for pre-split files. See [Moving the main video in the 3D view](/playback/views#moving-the-main-video-in-the-3d-view).
+* **Ctrl/Alt/Shift+drag moves the main video in the 3D master views** — A flat main video moves like a flat layer, with the operations chosen in the [Presentation settings](/settings/presentation); a dome or sphere video turns with the pointer. While the Layers panel is shown with a layer selected, the drag moves that layer instead.
+* **Show a seek preview picture when hovering over the progress bar** — Shows a picture of the video at the time under the pointer, with the **Fade to here** button. See [Seek preview and Fade to here](/playback/control_media#seek-preview-and-fade-to-here-c-play-v241-beta-and-newer).
 
 ### Theme and appearance
 

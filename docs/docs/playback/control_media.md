@@ -32,6 +32,20 @@ The grid mapping button ![](/assets/icons/kstars_hgrid.svg) and stereoscopic mod
 
 *Note: You can force 3D content to be displayed as 2D by selecting the setting below in the stereoscopic mode drop-down menu.*
 
+### Seek preview and Fade to here (C-Play v2.4.1 Beta and newer)
+
+Hover over the progress bar in the footer to see a picture of the video at that time, with the time below it. The master makes the picture with ffmpeg from the keyframe at or before that time and keeps it for the next hover; the nodes are not involved. The timelines of the [movie view](/remote-control/web-views) show the same pictures. Turn the preview off with **Show a seek preview picture when hovering over the progress bar** in the [Window & UI settings](/settings/window_and_ui#master-view-hints-and-seek-preview).
+
+![Seek preview with Fade to here](/assets/ui/seek_preview.png)
+
+Click **Fade to here** in the preview to jump to that time without showing the jump:
+
+1. The media fades to black, and the volume fades with it.
+2. The master and all nodes seek to the new time. C-Play waits until each of them shows the new time, at most for the *longest seek wait*.
+3. Playback continues, playing or paused as before, and the media fades up again.
+
+The fade time, the longest seek wait and whether the volume fades too are set in the [Playback settings](/settings/playback#visibility-and-fading).
+
 ### Control what happens at "End of file" 
 
 When your video/audio has finished playing, you can set what happens at the "end of file".

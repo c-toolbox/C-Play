@@ -11,7 +11,7 @@ This might be the exact same file, which means all clients decode the complete v
 
 However, normally, for a high-resolution movie, *"pre-splitting"* is applied so the clients only decode the video content needed for that specific client.
 
-## ProRes, ProRes RAW and APV
+## ProRes, ProRes RAW and APV (C-Play v2.4.1 Beta and newer)
 
 Builds with the [Vulkan engine](/build/vulkan_engine) play these mezzanine codecs with Vulkan compute decoding and libplacebo, up to 8K: on the nodes' main video, in multi-video compositions, and in video layers. The master UI's main video stays on mpv. mpv plays their audio, for example a separate audio file. All other codecs play on mpv as before. `data/vulkan-engine-conf.json` decides which codecs use which engine.
 

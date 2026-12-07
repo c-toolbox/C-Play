@@ -43,7 +43,7 @@ By default, the camera starts at the centre of the rendered sphere/dome, looking
 |:---|:---|
 | **Left- or right-click + drag** | *Orbit* the camera. Dragging right/left turns the view horizontally, dragging up/down tilts it vertically. |
 | **Mouse wheel / touchpad scroll** | *Zoom* (dolly) along the view axis. Scrolling up moves the camera forward into the scene, scrolling down moves it back. The camera is kept inside the rendered sphere, so it cannot pass through the content surface. |
-| **Ctrl + left-click + drag** | *Manipulate the selected layer* with the operation configured for Ctrl in the [Presentation settings](/settings/presentation) (default: aim at pointer). Spheres rotate with the pointer (horizontal → yaw, vertical → pitch), domes horizontally only. With no layer selected it orbits like plain dragging. |
+| **Ctrl + left-click + drag** | *Manipulate the selected layer* with the operation configured for Ctrl in the [Presentation settings](/settings/presentation) (default: aim at pointer). Spheres rotate with the pointer (horizontal → yaw, vertical → pitch), domes horizontally only. With no layer selected it moves the [main video](#moving-the-main-video-in-the-3d-view) (C-Play v2.4.1 Beta and newer), or orbits like plain dragging when the main video is pre-split or main video dragging is off. |
 | **Alt + left-click + drag** | Same as Ctrl+drag, but using the operation configured for Alt in the [Presentation settings](/settings/presentation). |
 | **Shift + left-click + drag** | Same as Ctrl+drag, but using the operation configured for Shift in the [Presentation settings](/settings/presentation) (default: resize plane size). |
 | **Double-click** | *Reset the camera* back to its saved startup position and orientation (by default, the centre of the scene with no rotation). Zoom level and orbit rotation are both restored. |
@@ -52,7 +52,7 @@ A press only becomes a drag after the pointer has moved a few pixels, so a doubl
 
 #### Moving layers in the 3D view
 
-Ctrl, Alt and Shift + left-drag all manipulate the **selected layer** — flat (plane), dome or sphere. The [Layers](/playback/presentation) panel is the single source of truth for which layer is moved: select the layer row there first, then drag it in the 3D view with the modifier held down. If a plain 2D layer — or no layer at all — is selected, the modifier+drag falls back to orbiting the camera instead.
+Ctrl, Alt and Shift + left-drag all manipulate the **selected layer** — flat (plane), dome or sphere. The [Layers](/playback/presentation) panel is the single source of truth for which layer is moved: select the layer row there first, then drag it in the 3D view with the modifier held down. If a plain 2D layer is selected, the modifier+drag falls back to orbiting the camera instead. With no layer selected, it moves the main video (see below).
 
 Each modifier combo is independently assigned one of these operations in the [Presentation settings](/settings/presentation):
 
@@ -67,6 +67,23 @@ Sphere layers always rotate with the pointer movement since press regardless of 
 While dragging, the values are updated live and mirrored back to the grid parameters dialog and the Layers list. When you release the mouse, the change is marked for saving with the current slide.
 
 The mouse cursor indicates the current mode: an open hand while orbiting, a closed hand while manipulating a layer.
+
+#### Moving the main video in the 3D view
+
+*C-Play v2.4.1 Beta and newer.*
+
+The same modifier drags also move the **main video** when it is mapped on a plane, dome or sphere and no layer is selected in the Layers panel:
+
+* A **flat (plane) video** moves like a flat layer, with the operations chosen for Ctrl, Alt and Shift in the [Presentation settings](/settings/presentation). The drag changes its azimuth, elevation, horizontal and vertical offsets, size or distance, and the nodes follow.
+* A **dome video** turns around the dome (yaw). A **sphere video** turns with the pointer: left/right changes yaw, up/down pitch.
+
+While the Layers panel is shown with a layer selected, the drag moves that layer instead. Turn main video dragging off in the [Window & UI settings](/settings/window_and_ui#master-view-hints-and-seek-preview).
+
+![Main video moved in the 3D view, with the navigation hint and the reset button](/assets/ui/main_video_placement.png)
+
+When a plane, dome or sphere video is loaded, a **navigation hint** at the bottom of the master view lists the mouse actions for that grid mode. In the *Only the main video* mode, it suggests switching to a 3D view first. The hint closes after a few seconds; turn it off in the Window & UI settings.
+
+While the video is placed differently from the startup values in the [Grid settings](/settings/grid#plane-settings), a **Reset video placement** button (**Reset video orientation** for dome and sphere videos, which also stops a spin) appears in the bottom right corner of the master view. Exact plane values are in the Grid settings, and exact orientation values under [Spin & Move](/playback/spin). To keep the new placement with the file, save it with [Save As C-Play File](/media/cplayfile) and **Save Plane Placement** or **Save Orientation**.
 
 #### Field of view
 
