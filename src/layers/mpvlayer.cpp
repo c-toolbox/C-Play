@@ -13,6 +13,7 @@
 #include "track.h"
 #include "qthelper.h"
 #include "utils/framesynccontroller.h"
+#include "utils/streampageresolver.h"
 #include "utils/ytdlpresolver.h"
 #include <sgct/sgct.h>
 #include <cmath>
@@ -220,6 +221,30 @@ std::string mpvOptionsFilePath(const MpvLayer::mpvData& vd) {
     return path;
 }
 
+// on_load hook of stream layers: a web player page (".../index.html") is swapped for the
+// HLS/DASH address it plays, so mpv opens the stream instead of failing on the HTML. Runs
+// on the mpv event thread while mpv waits for the hook; every machine resolves it itself.
+static void resolveStreamPage(MpvLayer::mpvData& vd) {
+    vd.streamPageError.clear();
+    char* openName = mpv_get_property_string(vd.handle, "stream-open-filename");
+    if (!openName)
+        return;
+    const std::string url = openName;
+    mpv_free(openName);
+    if (!StreamPageResolver::mayBeWebPage(url))
+        return;
+
+    std::string error;
+    const std::string streamUrl = StreamPageResolver::findStreamUrl(url, error, &vd.terminate);
+    if (!streamUrl.empty()) {
+        sgct::Log::Info(std::format("Stream page '{}' plays '{}': opening that.", url, streamUrl));
+        mpv_set_property_string(vd.handle, "stream-open-filename", streamUrl.c_str());
+    } else if (!error.empty()) {
+        vd.streamPageError = error;
+        sgct::Log::Warning(std::format("Stream page '{}': {}.", url, error));
+    }
+}
+
 void on_mpv_events(MpvLayer::mpvData &vd, BaseLayer::RenderParams) {
     while (vd.handle) {
         const bool generalLoggingEnabled = SyncHelper::instance().variables.generalLoggingEnabled.load();
@@ -247,6 +272,18 @@ void on_mpv_events(MpvLayer::mpvData &vd, BaseLayer::RenderParams) {
             if (vd.audioEnabled) {
                 loadAudioId(vd);
                 mpv::qt::set_property(vd.handle, QStringLiteral("volume"), vd.volume, vd.loggingOn);
+            }
+            if (vd.isStream && !vd.isYoutube) {
+                // A stream path with a known duration is a finished recording (an HLS
+                // playlist with #EXT-X-ENDLIST, an MP4 over HTTP), not a live feed: untimed
+                // would play it at decoding speed until it holds the last frame. A live
+                // source (live HLS, RTSP, SRT, UDP) reports no duration and stays untimed.
+                double duration = 0.0;
+                const bool finite = mpv_get_property(vd.handle, "duration", MPV_FORMAT_DOUBLE, &duration) >= 0
+                    && duration > 0.0;
+                if (finite)
+                    sgct::Log::Info(std::format("Stream has a duration ({:.1f} s): playing it at normal speed, not untimed.", duration));
+                mpv::qt::set_property(vd.handle, QStringLiteral("untimed"), !finite, vd.loggingOn);
             }
             if (vd.fileLoadedCallback) {
                 vd.fileLoadedCallback(mpv::qt::get_property(vd.handle, QStringLiteral("video-codec")).toString().toStdString());
@@ -352,7 +389,9 @@ void on_mpv_events(MpvLayer::mpvData &vd, BaseLayer::RenderParams) {
             const char *errStr = errCode != 0 ? mpv_error_string(errCode) : nullptr;
             {
                 const std::lock_guard<std::mutex> lock(vd.loadStatusMutex);
-                if (isError) {
+                if (isError && !vd.streamPageError.empty()) {
+                    vd.pendingLoadError = vd.streamPageError;
+                } else if (isError) {
                     vd.pendingLoadError = errStr ? std::format("mpv load error: {}", errStr)
                                                  : std::string("mpv load error");
                 } else {
@@ -387,6 +426,16 @@ void on_mpv_events(MpvLayer::mpvData &vd, BaseLayer::RenderParams) {
             } else if (message->log_level == mpv_log_level::MPV_LOG_LEVEL_DEBUG) {
                 sgct::Log::Debug(message->text);
             }
+            break;
+        }
+
+        case MPV_EVENT_HOOK: {
+            mpv_event_hook *hook = reinterpret_cast<mpv_event_hook *>(event->data);
+            if (hook && strcmp(hook->name, "on_load") == 0 && !vd.terminate)
+                resolveStreamPage(vd);
+            // mpv waits for every registered hook until it is continued.
+            if (hook)
+                mpv_hook_continue(vd.handle, hook->id);
             break;
         }
 
@@ -492,6 +541,10 @@ bool initMPV(MpvLayer::mpvData& vd) {
         mpv::qt::set_property(vd.handle, QStringLiteral("profile"), QStringLiteral("low-latency"), vd.loggingOn);
         mpv::qt::set_property(vd.handle, QStringLiteral("untimed"), QStringLiteral(""), vd.loggingOn);
     }
+    // Stream layers accept a web player page as their path (resolveStreamPage()). Priority
+    // 5 runs before ytdl_hook's on_load (10); YouTube pages are left to it.
+    if (vd.isStream)
+        mpv_hook_add(vd.handle, 0, "on_load", 5);
 
     // Set audio properties
     if (vd.audioEnabled) {

@@ -8,7 +8,7 @@ set(CPLAY_VERSION_MAJOR 2)
 set(CPLAY_VERSION_MINOR 4)
 set(CPLAY_VERSION_PATCH 1)
 set(CPLAY_VERSION_PR_NAME "Beta")
-set(CPLAY_VERSION_PR_VERS 11)
+set(CPLAY_VERSION_PR_VERS 12)
 
 qt_add_executable(${TARGET_NAME})
 set_compile_options(${TARGET_NAME})
@@ -192,6 +192,8 @@ set(SOURCE_FILES
     utils/streampathsconfig.h
     utils/streampathresolver.cpp
     utils/streampathresolver.h
+    utils/streampageresolver.cpp
+    utils/streampageresolver.h
     utils/ytdlpresolver.cpp
     utils/ytdlpresolver.h
     utils/ytdlpmetadata.cpp

@@ -50,6 +50,9 @@ public:
         // Value of isYoutube when initMPV() ran. ytdl_hook script-opts are pre-init only,
         // so switching a live layer to/from a YouTube URL cannot fully re-configure mpv.
         bool isYoutubeAtInit = false;
+        // Why the stream layer's web page gave no stream address (set in the on_load hook,
+        // read on END_FILE; both on the mpv event thread). Empty when no page was involved.
+        std::string streamPageError;
         bool supportVideo = true;
         // Written by the mpv event thread (track-list changes) and read by the GUI thread.
         std::mutex tracksMutex;

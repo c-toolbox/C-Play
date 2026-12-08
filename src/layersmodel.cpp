@@ -15,6 +15,8 @@
 #include "subtitlesettings.h"
 #include "utils/pathutils.h"
 #include "utils/texturesubdivision.h"
+#include "utils/streampageresolver.h"
+#include "utils/ytdlpresolver.h"
 #ifdef NDI_SUPPORT
 #include <ndi/ndilayer.h>
 #endif
@@ -70,6 +72,7 @@
 #include <cmath>
 #include <limits>
 #include <vector>
+#include <thread>
 
 namespace {
 
@@ -232,6 +235,7 @@ LayersModel::LayersModel(QObject *parent)
 }
 
 LayersModel::~LayersModel() {
+    m_urlChecksCancel->store(true);
     std::lock_guard<std::recursive_mutex> layersLock(m_layersMutex);
     for (const auto &entry : m_layers) {
         if (entry.first)
@@ -1084,6 +1088,129 @@ int LayersModel::addLayerBasedOnMime(QUrl fileUrl) {
     }
 
     return layerIdx;
+}
+
+namespace {
+
+// Layer type for media of this content type or file type taken from a web address:
+// STREAM for video, audio and HLS/DASH manifests; INVALID otherwise.
+int streamTypeForWebMedia(const QString& mimeType) {
+    if (mimeType.startsWith(QStringLiteral("video/")) || mimeType.startsWith(QStringLiteral("audio/"))
+        || mimeType.contains(QStringLiteral("mpegurl")) || mimeType == QStringLiteral("application/dash+xml"))
+        return BaseLayer::LayerType::STREAM;
+    return BaseLayer::LayerType::INVALID;
+}
+
+// Images and PDFs from the web have no layer type: Image and PDF layers open local files,
+// which the nodes would not have.
+bool isUnsupportedWebMedia(const QString& mimeType) {
+    return mimeType.startsWith(QStringLiteral("image/")) || mimeType == QStringLiteral("application/pdf");
+}
+
+// Layer title for a web address: the last part of its path that says something (not
+// "index.html" or "player"), else the host.
+QString titleForWebUrl(const QUrl& url) {
+    static const QSet<QString> generic = {
+        QStringLiteral("index"), QStringLiteral("default"), QStringLiteral("player"), QStringLiteral("embed"),
+        QStringLiteral("live"), QStringLiteral("play"), QStringLiteral("stream"), QStringLiteral("playlist"),
+        QStringLiteral("master"), QStringLiteral("manifest")};
+    const QStringList parts = url.path(QUrl::FullyDecoded).split(QLatin1Char('/'), Qt::SkipEmptyParts);
+    for (qsizetype i = parts.size() - 1; i >= 0; --i) {
+        QString name = parts.at(i);
+        const qsizetype dot = name.lastIndexOf(QLatin1Char('.'));
+        if (dot > 0)
+            name.truncate(dot);
+        if (!name.isEmpty() && !generic.contains(name.toLower()))
+            return name;
+    }
+    return url.host();
+}
+
+} // namespace
+
+bool LayersModel::isWebUrl(const QUrl& url) {
+    const QString scheme = url.scheme().toLower();
+    return url.isValid() && !url.host().isEmpty()
+        && (scheme == QStringLiteral("http") || scheme == QStringLiteral("https"));
+}
+
+int LayersModel::addUrlLayer(const QUrl& url, int type, int insertAt) {
+    std::lock_guard<std::recursive_mutex> layersLock(m_layersMutex);
+    const QString title = type == BaseLayer::LayerType::YOUTUBE ? QStringLiteral("YouTube") : titleForWebUrl(url);
+    int idx = addLayer(title, type, url.toString(QUrl::FullyEncoded),
+        PresentationSettings::defaultStereoModeForLayers(), PresentationSettings::defaultGridModeForLayers());
+    if (idx >= 0 && insertAt >= 0) {
+        const int target = std::clamp(insertAt, 0, rowCount() - 1);
+        if (target != idx) {
+            moveLayer(idx, target);
+            idx = target;
+        }
+    }
+    return idx;
+}
+
+int LayersModel::addLayerForUrl(const QUrl& url, int insertAt) {
+    if (!isWebUrl(url))
+        return -1;
+    const std::string urlString = url.toString(QUrl::FullyEncoded).toStdString();
+#ifdef YOUTUBE_LAYER
+    if (YtdlpResolver::isYouTubeUrl(urlString))
+        return addUrlLayer(url, BaseLayer::LayerType::YOUTUBE, insertAt);
+#endif
+
+    // What the file name tells. Transport streams are named here: freedesktop also maps
+    // .ts to Qt Linguist files.
+    const QString fileName = url.fileName();
+    const QString suffix = QFileInfo(fileName).suffix().toLower();
+    static const QSet<QString> streamSuffixes = {
+        QStringLiteral("m3u8"), QStringLiteral("mpd"), QStringLiteral("ts"), QStringLiteral("m2ts"),
+        QStringLiteral("mts"), QStringLiteral("flv")};
+    const QMimeType mime = QMimeDatabase().mimeTypeForFile(fileName, QMimeDatabase::MatchExtension);
+    if (streamSuffixes.contains(suffix) || streamTypeForWebMedia(mime.name()) == BaseLayer::LayerType::STREAM)
+        return addUrlLayer(url, BaseLayer::LayerType::STREAM, insertAt);
+    if (isUnsupportedWebMedia(mime.name()))
+        return -1;
+
+    // A web page, or nothing to tell from the name: ask the server in the background. The
+    // model may be gone by then (guard), and its destruction stops the downloads (cancel).
+    const QPointer<LayersModel> guard(this);
+    const std::shared_ptr<std::atomic_bool> cancel = m_urlChecksCancel;
+    std::thread([guard, cancel, url, urlString, insertAt]() {
+        const StreamPageResolver::PageCheck check = StreamPageResolver::checkPage(urlString, cancel.get());
+        QMetaObject::invokeMethod(QCoreApplication::instance(), [guard, url, insertAt, check]() {
+            if (!guard)
+                return;
+            int type = BaseLayer::LayerType::INVALID;
+            QString reason = QString::fromStdString(check.error);
+            const QString contentType = QString::fromStdString(check.contentType);
+            if (!check.streamUrl.empty()) {
+                type = BaseLayer::LayerType::STREAM;
+            } else if (check.isPage) {
+#ifdef WEB_LAYER
+                type = BaseLayer::LayerType::WEB;
+#endif
+            } else if (!check.downloadFailed) {
+                // Not a page: the server's content type decides. Servers often call video
+                // "application/octet-stream".
+                type = streamTypeForWebMedia(contentType);
+                if (type == BaseLayer::LayerType::INVALID && !isUnsupportedWebMedia(contentType)
+                    && (contentType.isEmpty() || contentType == QStringLiteral("application/octet-stream")))
+                    type = BaseLayer::LayerType::STREAM;
+                if (type == BaseLayer::LayerType::INVALID)
+                    reason = QObject::tr("No layer type shows %1 content").arg(contentType);
+            }
+            const int idx = type == BaseLayer::LayerType::INVALID ? -1 : guard->addUrlLayer(url, type, insertAt);
+            if (idx >= 0) {
+                qInfo() << "Added" << BaseLayer::typeDescription(static_cast<BaseLayer::LayerType>(type)).c_str()
+                        << "layer for dropped URL" << url.toString();
+                Q_EMIT guard->urlLayerAdded(idx);
+            } else {
+                qWarning() << "No layer for dropped URL" << url.toString() << ":" << reason;
+                Q_EMIT guard->urlLayerNotAdded(url.toString(), reason);
+            }
+        }, Qt::QueuedConnection);
+    }).detach();
+    return -2;
 }
 
 void LayersModel::removeLayer(int i) {

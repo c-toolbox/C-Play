@@ -276,6 +276,19 @@ Kirigami.ApplicationWindow {
     }
 
     // fromDrop: a dropped media file gets its grid mode guessed from the video size.
+    // Drops on the main video (2D and 3D view): a local file opens as the main video; links
+    // and pages from a web browser become layers on the selected slide, as the main video
+    // only plays local files.
+    function dropOnMainVideo(drop) {
+        if (!drop.urls || drop.urls.length === 0)
+            return;
+        if (app.slides.selected.isWebUrl(drop.urls[0])) {
+            layers.addDroppedWebUrls(drop.urls);
+            return;
+        }
+        openFile(app.pathToUrl(drop.urls[0]), true)
+    }
+
     function openFile(path, fromDrop) {
         // path is often a url; pass strings to the C++ helpers.
         var openFileExt = playerController.returnFileExtension(path.toString());
@@ -492,9 +505,7 @@ Kirigami.ApplicationWindow {
             keys: ["text/uri-list"]
 
             onDropped: function(drop) {
-                if (!drop.urls || drop.urls.length === 0)
-                    return;
-                openFile(app.pathToUrl(drop.urls[0]), true)
+                dropOnMainVideo(drop);
             }
         }
     }
@@ -826,9 +837,7 @@ Kirigami.ApplicationWindow {
                 keys: ["text/uri-list"]
 
                 onDropped: function(drop) {
-                    if (!drop.urls || drop.urls.length === 0)
-                        return;
-                    openFile(app.pathToUrl(drop.urls[0]), true)
+                    dropOnMainVideo(drop);
                 }
             }
         }

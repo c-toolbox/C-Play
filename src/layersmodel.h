@@ -228,6 +228,14 @@ public:
     Q_INVOKABLE int addRestLayer(QString title, QString url, int method, QString parameters, bool ignoreStatus);
     Q_INVOKABLE int getLayerTypeBasedOnMime(QUrl fileUrl);
     Q_INVOKABLE int addLayerBasedOnMime(QUrl fileUrl);
+    // True for an http(s) URL, such as a link or page dragged from a web browser.
+    Q_INVOKABLE static bool isWebUrl(const QUrl& url);
+    // Adds a layer for a web URL and places it at row insertAt: a YouTube layer for YouTube,
+    // a Stream layer for media and HLS/DASH addresses and for a web page that plays such a
+    // stream (found as for a Stream layer's path), otherwise a Web layer for a page. Returns
+    // the new row; -2 when the URL is checked in the background first (urlLayerAdded or
+    // urlLayerNotAdded follows); -1 when no layer type fits (images, PDFs, ...).
+    Q_INVOKABLE int addLayerForUrl(const QUrl& url, int insertAt);
     Q_INVOKABLE void removeLayer(int i);
     // Removes the layer in row i like removeLayer() and returns what is needed to undo it
     // (invalid when nothing was removed, e.g. a locked layer).
@@ -592,6 +600,10 @@ Q_SIGNALS:
     void postEffectsChanged(int layerIdx);
     // A referenced layer's keep-visibility span was shortened from this slide.
     void layerVisibilitySpanChanged(BaseLayer *layer);
+    // A layer for a web URL was added at row layerIdx after a background check (addLayerForUrl).
+    void urlLayerAdded(int layerIdx);
+    // The background check of a web URL found nothing to show (reason says why).
+    void urlLayerNotAdded(const QString &url, const QString &reason);
 
 private:
     void setNeedSync();
@@ -682,6 +694,9 @@ private:
     std::unordered_map<const BaseLayer *, cplay::anim::PlanePose> m_entryPoses;
     bool m_isLiveSlide = false;
     QSet<BaseLayer *> m_draggedLayersAwaitingGridGuess;
+    // Set when this model goes away, so background web URL checks stop downloading.
+    std::shared_ptr<std::atomic_bool> m_urlChecksCancel = std::make_shared<std::atomic_bool>(false);
+    int addUrlLayer(const QUrl& url, int type, int insertAt);
     // Guards m_layers / m_draggedLayersAwaitingGridGuess against the render thread
     // (SlidesQtItemRenderer::update -> runRenderOnLayersThatShouldUpdate), which
     // iterates them while the GUI thread adds/removes layers via drag-and-drop.

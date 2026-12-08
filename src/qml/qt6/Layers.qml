@@ -362,6 +362,59 @@ Rectangle {
         }
         return shared;
     }
+    // Adds a layer for a web URL (a link or page dragged from a browser) at row insertAt, or
+    // where new layers go when insertAt is -1. Returns the new row, or -1 when the layer comes
+    // after a background check (onUrlLayerAdded) or not at all; the OSD says which.
+    function addWebUrlLayer(url, insertAt) {
+        var idx = app.slides.selected.addLayerForUrl(url, insertAt);
+        if (idx === -2)
+            osd.message(qsTr("Checking %1").arg(url));
+        else if (idx < 0)
+            osd.message(qsTr("No layer type for %1").arg(url));
+        return idx;
+    }
+    function selectAddedUrlLayer(layerIdx) {
+        clearMarked();
+        layersView.currentIndex = layerIdx;
+        layerView.layerItem.layerIdx = layerIdx;
+        layersView.positionViewAtIndex(layerIdx, ListView.Contain);
+        app.slides.updateSelectedSlide();
+        osd.message(qsTr("Added layer %1").arg(app.slides.selected.layerTitle(layerIdx)));
+    }
+    // Web URLs dropped on the main video: layers on the selected slide, placed like layers
+    // added from the Add layer dialog (on top when Presentation settings say so).
+    function addDroppedWebUrls(urls) {
+        if (!app.slides.selected.layersEnabled) {
+            osd.message(qsTr("No layers can be added to this slide"));
+            return;
+        }
+        var insertAt = PresentationSettings.addNewLayersToTop ? 0 : -1;
+        var lastAdded = -1;
+        for (var i in urls) {
+            if (!app.slides.selected.isWebUrl(urls[i]))
+                continue;
+            var idx = addWebUrlLayer(urls[i], insertAt);
+            if (idx >= 0) {
+                lastAdded = idx;
+                if (insertAt >= 0)
+                    insertAt = idx + 1;
+            }
+        }
+        if (lastAdded >= 0)
+            selectAddedUrlLayer(lastAdded);
+    }
+
+    // Layers for web URLs that needed a background check first.
+    Connections {
+        function onUrlLayerAdded(layerIdx) {
+            selectAddedUrlLayer(layerIdx);
+        }
+        function onUrlLayerNotAdded(url, reason) {
+            osd.message(qsTr("No layer for %1: %2").arg(url).arg(reason));
+        }
+
+        target: app.slides.selected
+    }
     Connections {
         function onDataChanged() { layersRoot.rowsRevision++; }
         function onModelReset() { layersRoot.rowsRevision++; }
@@ -1063,6 +1116,17 @@ Rectangle {
                 // so that multiple files keep their dropped order.
                 var lastAdded = -1;
                 for(var i in drop.urls){
+                    // Links and pages dragged from a web browser: the model picks the layer type
+                    // and places the layer itself. A page may first be checked in the background
+                    // (onUrlLayerAdded / onUrlLayerNotAdded below).
+                    if (app.slides.selected.isWebUrl(drop.urls[i])) {
+                        var urlIdx = addWebUrlLayer(drop.urls[i], insertAt);
+                        if (urlIdx >= 0) {
+                            lastAdded = urlIdx;
+                            insertAt = urlIdx + 1;
+                        }
+                        continue;
+                    }
                     var idx = app.slides.selected.addLayerBasedOnMime(drop.urls[i]);
                     if(idx >= 0) {
                         if (idx !== insertAt) {
