@@ -607,11 +607,25 @@ void MpvObject::setFadeToHereStage(FadeToHereStage stage) {
 }
 
 void MpvObject::fadeToPosition(double seconds) {
+    startFadeToHere(seconds, -1);
+}
+
+void MpvObject::fadeToSection(int playSectionsIndex) {
+    if (!m_playSectionsModel || playSectionsIndex < 0 || playSectionsIndex >= m_playSectionsModel->getNumberOfSections())
+        return;
+    startFadeToHere(m_playSectionsModel->sectionStartTime(playSectionsIndex), playSectionsIndex);
+}
+
+void MpvObject::startFadeToHere(double seconds, int section) {
     const double length = duration();
     if (!std::isfinite(seconds) || length <= 0.0 || !getProperty(QStringLiteral("seekable")).toBool())
         return;
     m_fthTarget = std::clamp(seconds, 0.0, std::max(0.0, length - 0.05));
-    sgct::Log::Info(std::format("Fade to here: {:.3f} s", m_fthTarget));
+    m_fthSection = section;
+    if (section >= 0)
+        sgct::Log::Info(std::format("Fade to here: section {} at {:.3f} s", section + 1, m_fthTarget));
+    else
+        sgct::Log::Info(std::format("Fade to here: {:.3f} s", m_fthTarget));
 
     switch (m_fthStage) {
     case FadeToHereStage::FadeOut:
@@ -681,7 +695,11 @@ void MpvObject::fadeToHereSeek() {
     m_fthSeekId = NodeLoaderVerifier::instance().beginSeek(SyncHelper::instance().variables.syncOn);
     SyncHelper::instance().variables.seekTarget = m_fthTarget;
     SyncHelper::instance().variables.seekId = m_fthSeekId;
-    setPosition(m_fthTarget);
+    // A section seeks to its start itself, and sets its loop.
+    if (m_fthSection >= 0 && m_fthSection < m_playSectionsModel->getNumberOfSections())
+        loadSection(m_fthSection);
+    else
+        setPosition(m_fthTarget);
 }
 
 void MpvObject::fadeToHereFadeIn() {

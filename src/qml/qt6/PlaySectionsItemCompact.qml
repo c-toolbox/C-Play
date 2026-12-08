@@ -68,6 +68,27 @@ ItemDelegate {
         title: mainText()
     }
 
+    // Fade to here for the section: shown while the mouse is over the row.
+    ToolButton {
+        id: fadeToSectionButton
+
+        anchors.right: dragHandleRect.left
+        anchors.rightMargin: Kirigami.Units.smallSpacing
+        anchors.verticalCenter: parent.verticalCenter
+        display: AbstractButton.IconOnly
+        focusPolicy: Qt.NoFocus
+        icon.name: "edit-opacity"
+        text: qsTr("Fade to section")
+        visible: (root.hovered || hovered) && !root.dragging
+
+        // The row is selected when the section loads (at the seek).
+        onClicked: mpv.fadeToSection(index)
+
+        ToolTip.delay: Kirigami.Units.toolTipDelay
+        ToolTip.text: qsTr("Fade to this section: fades to black, loads the section and fades up, playing or paused as before (Settings > Playback)")
+        ToolTip.visible: hovered
+    }
+
     // Drag handle area: small right-side handle to avoid blocking interactive controls.
     Rectangle {
         id: dragHandleRect

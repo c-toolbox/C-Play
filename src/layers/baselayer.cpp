@@ -1803,6 +1803,14 @@ int BaseLayer::height() const {
     return renderData.height;
 }
 
+bool BaseLayer::sizeIsFromMedia() const {
+#ifdef TEXT_LAYER
+    if (masterPlaceholderEnabled())
+        return false;
+#endif
+    return !noSignalImageEnabled();
+}
+
 float BaseLayer::alpha() const {
     return renderData.alpha;
 }

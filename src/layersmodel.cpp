@@ -1139,6 +1139,14 @@ int LayersModel::addUrlLayer(const QUrl& url, int type, int insertAt) {
     const QString title = type == BaseLayer::LayerType::YOUTUBE ? QStringLiteral("YouTube") : titleForWebUrl(url);
     int idx = addLayer(title, type, url.toString(QUrl::FullyEncoded),
         PresentationSettings::defaultStereoModeForLayers(), PresentationSettings::defaultGridModeForLayers());
+    // Like dropped videos: the grid mode follows the video size once it is known (square is a
+    // dome master, 2:1 equirectangular). A Web layer's size is its page size, which says nothing.
+    if (idx >= 0 && PresentationSettings::guessGridModeOnDragAndDrop()
+        && (type == BaseLayer::LayerType::STREAM || type == BaseLayer::LayerType::YOUTUBE)) {
+        BaseLayer *layer = rowLayer(idx);
+        layer->setShouldPreLoad(true);
+        m_draggedLayersAwaitingGridGuess.insert(layer);
+    }
     if (idx >= 0 && insertAt >= 0) {
         const int target = std::clamp(insertAt, 0, rowCount() - 1);
         if (target != idx) {
@@ -3302,7 +3310,9 @@ bool LayersModel::runRenderOnLayersThatShouldUpdate(bool updateRendering, bool p
 void LayersModel::guessGridModeForDraggedLayer(int layerIdx, BaseLayer *layer) {
     m_draggedLayersAwaitingGridGuess.remove(layer);
 
-    if (!PresentationSettings::guessGridModeOnDragAndDrop())
+    // A master placeholder (stream received on the nodes only) or a no-signal image has
+    // its own size, which says nothing about the media.
+    if (!PresentationSettings::guessGridModeOnDragAndDrop() || !layer->sizeIsFromMedia())
         return;
 
     const uint8_t guessedGridMode = static_cast<uint8_t>(

@@ -520,9 +520,13 @@ public:
     // Fade to here: fades everything to black (SyncVariables::blackFade, not the visibility, so
     // no background shows) and the audio out (see PlaybackSettings::fadeToHereAudio), seeks to
     // seconds, waits until the master and the nodes show that time, plays (only if it played
-    // before) and fades up again, with the short PlaybackSettings::fadeToHereDuration. Called again while it fades out or
-    // waits, it seeks to the new time instead; while it fades up, it starts over.
+    // before) and fades up again, with the short PlaybackSettings::fadeToHereDuration. Called
+    // again while it fades out or waits, it seeks to the new time instead; while it fades up,
+    // it starts over.
     Q_INVOKABLE void fadeToPosition(double seconds);
+    // The same to the start of a section: the section is loaded (as loadSection()) while all
+    // is black, instead of a plain seek.
+    Q_INVOKABLE void fadeToSection(int playSectionsIndex);
     // Stops fadeToPosition() where it is: a part faded to black becomes the same visibility, and
     // the volume stays as it is. For the user's own fades, play/pause and loads.
     Q_INVOKABLE void cancelFadeToHere();
@@ -724,6 +728,8 @@ private:
     int m_fthSeekId = 0;
     bool m_fthAudio = true;        // the volume fades too
     bool m_fthWasPaused = false;   // paused when it began: stays paused at the new time
+    int m_fthSection = -1;         // section to load at the seek (fadeToSection()), -1: none
+    void startFadeToHere(double seconds, int section);
     int m_fthVisibilityLevel = 100; // the visibility it plays at
     int m_fthVolumeLevel = 100;    // what the volume fades up to
     float m_fthFromBlack = 1.f;    // where the fade starts (SyncVariables::blackFade)

@@ -441,6 +441,9 @@ public:
     virtual unsigned int textureInternalFormat() const;
     virtual int width() const;
     virtual int height() const;
+    // False while width()/height() describe a stand-in (the master placeholder or the
+    // no-signal image) rather than the layer's own media.
+    bool sizeIsFromMedia() const;
 
     float alpha() const;
     void setAlpha(float a);

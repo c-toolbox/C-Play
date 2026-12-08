@@ -390,6 +390,7 @@ Rectangle {
         }
         var insertAt = PresentationSettings.addNewLayersToTop ? 0 : -1;
         var lastAdded = -1;
+        var layerComing = false;
         for (var i in urls) {
             if (!app.slides.selected.isWebUrl(urls[i]))
                 continue;
@@ -399,7 +400,11 @@ Rectangle {
                 if (insertAt >= 0)
                     insertAt = idx + 1;
             }
+            layerComing = layerComing || idx >= 0 || idx === -2;
         }
+        // Show the list the new layer lands in (also while a page is still being checked).
+        if (layerComing && layersRoot.state === "hidden")
+            actions.toggleLayersAction.trigger();
         if (lastAdded >= 0)
             selectAddedUrlLayer(lastAdded);
     }

@@ -220,7 +220,7 @@ Slider {
                     Button {
                         Layout.alignment: Qt.AlignHCenter
                         focusPolicy: Qt.NoFocus
-                        icon.name: "media-seek-forward"
+                        icon.name: "edit-opacity"
                         text: root.fadeToActive ? qsTr("Fading…") : qsTr("Fade to here")
                         visible: root.fadeToEnabled
 
