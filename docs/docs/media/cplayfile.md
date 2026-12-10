@@ -16,7 +16,7 @@ A `.cplayfile` stores a media path and the settings needed to reopen it correctl
 * **Separate overlay file** — An image, such as PNG or JPEG, mapped on top of the video. Use the same grid and stereoscopic layout as the video.
 * **Multi-video composition** — An optional `.cplaymulti` configuration for per-node video entries. See [multi-video composition](/media/cplaymulti#integration-with-cplayfile-c-play-file).
 * **Orientation** (v2.3 and newer) — Enable **Save orientation** in the save dialog to restore the current viewing direction. Dome mapping saves yaw; sphere mappings (EQR and EAC) save yaw, pitch, and roll.
-* **Plane placement** (v2.4.1 Beta and newer) — For plane mapping, enable **Save Plane Placement** to restore where the video plane is: azimuth, elevation, distance, horizontal and vertical offset, and size. The dialog shows the values that will be saved. They are stored in the file's `plane` block, and replace the plane values of the [Grid settings](/settings/grid#plane-settings) while the file is loaded. Place the video by [dragging it in the 3D view](/playback/views#moving-the-main-video-in-the-3d-view) first.
+* **Plane placement** (v2.4.1 and newer) — For plane mapping, enable **Save Plane Placement** to restore where the video plane is: azimuth, elevation, distance, horizontal and vertical offset, and size. The dialog shows the values that will be saved. They are stored in the file's `plane` block, and replace the plane values of the [Grid settings](/settings/grid#plane-settings) while the file is loaded. Place the video by [dragging it in the 3D view](/playback/views#moving-the-main-video-in-the-3d-view) first.
 
 ## Sections
 
