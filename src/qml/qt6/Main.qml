@@ -218,6 +218,11 @@ Kirigami.ApplicationWindow {
         }
         app.sendQuitToNodes();
         nodesShutDown = true;
+        // No node to wait for: quit explicitly. Relying on Qt's implicit quit when the last
+        // window closes is not enough - other top-level windows (offscreen/web/presenter
+        // windows) can keep the event loop alive, so exec() never returns and the process
+        // never exits. Deferred so it does not re-enter this handler while it runs.
+        Qt.callLater(app.quitApp);
     }
 
     Connections {

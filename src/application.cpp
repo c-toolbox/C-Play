@@ -736,8 +736,11 @@ QString Application::version() {
 void Application::sendQuitToNodes() {
     if (sgct::Engine::instance().isMaster()) {
         SyncHelper::instance().variables.terminateNodes = true;
-        while (sgct::NetworkManager::instance().activeConnectionsCount() > 0) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+        // Never block the GUI thread for good if a connection does not drop.
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        while (sgct::NetworkManager::instance().activeConnectionsCount() > 0 &&
+               std::chrono::steady_clock::now() < deadline) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(100));
         }
     }
 }
