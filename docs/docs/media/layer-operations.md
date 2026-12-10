@@ -214,7 +214,7 @@ Often the master only needs to show *where* a live layer is, not its content. Re
 
 Turning **Nodes only** off again makes the master reconnect to the source.
 
-### Audio to master (C-Play v2.4.1 Beta and newer)
+### Audio to master (C-Play v2.4.1 and newer)
 
 DirectShow devices and capture cards often exist on one node only, while the speakers are connected to the master. When a **DirectShow** or **Capture** layer is set to **Capture on:** a single node, turn on **Audio to master** in the Inspect view toolbar. That node then sends the audio it captures to the master, and the master plays it in sync with the video shown on the node. The setting is saved with the presentation.
 

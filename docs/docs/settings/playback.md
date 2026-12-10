@@ -13,9 +13,9 @@ The playback settings within C-Play control fading, visibility, seeking, and tim
 
 * **Media visibility at startup** — Initial media visibility level (0–100%, default 0).
 * **Fade duration** — Time in milliseconds for fade up/down transitions (0–20000, default 2000).
-* **Fade to here duration** (C-Play v2.4.1 Beta and newer) — Time in milliseconds of the fade out and of the fade up when you click **Fade to here** in the [seek preview](/playback/control_media#seek-preview-and-fade-to-here-c-play-v241-beta-and-newer) (default 400).
-* **Fade to here, longest seek wait** (C-Play v2.4.1 Beta and newer) — After seeking, C-Play waits until the master and every node show the new time. When one of them has not done so within this time in milliseconds, playback continues anyway (default 3000).
-* **Fade to here: fade the volume with the picture** (C-Play v2.4.1 Beta and newer) — Fade the volume down and up together with the picture (default on).
+* **Fade to here duration** (C-Play v2.4.1 and newer) — Time in milliseconds of the fade out and of the fade up when you click **Fade to here** in the [seek preview](/playback/control_media#seek-preview-and-fade-to-here-c-play-v241-and-newer) (default 400).
+* **Fade to here, longest seek wait** (C-Play v2.4.1 and newer) — After seeking, C-Play waits until the master and every node show the new time. When one of them has not done so within this time in milliseconds, playback continues anyway (default 3000).
+* **Fade to here: fade the volume with the picture** (C-Play v2.4.1 and newer) — Fade the volume down and up together with the picture (default on).
 * **Sync volume and visibility fading** — When enabled, volume and visibility fade together (default off).
 * **Rewind on EOF when paused** — Rewind to start when end-of-file is reached while paused (default off).
 * **Fade down before rewind** — Fade visibility down before rewinding (default off).

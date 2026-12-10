@@ -32,15 +32,33 @@ An additional powerful feature in C-Play is the presentation tool, where you can
 
 - *Videos* (H264, HEVC/H265, AV1, H.266/VVC, VP9 etc)
 
+- *MultiVideo* (Multiple synchronized videos with per-node files and separate mappings, including left/right eye views)
+
 - *Audio* (WAV, AAC, MP3 etc)
 
-- *NDI*, *OMT*, *WebRTC* or *Spout* (Live network video/audio, or live sharing across local apps.)
+- *NDI* or *OMT* (Live video/audio over the network)
 
-- *DirectShow* (Windows camera/capture card input, or media files rendered through DirectShow)
+- *Spout* (GPU video shared by another local Windows application)
 
-- *Streams* (YouTube and similar inputs supported through FFmpeg)
+- *DirectShow* (Windows cameras, capture devices, or media played through system decoders)
+
+- *Capture* (Capture card inputs through supported vendor SDKs: Datapath and Blackmagic)
+
+- *Streams* (Live streaming over SRT (UDP) or RTSP, and other MPV-compatible live inputs)
+
+- *YouTube* (Single video URLs played with full player controls, resolved by yt-dlp)
+
+- *WebRTC* (Low-latency streaming from anywhere, e.g. remote guests through VDO.Ninja)
+
+- *Web* (Web pages, such as WebGL dome applications, HTML overlays or information pages)
 
 - *Text* (With custom fonts, also used for subtitles)
+
+- *Control* (Automate C-Play playback, loading, fades, and orientation)
+
+- *REST* (Send HTTP or WebSocket commands to external applications and systems)
+
+- *TCP* (Trigger saved commands through persistent device connections)
 
 With the layer types above, you can make it almost as easy as using PowerPoint to create an immersive presentation.
 
@@ -64,7 +82,7 @@ With the layer types above, you can make it almost as easy as using PowerPoint t
 
 - REST Commands (HTTP and WebSockets) to control other applications, such as OBS Studio which C-Play then can receive content from.
 
-- Tested and used on Windows 10/11, in domes and other big arenas.
+- Tested and used on Windows 10/11, in domes and other big arenas. C-Play has also been compiled and tested on Linux (Fedora).
 
 ## Backend
 C-Play is an open source cluster video player, based on these open source projects:

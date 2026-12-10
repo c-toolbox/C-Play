@@ -37,7 +37,7 @@ The types available depend on the platform and the features enabled in your C-Pl
 | [WebRTC](#webrtc) | A live network feed served over WHEP | A WHEP URL |
 | [Stream](#stream) | Live camera or encoder feeds over SRT, RTSP, or other MPV inputs | A URL or predefined stream |
 | [YouTube](#youtube) | A single online video with recorded-video controls | A YouTube video URL |
-| [Web](#web) | A web page, such as a WebGL dome application, rendered as a layer (v2.4.1 Beta) | A page URL |
+| [Web](#web) | A web page, such as a WebGL dome application, rendered as a layer (v2.4.1) | A page URL |
 | [Control](#control) | Playback, fades, loading, or orientation commands inside C-Play | An operation and parameter |
 | [REST](#rest) | HTTP or WebSocket commands to external systems | A saved command or custom request |
 | [TCP](#tcp) | Commands sent through persistent device connections | A saved TCP command |
@@ -206,7 +206,7 @@ Cookies, authentication and age-restricted content are out of scope, as are chan
 
 ### Web
 
-*C-Play v2.4.1 Beta and newer.*
+*C-Play v2.4.1 and newer.*
 
 A Web layer shows a web page as a layer, rendered offscreen with Qt WebEngine. Use it for browser-based content such as a WebGL dome application that draws a fisheye domemaster or an equirectangular frame, an HTML overlay, or an information page.
 
@@ -236,7 +236,7 @@ When choosing *"Web"*, enter the page's **URL** and the **Page size** in pixels 
 | `cplay.sync(state)` | On the master: shares a JSON value with every machine's copy of the page |
 | `cplay.onSync(fn)` | Calls `fn(state)` on every machine, the master included, for each shared state, and right away with the newest one (also after a reload) |
 
-Pages that use `window.cplay` keep in step whether **Sync timing** is on or off.
+Pages that use `window.cplay` keep in step whether **Sync timing** is on or off. For a complete example, see [Custom web app as a presentation](/system-integration/web-presentation).
 
 The Web layer needs a build with Qt WebEngine (CMake option `BUILD_CPLAY_WITH_WEB_LAYER`, on by default; it is left out when Qt WebEngine Quick is not found). When **Web** is missing from the type list, the build does not include it.
 

@@ -39,7 +39,7 @@ An additional powerful feature in C-Play is the [presentation tool](/playback/pr
 
 - [*Videos*](/media/layers#video) (H264, HEVC/H265, AV1, H.266/VVC, VP9 etc)
 
-- [*MultiVideo*](/media/layers#multivideo) (Multiple synchronized videos with per-node files and separate mappings, including left/right eye views, saved as [*.cplaymulti](/media/cplaymulti))
+- [*MultiVideo*](/media/layers#multivideo) (Multiple synchronized videos with per-node files and separate mappings, including left/right eye views, saved as [*.cplaymulti](/media/cplaymulti) *(Added in 2.4)*)
 
 - [*Audio*](/media/layers#audio) (WAV, AAC, MP3 etc)
 
@@ -47,15 +47,17 @@ An additional powerful feature in C-Play is the [presentation tool](/playback/pr
 
 - [*Spout*](/media/layers#spout) (GPU video shared by another local Windows application)
 
-- [*DirectShow*](/media/layers#directshow) (Windows cameras, capture devices, or media played through system decoders)
+- [*DirectShow*](/media/layers#directshow) (Windows cameras, capture devices, or media played through system decoders *(Added in 2.4)*)
 
-- [*Capture*](/media/layers#capture) (Capture card inputs through supported vendor SDKs: Datapath and Blackmagic)
+- [*Capture*](/media/layers#capture) (Capture card inputs through supported vendor SDKs: Datapath and Blackmagic *(Added in 2.4)*)
 
 - [*Streams*](/media/layers#stream) (Live streaming over SRT (UDP) or RTSP — camera feeds, capture cards, encoders, and other MPV-compatible live inputs)
 
 - [*YouTube*](/media/layers#youtube) (Single video URLs played as VOD layers with full player controls, resolved by yt-dlp *(Added in 2.4)*)
 
-- [*WebRTC*](/media/layers#webrtc) (Low-latency streaming from anywhere. *Pair with [VDO.Ninja](/system-integration/vdo-ninja) for remote guests to share their devices.*)
+- [*WebRTC*](/media/layers#webrtc) (Low-latency streaming from anywhere. *Pair with [VDO.Ninja](/system-integration/vdo-ninja) for remote guests to share their devices.* *(Added in 2.4)*)
+
+- [*Web*](/media/layers#web) (Web pages, such as WebGL dome applications, HTML overlays or information pages, shown on the whole cluster *(Added in 2.4.1)*)
 
 - [*Text*](/media/layers#text) (With custom fonts, also used for [subtitles](/settings/subtitles))
 
@@ -63,7 +65,7 @@ An additional powerful feature in C-Play is the [presentation tool](/playback/pr
 
 - [*REST*](/media/layers#rest) (Send HTTP or WebSocket commands to external applications and systems, see [REST + C-Troll + OBS](/system-integration/rest-troll-obs))
 
-- [*TCP*](/media/layers#tcp) (Trigger saved commands through persistent device connections, see [TCP control](/remote-control/tcp))
+- [*TCP*](/media/layers#tcp) (Trigger saved commands through persistent device connections, see [TCP control](/remote-control/tcp) *(Added in 2.4)*)
 
 With these [layer types](/media/layers), you can build immersive presentations combining media, live sources, and show-control actions. Available types depend on the platform and features enabled in your build.
 
@@ -104,7 +106,7 @@ Shows can also be run from two web interfaces served by C-Play, on a screen of t
 
 - Optional [MediaMTX](https://github.com/bluenviron/mediamtx) [integration](/system-integration/mediamtx) to fetch available live streams from a server and add them as Stream or WebRTC layers *(Added in 2.4)*.
 
-- Tested and used on Windows 10/11, in domes and other big arenas.
+- Tested and used on Windows 10/11, in domes and other big arenas. C-Play has also been compiled and tested on Linux (Fedora).
 
 ## Guides
 1. [Install C-Play](/install)
