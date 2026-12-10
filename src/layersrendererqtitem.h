@@ -181,6 +181,8 @@ private:
 
     QQuickWindow* m_window = nullptr;
     bool m_initialized = false;
+    // Removed slide layers are destroyed in init() of this renderer (see LayerGraveyard).
+    bool m_graveyardAttached = false;
 
     // Camera matrices (set from QML camera properties)
     QMatrix4x4 m_viewMatrix;

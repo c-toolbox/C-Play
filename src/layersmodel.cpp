@@ -37,6 +37,7 @@
 #include <layers/weblayer.h>
 #endif
 #include <layers/mpvlayer.h>
+#include <layers/layergraveyard.h>
 #include <layers/streamlayer.h>
 #include <layers/controllayer.h>
 #include <layers/restlayer.h>
@@ -238,8 +239,10 @@ LayersModel::~LayersModel() {
     m_urlChecksCancel->store(true);
     std::lock_guard<std::recursive_mutex> layersLock(m_layersMutex);
     for (const auto &entry : m_layers) {
-        if (entry.first)
+        if (entry.first) {
             entry.first->setEnabled(false);
+            LayerGraveyard::bury(entry.first); // destroyed on the 3D view's render thread
+        }
     }
     m_order.clear();
     m_refs.clear();
@@ -1269,12 +1272,15 @@ RemovedLayer LayersModel::takeLayer(int i) {
     setLayersNeedsSave(true);
     setNeedSync();
 
-    // Stop playback now: views (e.g. the selected plane in the 3D view) may still hold the
+    // Stop playback soon: views (e.g. the selected plane in the 3D view) may still hold the
     // layer for a while, and a live stream (WebRTC, NDI, ...) would keep playing its audio
     // until the last reference is gone. Undo restores a new layer from removed.data.
-    // Queued, so a stop() that joins worker threads does not run under m_layersMutex,
-    // and on the main thread, which owns the WebRTC source.
-    QMetaObject::invokeMethod(qApp, [layer] { layer->stop(); }, Qt::QueuedConnection);
+    // The graveyard stops it on the main thread, which owns the WebRTC source, and destroys it
+    // on the 3D view's render thread, where its OpenGL objects live (see layergraveyard.h).
+    // Without a 3D view: queued, so a stop() that joins worker threads does not run under
+    // m_layersMutex.
+    if (!LayerGraveyard::bury(layer))
+        QMetaObject::invokeMethod(qApp, [layer] { layer->stop(); }, Qt::QueuedConnection);
 
     Q_EMIT layersModelChanged();
     return removed;
@@ -1518,6 +1524,7 @@ void LayersModel::clearLayers() {
             else if (entry.first) {
                 entry.first->setEnabled(false);
                 m_draggedLayersAwaitingGridGuess.remove(entry.first.get());
+                LayerGraveyard::bury(entry.first); // destroyed on the 3D view's render thread
             }
         }
         m_layers = locked;
@@ -1530,8 +1537,10 @@ void LayersModel::clearLayers() {
     else {
         const Layers snapshot = m_layers; // setEnabled callbacks may modify m_layers
         for (const auto &entry : snapshot) {
-            if (entry.first)
+            if (entry.first) {
                 entry.first->setEnabled(false);
+                LayerGraveyard::bury(entry.first); // destroyed on the 3D view's render thread
+            }
         }
         m_layers.clear();
         m_draggedLayersAwaitingGridGuess.clear();
@@ -2571,6 +2580,7 @@ void LayersModel::decodeFromJSON(QJsonObject &obj, const QStringList &forRelativ
                         && m_layers[j].first->title() == lockedTitle) {
                         m_layers[j].first->setEnabled(false);
                         m_layerTimelines.erase(m_layers[j].first.get());
+                        LayerGraveyard::bury(m_layers[j].first);
                         const int row = rowOfLayer(m_layers[j].first.get());
                         beginRemoveRows(QModelIndex(), row, row);
                         m_order.removeAt(row);

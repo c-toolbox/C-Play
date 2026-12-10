@@ -15,6 +15,7 @@
 #include "mpvobject.h"
 #include "userinterfacesettings.h"
 #include <animation/maskglsl.h>
+#include <layers/layergraveyard.h>
 #include <utils/texturesubdivision.h>
 #include <ndi/ndisendermodel.h>
 #include <QDebug>
@@ -2134,6 +2135,12 @@ LayersRendererQtOpenGLObject::LayersRendererQtOpenGLObject(QObject* parent)
 }
 
 LayersRendererQtOpenGLObject::~LayersRendererQtOpenGLObject() {
+    if (m_graveyardAttached) {
+        // Normally on the render thread (scene graph invalidated or a cleanup job), with the
+        // context current: the last collector destroys the removed layers still waiting.
+        m_graveyardAttached = false;
+        LayerGraveyard::detachCollector();
+    }
     for (ShaderVariant &variant : m_shaderVariants) {
         variant.videoPrg.reset();
         variant.meshPrg.reset();
@@ -4131,6 +4138,9 @@ void LayersRendererQtOpenGLObject::init() {
         return;
 
     if (m_initialized) {
+        // Removed slide layers die here, with the context of their OpenGL objects current.
+        LayerGraveyard::collect();
+
         // Recreate meshes here where GL context is guaranteed to be current
         if (m_meshesDirty) {
             m_domeMesh.reset();
@@ -4168,6 +4178,10 @@ void LayersRendererQtOpenGLObject::init() {
     initializeGL();
 
     m_initialized = true;
+    if (!m_graveyardAttached) {
+        m_graveyardAttached = true;
+        LayerGraveyard::attachCollector();
+    }
     Q_EMIT initialized();
 }
 
