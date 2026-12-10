@@ -327,6 +327,13 @@ public:
     Q_INVOKABLE bool previousAnimationStep();
     Q_INVOKABLE bool hasPendingAnimationStep() const;
 
+    // Clicks "next" spends on animation steps of the triggered slide before it changes slide:
+    // 0 when the next click changes slide (also when another slide is selected).
+    Q_PROPERTY(int remainingAnimationSteps
+        READ remainingAnimationSteps
+        NOTIFY remainingAnimationStepsChanged)
+    int remainingAnimationSteps() const;
+
     // Web layers of the triggered slide with slide keys on get the step key first (pages with
     // their own steps). True when the key was sent: the caller waits, and webSlideStep()
     // follows if no page used it (then the step goes on). False when no layer takes it.
@@ -364,6 +371,7 @@ Q_SIGNALS:
     void selectedSlideChanged();
     void triggeredSlideVisibilityChanged();
     void triggeredSlideChanged();
+    void remainingAnimationStepsChanged();
     void visibilityModelChanged();
     void needsSyncChanged();
     void slidesNameChanged();
@@ -398,6 +406,9 @@ private:
     int m_selectedSlideIdx = -1; // Means master
     int m_previousSelectedSlideIdx = -1;
     int m_triggeredSlideIdx = -1;
+    // remainingAnimationSteps(), notified only when it changes (timeline ticks recompute it).
+    int m_remainingAnimationSteps = 0;
+    void updateRemainingAnimationSteps();
     // The newest offerStepToWebLayers(); older offers that answer late are ignored.
     quint64 m_webStepOfferId = 0;
     // Last value passed to checkMasterLayersRunBasedOnMediaVisibility, -1 until then.

@@ -43,7 +43,16 @@ ItemDelegate {
     function subText() {
         const text = model.layers + (model.layers === 1 ? " layer" : " layers");
         const withRefs = model.refs > 0 ? text + " + " + model.refs + (model.refs === 1 ? " ref" : " refs") : text;
-        return model.skipped ? qsTr("Skipped") + " - " + withRefs : withRefs;
+        const withSkipped = model.skipped ? qsTr("Skipped") + " - " + withRefs : withRefs;
+        const clicks = remainingClicks();
+        return clicks > 0 ? withSkipped + " - " + clicksLeftText(clicks) : withSkipped;
+    }
+    // Clicks "next" spends on this slide's animation steps before it changes slide.
+    function remainingClicks() {
+        return app.slides.triggeredSlideIdx === index ? app.slides.remainingAnimationSteps : 0;
+    }
+    function clicksLeftText(clicks) {
+        return clicks === 1 ? qsTr("1 step left") : qsTr("%1 steps left").arg(clicks);
     }
     function statusToolTipText(status) {
         if (status === 2)
@@ -246,6 +255,73 @@ ItemDelegate {
 
                 ToolTip.visible: layerStatusMA.containsMouse
                 ToolTip.text: slideStatusToolTipText()
+            }
+            // "Next step" of the shown slide while it has steps left (the "steps left" text above):
+            // plays the next step, as the "next" key does, so a presentation can be run with the
+            // mouse only. In the row below the text, left of the timeline button, the lock button and
+            // the fade control. The timeline button is in root, which has no padding, so its x is
+            // also an x in this item.
+            ToolButton {
+                id: nextStepButton
+
+                x: (timelineButton.visible ? timelineButton.x
+                    : slideLockButton.visible ? (slideLockCountLabel.visible ? slideLockCountLabel.x : slideLockButton.x)
+                    : visibilityToggle.x) - width - 4
+                // At the bottom of the row, clear of the subtitle text above.
+                anchors.bottom: visibilityToggle.bottom
+                visible: root.remainingClicks() > 0
+                enabled: actions.slideNextAction.enabled
+                hoverEnabled: true
+                padding: 0
+                leftPadding: 3
+                rightPadding: 6
+                topPadding: 0
+                bottomPadding: 0
+                // Sized by its own content: the style's icon and text layout clipped the text and
+                // dropped the icon at this size.
+                implicitWidth: leftPadding + nextStepContent.implicitWidth + rightPadding
+                implicitHeight: 14
+                width: implicitWidth
+                height: implicitHeight
+                text: qsTr("Next step")
+
+                contentItem: Row {
+                    id: nextStepContent
+
+                    spacing: 2
+
+                    Kirigami.Icon {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 12
+                        height: 12
+                        // The icon of the Next action.
+                        source: "go-next"
+                        color: nextStepLabel.color
+                    }
+                    Label {
+                        id: nextStepLabel
+
+                        anchors.verticalCenter: parent.verticalCenter
+                        font.pointSize: 7
+                        text: nextStepButton.text
+                        color: nextStepButton.hovered || nextStepButton.down ? Kirigami.Theme.highlightedTextColor
+                                                                            : Kirigami.Theme.textColor
+                    }
+                }
+
+                background: Rectangle {
+                    radius: 3
+                    color: nextStepButton.down ? Kirigami.Theme.highlightColor
+                         : nextStepButton.hovered ? Qt.alpha(Kirigami.Theme.highlightColor, 0.7)
+                         : Qt.alpha(Kirigami.Theme.highlightColor, 0.35)
+                    border.color: Kirigami.Theme.highlightColor
+                    border.width: 1
+                }
+
+                onClicked: actions.slideNextAction.trigger()
+
+                ToolTip.visible: hovered
+                ToolTip.text: qsTr("Play the next animation step of this slide (same as Next)")
             }
             VisibilityToggle {
                 id: visibilityToggle
@@ -472,6 +548,8 @@ ItemDelegate {
 
     // Timeline toggle button — shown bottom-left when slide is selected
     Button {
+        id: timelineButton
+
         flat: true
         hoverEnabled: false
         visible: (app.slides.slide(index).hasTimeline || slidesView.currentIndex === index) && app.slides.slide(index) !== null

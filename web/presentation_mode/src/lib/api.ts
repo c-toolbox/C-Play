@@ -25,6 +25,8 @@ export interface PresentationState {
   next: number;
   /** "next" plays an on-click animation step of the shown slide instead of changing slide. */
   pendingStep: boolean;
+  /** Animation steps "next" plays on the shown slide before it changes slide (older C-Play: absent). */
+  pendingSteps?: number;
   /** C-Play can capture the output as thumbnail now. */
   canCapture: boolean;
   slides: SlideInfo[];

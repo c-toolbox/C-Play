@@ -173,6 +173,8 @@ QJsonObject PresenterController::state() const {
         {QStringLiteral("next"), next},
         // "next" plays an on-click animation step of the shown slide instead of changing slide.
         {QStringLiteral("pendingStep"), selected == triggered && m_slides->hasPendingAnimationStep()},
+        // How many clicks of "next" play steps before it changes slide.
+        {QStringLiteral("pendingSteps"), m_slides->remainingAnimationSteps()},
         {QStringLiteral("canCapture"), m_layersRenderer && m_layersRenderer->window()},
         {QStringLiteral("slides"), slides}};
 }

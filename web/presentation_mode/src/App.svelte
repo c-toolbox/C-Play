@@ -27,7 +27,10 @@
   const slides = $derived(s?.slides ?? []);
   const current = $derived(s && s.triggered >= 0 ? slides[s.triggered] : undefined);
   const next = $derived(s && s.next >= 0 ? slides[s.next] : undefined);
-  const notesIndex = $derived(browsing ?? (current ? current.index : (next?.index ?? null)));
+  // Animation steps left on the shown slide before "next" changes slide.
+  const stepsLeft = $derived(s?.pendingStep ? (s.pendingSteps ?? 0) : 0);
+  const stepsLeftText = $derived(stepsLeft === 1 ? '1 step left' : `${stepsLeft} steps left`);
+  const notesIndex =$derived(browsing ?? (current ? current.index : (next?.index ?? null)));
   const notesSlide = $derived(notesIndex === null ? undefined : slides[notesIndex]);
   const notesRole = $derived(
     browsing !== null && browsing !== current?.index ? 'browsing' : notesSlide === current ? 'current slide' : 'next slide',
@@ -226,7 +229,9 @@
             <span class="arrow">←</span> Previous
           </button>
           <button type="button" class="nav primary" onclick={goNext} disabled={!live.connected} aria-label="Next slide">
-            {s.pendingStep ? 'Next step' : 'Next'} <span class="arrow">→</span>
+            {s.pendingStep ? 'Next step' : 'Next'}
+            {#if stepsLeft > 0}<span class="steps-left" title="Animation steps on this slide before Next changes slide">{stepsLeftText}</span>{/if}
+            <span class="arrow">→</span>
           </button>
         </div>
       </div>
@@ -238,7 +243,7 @@
             slide={next}
             count={slides.length}
             empty="End of presentation"
-            badge={s.pendingStep ? 'Animation step first' : undefined}
+            badge={stepsLeft > 0 ? `After ${stepsLeft === 1 ? '1 step' : `${stepsLeft} steps`}` : s.pendingStep ? 'Animation step first' : undefined}
           >
             {#snippet actions()}
               <!-- Next only passes over skipped slides from the shown one, not to a slide selected in C-Play. -->
@@ -403,6 +408,15 @@
   }
   .arrow {
     font-size: 1.4rem;
+  }
+  .steps-left {
+    font-size: 0.85rem;
+    font-weight: 500;
+    padding: 0.1rem 0.5rem;
+    margin: 0 0.3rem;
+    border-radius: 999px;
+    background: rgb(0 0 0 / 0.2);
+    vertical-align: 0.15rem;
   }
   .browsing-name {
     font-weight: 600;

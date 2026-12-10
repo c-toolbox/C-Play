@@ -416,6 +416,9 @@ SlidesModel::SlidesModel(QObject *parent)
     });
     connect(this, &SlidesModel::slideModelChanged, this, &SlidesModel::rebuildReferences);
     connect(this, &SlidesModel::slideModelChanged, m_visibilityModel, &SlideVisibilityModel::resetTable);
+    connect(this, &SlidesModel::triggeredSlideChanged, this, &SlidesModel::updateRemainingAnimationSteps);
+    connect(this, &SlidesModel::selectedSlideChanged, this, &SlidesModel::updateRemainingAnimationSteps);
+    connect(this, &SlidesModel::slideModelChanged, this, &SlidesModel::updateRemainingAnimationSteps);
     connect(m_visibilityModel, &SlideVisibilityModel::keepVisibilityChanged, this, [this](BaseLayer *layer) {
         rebuildReferences();
         updateReferenceOutroFades(layer);
@@ -1003,6 +1006,18 @@ int SlidesModel::addSlide() {
         connect(m_slides[m_slides.size() - 1].get(), &LayersModel::layerVisibilitySpanChanged, this, &SlidesModel::updateReferenceOutroFades);
 
         LayersModel *lm = m_slides[m_slides.size() - 1].get();
+        // A step started or ended, the timeline moved (also jumps and seeks), or the steps or
+        // the exit of the triggered slide changed.
+        const auto stepsChanged = [this, lm]() {
+            if (m_triggeredSlideIdx >= 0 && m_triggeredSlideIdx < m_slides.size()
+                && m_slides[m_triggeredSlideIdx].get() == lm)
+                updateRemainingAnimationSteps();
+        };
+        connect(lm, &LayersModel::animationStepChanged, this, stepsChanged);
+        connect(lm, &LayersModel::timelinePositionChanged, this, stepsChanged);
+        connect(lm, &LayersModel::timelineStopped, this, stepsChanged);
+        connect(lm, &LayersModel::outroStarted, this, stepsChanged);
+        connect(lm, &LayersModel::outroStopped, this, stepsChanged);
         connect(lm, &LayersModel::slideSkippedChanged, this, [this, lm]() {
             for (int i = 0; i < m_slides.size(); ++i) {
                 if (m_slides[i].get() == lm) {
@@ -2103,6 +2118,21 @@ bool SlidesModel::hasPendingAnimationStep() const {
     if (m_triggeredSlideIdx < 0 || m_triggeredSlideIdx >= m_slides.size() || !m_slides[m_triggeredSlideIdx])
         return false;
     return m_slides[m_triggeredSlideIdx]->hasPendingAnimationStep();
+}
+
+int SlidesModel::remainingAnimationSteps() const {
+    return m_remainingAnimationSteps;
+}
+
+void SlidesModel::updateRemainingAnimationSteps() {
+    int steps = 0;
+    if (m_selectedSlideIdx == m_triggeredSlideIdx && m_triggeredSlideIdx >= 0
+        && m_triggeredSlideIdx < m_slides.size() && m_slides[m_triggeredSlideIdx])
+        steps = m_slides[m_triggeredSlideIdx]->remainingAnimationSteps();
+    if (steps == m_remainingAnimationSteps)
+        return;
+    m_remainingAnimationSteps = steps;
+    Q_EMIT remainingAnimationStepsChanged();
 }
 
 bool SlidesModel::offerStepToWebLayers(bool forward) {

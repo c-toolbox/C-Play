@@ -4733,6 +4733,15 @@ bool LayersModel::hasPendingAnimationStep() const {
     return m_introStepStarts.contains(m_timelinePositionMs);
 }
 
+int LayersModel::remainingAnimationSteps() const {
+    if (!hasPendingAnimationStep())
+        return 0;
+    // The pending step and the ones after it (the starts are in ascending order).
+    const int from = m_timelineRunning ? m_timelineStopAtMs : m_timelinePositionMs;
+    return static_cast<int>(std::count_if(m_introStepStarts.cbegin(), m_introStepStarts.cend(),
+        [from](int s) { return s >= from; }));
+}
+
 bool LayersModel::playNextAnimationStep() {
     if (!hasPendingAnimationStep())
         return false;

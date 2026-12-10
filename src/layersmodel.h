@@ -484,6 +484,8 @@ public:
     Q_INVOKABLE QVariantList introStepStarts() const;
     // True while the intro is paused at an on-click step waiting for "next".
     Q_INVOKABLE bool hasPendingAnimationStep() const;
+    // On-click steps "next" still plays before it changes slide (0 when none is pending).
+    Q_INVOKABLE int remainingAnimationSteps() const;
     Q_INVOKABLE bool playNextAnimationStep();
     Q_INVOKABLE bool playPreviousAnimationStep();
 
