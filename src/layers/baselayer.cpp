@@ -1490,6 +1490,15 @@ std::string BaseLayer::filepath() const {
 }
 
 void BaseLayer::setFilePath(std::string p) {
+    // A path or URL pasted with its line break (copied from a browser, chat or terminal) would
+    // reach mpv as ".../playlist.m3u8\n" and fail with HTTP 404. No path, URL or source name
+    // starts or ends with whitespace, so trim it here, where every layer's path is set.
+    static constexpr char kWhitespace[] = " \t\r\n\v\f";
+    const size_t first = p.find_first_not_of(kWhitespace);
+    if (first == std::string::npos)
+        p.clear();
+    else
+        p = p.substr(first, p.find_last_not_of(kWhitespace) - first + 1);
     m_filepath = p;
     setNeedSync();
 }
