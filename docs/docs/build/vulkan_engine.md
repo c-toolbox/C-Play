@@ -3,7 +3,11 @@ title: Vulkan engine (libplacebo)
 sidebar_position: 5
 ---
 
-# Vulkan/libplacebo playback engine (C-Play v2.4.1 Beta and newer)
+# Vulkan/libplacebo playback engine (C-Play v2.4.1 and newer)
+
+:::note[Not in the release binaries]
+The Vulkan engine is currently not included in the C-Play release binaries. To use it, build C-Play from source with the engine turned on, as described in [Build](#build) below.
+:::
 
 C-Play can play some files on a second playback engine. It decodes with Vulkan compute shaders and processes the image with [libplacebo](https://code.videolan.org/videolan/libplacebo). It exists for mezzanine codecs that have no fixed-function decoder on the GPU: **Apple ProRes**, **ProRes RAW** and **APV**, up to 8K.
 

@@ -32,7 +32,7 @@ The grid mapping button ![](/assets/icons/kstars_hgrid.svg) and stereoscopic mod
 
 *Note: You can force 3D content to be displayed as 2D by selecting the setting below in the stereoscopic mode drop-down menu.*
 
-### Seek preview and Fade to here (C-Play v2.4.1 Beta and newer)
+### Seek preview and Fade to here (C-Play v2.4.1 and newer)
 
 Hover over the progress bar in the footer to see a picture of the video at that time, with the time below it. The master makes the picture with ffmpeg from the keyframe at or before that time and keeps it for the next hover; the nodes are not involved. The timelines of the [movie view](/remote-control/web-views) show the same pictures. Turn the preview off with **Show a seek preview picture when hovering over the progress bar** in the [Window & UI settings](/settings/window_and_ui#master-view-hints-and-seek-preview).
 

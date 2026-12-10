@@ -43,7 +43,7 @@ By default, the camera starts at the centre of the rendered sphere/dome, looking
 |:---|:---|
 | **Left- or right-click + drag** | *Orbit* the camera. Dragging right/left turns the view horizontally, dragging up/down tilts it vertically. |
 | **Mouse wheel / touchpad scroll** | *Zoom* (dolly) along the view axis. Scrolling up moves the camera forward into the scene, scrolling down moves it back. The camera is kept inside the rendered sphere, so it cannot pass through the content surface. |
-| **Ctrl + left-click + drag** | *Manipulate the selected layer* with the operation configured for Ctrl in the [Presentation settings](/settings/presentation) (default: aim at pointer). Spheres rotate with the pointer (horizontal → yaw, vertical → pitch), domes horizontally only. With no layer selected it moves the [main video](#moving-the-main-video-in-the-3d-view) (C-Play v2.4.1 Beta and newer), or orbits like plain dragging when the main video is pre-split or main video dragging is off. |
+| **Ctrl + left-click + drag** | *Manipulate the selected layer* with the operation configured for Ctrl in the [Presentation settings](/settings/presentation) (default: aim at pointer). Spheres rotate with the pointer (horizontal → yaw, vertical → pitch), domes horizontally only. With no layer selected it moves the [main video](#moving-the-main-video-in-the-3d-view) (C-Play v2.4.1 and newer), or orbits like plain dragging when the main video is pre-split or main video dragging is off. |
 | **Alt + left-click + drag** | Same as Ctrl+drag, but using the operation configured for Alt in the [Presentation settings](/settings/presentation). |
 | **Shift + left-click + drag** | Same as Ctrl+drag, but using the operation configured for Shift in the [Presentation settings](/settings/presentation) (default: resize plane size). |
 | **Double-click** | *Reset the camera* back to its saved startup position and orientation (by default, the centre of the scene with no rotation). Zoom level and orbit rotation are both restored. |
@@ -70,7 +70,7 @@ The mouse cursor indicates the current mode: an open hand while orbiting, a clos
 
 #### Moving the main video in the 3D view
 
-*C-Play v2.4.1 Beta and newer.*
+*C-Play v2.4.1 and newer.*
 
 The same modifier drags also move the **main video** when it is mapped on a plane, dome or sphere and no layer is selected in the Layers panel:
 
