@@ -562,11 +562,14 @@ ItemDelegate {
                 // treat it as a fade-out request.
                 if (model.visibility > 0) {
                     app.slides.stopAllTimelines();
-                    if (app.slides.slideHasTimelineKeyframes(index)) {
+                    // A timeline without an outro has no exit to play: it fades out as a regular slide.
+                    if (app.slides.slideHasTimelineKeyframes(index) && app.slides.slide(index).hasOutro()) {
                         app.slides.startTimelineOutro(index);
                         return;
                     }
                     if (!visibility_fade_out_animation.running) {
+                        // A timeline slide never ran the fade in, so the fade starts from where it is.
+                        visibilitySlider.value = model.visibility;
                         visibility_fade_out_animation.duration = app.slides.slideFadeTime;
                         visibility_fade_out_animation.start();
                     }

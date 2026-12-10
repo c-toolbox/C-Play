@@ -504,6 +504,9 @@ public:
     // so the caller sets the opacity instead.
     Q_INVOKABLE bool scrubLayerAnimation(int layerIdx, int value);
     Q_INVOKABLE void stopLayerAnimations();
+    // The slide was left: stops the shows/hides of its layers that do not continue in the
+    // triggered slide, so they do not set the layers against the slide fade.
+    void stopLeftSlideLayerTransitions();
     // Shows (fades up) or hides (fades down) the layer as double-clicking it does: plays its
     // entrance or exit effects when it has them, otherwise fades its opacity over the fade
     // duration. subLayerIdx >= 0 fades that sublayer's opacity instead. Returns false when

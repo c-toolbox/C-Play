@@ -4756,6 +4756,10 @@ bool LayersModel::playPreviousAnimationStep() {
     stopTimeline();
     applyTimelineAt(target);
     m_timelinePositionMs = target;
+    // The slide list shows this visibility while the timeline is stopped.
+    const int vis = timelineVisibility();
+    if (vis >= 0)
+        setLayersVisibility(vis, false);
     Q_EMIT timelinePositionChanged(target);
     Q_EMIT animationStepChanged();
     return true;
@@ -4906,6 +4910,28 @@ void LayersModel::stopLayerAnimations() {
     for (const LayerPlay &p : m_layerPlays)
         rows.append(rowOfLayer(p.layer));
     m_layerPlays.clear();
+    stopTimerIfIdle();
+    for (int row : rows) {
+        if (row >= 0)
+            Q_EMIT layerAnimationFinished(row);
+    }
+}
+
+void LayersModel::stopLeftSlideLayerTransitions() {
+    // Layers continuing in the triggered slide are suppressed here and keep their transition.
+    QVector<int> rows;
+    for (const LayerPlay &p : m_layerPlays) {
+        if (!isTimelineSuppressed(p.layer))
+            rows.append(rowOfLayer(p.layer));
+    }
+    for (const LayerFade &f : m_layerFades) {
+        if (f.subLayerIdx < 0 && !isTimelineSuppressed(f.layer))
+            rows.append(rowOfLayer(f.layer));
+    }
+    const qsizetype removed = m_layerPlays.removeIf([this](const LayerPlay &p) { return !isTimelineSuppressed(p.layer); })
+                            + m_layerFades.removeIf([this](const LayerFade &f) { return !isTimelineSuppressed(f.layer); });
+    if (removed == 0)
+        return;
     stopTimerIfIdle();
     for (int row : rows) {
         if (row >= 0)
@@ -5205,6 +5231,8 @@ void LayersModel::startTimelineOutro(int fromOutroMs) {
     if (!animationsActive() || !hasOutro())
         return;
 
+    // The intro must not keep setting the layers while the exit runs.
+    stopTimeline();
     stopOutro();
 
     applyTimelineAt(getTimelineOutroStart());
@@ -5283,6 +5311,8 @@ void LayersModel::jumpToIntroStart() {
         return;
 
     stopTimeline();
+    // An exit still running would set the layers again after this reset.
+    stopOutro();
 
     applyTimelineAt(0);
     // Used when the slide is reset after being left; carried-over layers that are not
@@ -5390,6 +5420,14 @@ void LayersModel::onTimelineTick() {
                 applyTimelineAt(0, true);
                 // The exit has finished, also when the live slide was faded out by re-triggering it.
                 hideUnsuppressedReferences(true);
+                // Time 0 shows layers whose first keyframe is visible: they must stay hidden.
+                for (int row = 0; row < m_order.size(); ++row) {
+                    BaseLayer *layer = rowLayer(row);
+                    if (ownIndexOfRow(row) < 0 || !layer || isTimelineSuppressed(layer) || layer->alpha() <= 0.f)
+                        continue;
+                    layer->setAlpha(0.f);
+                    updateLayer(row);
+                }
                 m_timelinePositionMs = 0;
                 setLayersVisibility(0, false);
                 stopOutro();

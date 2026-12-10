@@ -502,7 +502,12 @@ QVariant SlidesModel::data(const QModelIndex &index, int role) const {
     case LockedCountRole:
         return QVariant(slideItem->getLockedLayerCount());
     case VisibilityRole: {
-        int tlVis = slideTimelineVisibility(index.row());
+        // The timeline position tells the visibility of a running timeline or exit; every tick
+        // and stop sets the slide visibility as well. A slide left without an exit stays at the
+        // end of its intro, while the fade in of the triggered slide (or its own fade out) sets
+        // its visibility.
+        const bool timelineShown = slideItem->timelineRunning() || slideItem->outroRunning();
+        int tlVis = timelineShown ? slideTimelineVisibility(index.row()) : -1;
         if (tlVis >= 0)
             return QVariant(tlVis);
         return QVariant(slideItem->getLayersVisibility());
@@ -617,7 +622,19 @@ void SlidesModel::setTriggeredSlideIdx(int value) {
     m_previousTriggeredSlideIdx = m_triggeredSlideIdx;
     m_triggeredSlideIdx = std::max(value, -1);
 
+    // A slide that is left must not keep playing its intro: its ticks would set its layers'
+    // alpha against the fade out (or the exit) and make them blink.
+    if (m_previousTriggeredSlideIdx != m_triggeredSlideIdx
+        && m_previousTriggeredSlideIdx >= 0 && m_previousTriggeredSlideIdx < m_slides.size()
+        && m_slides[m_previousTriggeredSlideIdx])
+        m_slides[m_previousTriggeredSlideIdx]->stopTimeline();
+
     updateTimelineSuppression();
+    // Same for shows/hides of single layers started on the left slide (needs the suppression above).
+    if (m_previousTriggeredSlideIdx != m_triggeredSlideIdx
+        && m_previousTriggeredSlideIdx >= 0 && m_previousTriggeredSlideIdx < m_slides.size()
+        && m_slides[m_previousTriggeredSlideIdx])
+        m_slides[m_previousTriggeredSlideIdx]->stopLeftSlideLayerTransitions();
     if (m_triggeredSlideIdx >= 0 && m_triggeredSlideIdx < m_slides.size() && m_slides[m_triggeredSlideIdx])
         m_slides[m_triggeredSlideIdx]->applyCarriedPoses();
     // The render stack follows the triggered slide; nodes need the new layer order.
@@ -656,7 +673,9 @@ void SlidesModel::setTriggeredSlideVisibility(int value) {
                 continue;
             }
             else if (localIdx < 0) {  //Upcoming
-                layers[i].first->setAlpha(0.f); //0%
+                // Shown by the slide that was left (jumped back): fade it out with that slide.
+                if (!fadeOutLeftSlideLayer(layers[i].first, valF))
+                    layers[i].first->setAlpha(0.f); //0%
 
                 //Let's start updating certain number of upcoming slides
                 if (-localIdx <= PresentationSettings::updateUpcomingSlideCount()) {
@@ -673,14 +692,17 @@ void SlidesModel::setTriggeredSlideVisibility(int value) {
                 continue;
             }
             else if (localIdx == 1) {
-                if(layers[i].first->alpha() > 0.f)
+                if(layers[i].first->alpha() > 0.f && !previousSlideExitDrivesLayer(layers[i].first))
                     layers[i].first->setAlpha((1.f - valF) * layers[i].first->maximumAlpha());
                 continue;
             }
             else {
-                layers[i].first->setAlpha(0.f); // 0%
+                // Shown by the slide that was left (jumped ahead): fade it out with that slide.
+                if (!fadeOutLeftSlideLayer(layers[i].first, valF))
+                    layers[i].first->setAlpha(0.f); // 0%
                 // Slide hidden again. Let's skip it.
-                layers[i].first->setShouldUpdate(false);
+                if (layers[i].first->alpha() <= 0.f)
+                    layers[i].first->setShouldUpdate(false);
                 continue;
             }
         }
@@ -690,7 +712,9 @@ void SlidesModel::setTriggeredSlideVisibility(int value) {
 
         if (m_previousTriggeredSlideIdx != m_triggeredSlideIdx
             && m_previousTriggeredSlideIdx >= 0 && m_previousTriggeredSlideIdx < m_slides.size()
-            && slide(m_previousTriggeredSlideIdx)->getLayersVisibility() > 0){
+            && slide(m_previousTriggeredSlideIdx)->getLayersVisibility() > 0
+            // A running exit sets the visibility of that slide itself.
+            && !slide(m_previousTriggeredSlideIdx)->outroRunning()){
             slide(m_previousTriggeredSlideIdx)->setLayersVisibility(100 - value, false);
             updateSlide(m_previousTriggeredSlideIdx);
         }
@@ -1878,6 +1902,27 @@ void SlidesModel::updateRecentLoadedPresentations(QString path) {
     PresentationSettings::self()->save();
 }
 
+bool SlidesModel::previousSlideExitDrivesLayer(const BaseLayer *layer) const {
+    const int prev = m_previousTriggeredSlideIdx;
+    if (!layer || prev == m_triggeredSlideIdx || prev < 0 || prev >= m_slides.size() || !m_slides.at(prev))
+        return false;
+    const LayersModel *prevSlide = m_slides.at(prev).get();
+    return prevSlide->outroRunning() && prevSlide->containsLayer(layer);
+}
+
+bool SlidesModel::fadeOutLeftSlideLayer(BaseLayer *layer, float valF) {
+    // Next to the triggered slide, the left slide's layers are at localIdx 1 and fade there.
+    // After a jump they are upcoming or hidden again in the visibility matrix, and would be
+    // cut to 0% every frame while the left slide may still be fading them in its exit.
+    const int prev = m_previousTriggeredSlideIdx;
+    if (!layer || prev == m_triggeredSlideIdx || prev < 0 || prev >= m_slides.size() || !m_slides.at(prev)
+        || !m_slides.at(prev)->containsLayer(layer))
+        return false;
+    if (layer->alpha() > 0.f && !previousSlideExitDrivesLayer(layer))
+        layer->setAlpha((1.f - valF) * layer->maximumAlpha());
+    return true;
+}
+
 void SlidesModel::onSlideVisibilityChanged(int slideIdx) {
     if (slideIdx != m_triggeredSlideIdx)
         return;
@@ -1902,7 +1947,8 @@ void SlidesModel::onSlideVisibilityChanged(int slideIdx) {
             continue;
         }
         else if (localIdx < 0) {  // Upcoming
-            layers[i].first->setAlpha(0.f);
+            if (!fadeOutLeftSlideLayer(layers[i].first, valF))
+                layers[i].first->setAlpha(0.f);
             if (-localIdx <= PresentationSettings::updateUpcomingSlideCount()) {
                 layers[i].first->setShouldPreLoad(true);
             }
@@ -1917,13 +1963,15 @@ void SlidesModel::onSlideVisibilityChanged(int slideIdx) {
             continue;
         }
         else if (localIdx == 1) {
-            if (layers[i].first->alpha() > 0.f)
+            if (layers[i].first->alpha() > 0.f && !previousSlideExitDrivesLayer(layers[i].first))
                 layers[i].first->setAlpha((1.f - valF) * layers[i].first->maximumAlpha());
             continue;
         }
         else {
-            layers[i].first->setAlpha(0.f); // 0%
-            layers[i].first->setShouldUpdate(false);
+            if (!fadeOutLeftSlideLayer(layers[i].first, valF))
+                layers[i].first->setAlpha(0.f); // 0%
+            if (layers[i].first->alpha() <= 0.f)
+                layers[i].first->setShouldUpdate(false);
             continue;
         }
     }
@@ -1931,7 +1979,7 @@ void SlidesModel::onSlideVisibilityChanged(int slideIdx) {
     if (m_previousTriggeredSlideIdx != m_triggeredSlideIdx
         && m_previousTriggeredSlideIdx >= 0 && m_previousTriggeredSlideIdx < m_slides.size()
         && slide(m_previousTriggeredSlideIdx)->getLayersVisibility() > 0
-        && !slideHasTimelineKeyframes(m_previousTriggeredSlideIdx)) {
+        && !slide(m_previousTriggeredSlideIdx)->outroRunning()) {
         slide(m_previousTriggeredSlideIdx)->setLayersVisibility(100 - value, false);
         updateSlide(m_previousTriggeredSlideIdx);
     }
