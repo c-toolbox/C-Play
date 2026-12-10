@@ -16,6 +16,7 @@
 #include <cmath>
 #include <chrono>
 #include <format>
+#include <utility>
 #include <utils/texturesubdivision.h>
 #include <layers/texturelayer.h>
 #include <audio/portaudiolock.h>
@@ -35,17 +36,21 @@ static int paNDIAudioCallback(const void*, void* outputBuffer,
     if(reciever) {
         // Hold the receiver audio lock while using its buffer; if teardown holds it, output silence.
         std::unique_lock<std::recursive_mutex> audioLock(reciever->AudioMutex(), std::try_to_lock);
-        if (!audioLock.owns_lock()) {
-            const int outChannels = reciever->GetAudioTargetOutputChannels();
-            if (outChannels > 0)
-                std::memset(outputBuffer, 0, static_cast<std::size_t>(framesPerBuffer) * static_cast<std::size_t>(outChannels) * sizeof(int16_t));
+        // The stream's channel count (StartAudioStream() sets it as the target before opening).
+        const int streamChannels = reciever->GetAudioTargetOutputChannels();
+        // Silence unless a frame is received below (no frame synchronizer yet, sender lost, ...):
+        // PortAudio does not clear the buffer, so leaving it would play stale memory.
+        if (streamChannels > 0)
+            std::memset(outputBuffer, 0, static_cast<std::size_t>(framesPerBuffer) * static_cast<std::size_t>(streamChannels) * sizeof(int16_t));
+        if (!audioLock.owns_lock())
             return paContinue;
-        }
-        if (reciever->shouldReceiveAudio()) {
+        if (reciever->shouldReceiveAudio() && streamChannels > 0) {
             void* receviedFrames = reciever->ReceiveAudioOnlyFrameSync((int)framesPerBuffer);
             if (receviedFrames) {
+                // The source may come back with another channel count after a reconnect: the
+                // mixer maps it onto the stream's channels instead of writing past the buffer.
                 int inChannels = reciever->GetAudioChannels();
-                int outChannels = reciever->GetAudioTargetOutputChannels();
+                int outChannels = streamChannels;
                 // Standard up/down mix or spatial mapping (shared with the other PortAudio layers).
                 layer->audioMixer().process(reinterpret_cast<const int16_t*>(receviedFrames),
                     inChannels, static_cast<std::size_t>(inChannels), 1,
@@ -73,6 +78,7 @@ static int paNDIAudioCallback(const void*, void* outputBuffer,
 }
 
 NdiFinder* NdiFinder::_instance = nullptr;
+std::mutex NdiFinder::s_instanceMutex;
 
 NdiFinder::NdiFinder() {
     m_NDIreceiver.CreateFinder();
@@ -83,33 +89,46 @@ NdiFinder::~NdiFinder() {
 }
 
 void NdiFinder::destroy() {
-    if (_instance) {
-        delete _instance;
-        _instance = nullptr;
+    NdiFinder* finder = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(s_instanceMutex);
+        finder = std::exchange(_instance, nullptr);
+    }
+    if (finder) {
+        // Wait for a call that is still using the finder.
+        { std::lock_guard<std::mutex> wait(finder->m_mutex); }
+        delete finder;
     }
 }
 
 NdiFinder& NdiFinder::instance() {
+    std::lock_guard<std::mutex> lock(s_instanceMutex);
     if (!_instance) {
         _instance = new NdiFinder();
     }
     return *_instance;
 }
 
+// The GUI thread (sender list) and the render thread (NdiLayer::update) both use the finder:
+// its source list and sender names must not be rebuilt by two threads at once.
 int NdiFinder::findSenders() {
+    std::lock_guard<std::mutex> lock(m_mutex);
     return m_NDIreceiver.FindSenders();
 }
 
 std::vector<std::string> NdiFinder::getSendersList() {
+    std::lock_guard<std::mutex> lock(m_mutex);
     return m_NDIreceiver.GetSenderList();
 }
 
 bool NdiFinder::senderExists(std::string senderName) {
+    std::lock_guard<std::mutex> lock(m_mutex);
     int senderIdx;
     return m_NDIreceiver.GetSenderIndex(senderName, senderIdx);
 }
 
 std::string NdiFinder::getNDIVersionString() {
+    std::lock_guard<std::mutex> lock(m_mutex);
     return m_NDIreceiver.GetNDIversion();
 }
 
@@ -710,7 +729,9 @@ bool NdiLayer::StartAudioStream() {
     }
     else {
         m_audioOutputParameters.channelCount = NDIreceiver.GetAudioChannels();
-        NDIreceiver.SetAudioTargetOutputChannels(-1);
+        // Pin the callback's output to the stream's channel count: the source's count can change
+        // later (sender reconnects) while the open stream keeps its own.
+        NDIreceiver.SetAudioTargetOutputChannels(m_audioOutputParameters.channelCount);
     }
     
     m_audioOutputParameters.sampleFormat = paInt16; // 16 bit integer point output
