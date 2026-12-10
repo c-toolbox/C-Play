@@ -967,6 +967,9 @@ void ofxNDIreceive::ReleaseReceiver()
 
 	std::lock_guard<std::recursive_mutex> lock(m_audioMutex);
 
+	// A held video frame belongs to the frame synchronizer or the receiver: return it first.
+	FreeVideoData();
+
 	// The frame-synchronizer wraps
 	// otherwise it is leaked (and later destroyed with a dangling receiver),
 	// which keeps NDI worker threads alive and hangs process exit.
@@ -986,7 +989,6 @@ void ofxNDIreceive::ReleaseReceiver()
 	pNDI_recv = nullptr;
 	bReceiverCreated = false;
 	bReceiverConnected = false;
-	FreeVideoData();
 	FreeAudioData();
 
 	// Don't clear the sender name
@@ -1239,6 +1241,8 @@ bool ofxNDIreceive::ReceiveImageAndAudio(unsigned char *pixels,
 // For success, the video frame must be freed with FreeVideoData().
 bool ofxNDIreceive::ReceiveImageAndAudio(unsigned int &width, unsigned int &height)
 {
+	// Writes the audio buffers the PortAudio callback reads.
+	std::lock_guard<std::recursive_mutex> lock(m_audioMutex);
 	NDIlib_frame_type_e NDI_frame_type;
 	NDIlib_metadata_frame_t metadata_frame;
 	// NDIlib_audio_frame_v2_t audio_frame;
@@ -1597,10 +1601,15 @@ bool ofxNDIreceive::ReceiveImageOnlyFrameSync(unsigned int& width, unsigned int&
 	if (pNDI_recv) {
 		// We are now going to use a frame-synchronizer to ensure that the audio is dynamically
 		// resampled and time-based con
+		// Only the receiving (render) thread creates the frame synchronizer; the PortAudio callback
+		// (ReceiveAudioOnlyFrameSync) reads it under m_audioMutex, so publish it under that lock.
 		if (!m_frameSyncOn) {
+			std::lock_guard<std::recursive_mutex> lock(m_audioMutex);
 			pNDI_framesync = NDIlib_framesync_create(pNDI_recv);
-			m_frameSyncOn = true;
+			m_frameSyncOn = pNDI_framesync != nullptr;
 		}
+		if (!m_frameSyncOn)
+			return false;
 		NDIlib_framesync_capture_video(pNDI_framesync, &video_frame, NDIlib_frame_format_type_progressive);
 
 		if (video_frame.p_data) {
@@ -1654,20 +1663,13 @@ void* ofxNDIreceive::ReceiveAudioOnlyFrameSync(int framesToCapture) {
 		return nullptr;
 	}
 
-	// Create receiver if not initialized
-	// or a new sender has been selected
-	if (!OpenReceiver()) {
-		return nullptr;
-	}
-
-	if (pNDI_recv) {
-		// We are now going to use a frame-synchronizer to ensure that the audio is dynamically
-		// resampled and time-based con
-		if (!m_frameSyncOn) {
-			pNDI_framesync = NDIlib_framesync_create(pNDI_recv);
-			m_frameSyncOn = true;
-		}
-
+	// This runs on the PortAudio callback thread too. It must never open or release a receiver
+	// or look for senders (OpenReceiver/FindSenders): those belong to the receiving (render)
+	// thread, and running them here as well raced on the sender list and destroyed the frame
+	// synchronizer while the render thread used it. ReceiveImageOnlyFrameSync() creates the
+	// frame synchronizer; until then there is no audio. ReleaseReceiver() destroys it under
+	// m_audioMutex, which is held here.
+	if (m_frameSyncOn && pNDI_framesync) {
 		// If framesToCapture is zero, let's check how many samples to capture
 		if (framesToCapture <= 0) {
 			framesToCapture = NDIlib_framesync_audio_queue_depth(pNDI_framesync);
@@ -1794,8 +1796,8 @@ void ofxNDIreceive::FreeAudioData()
 {
 	std::lock_guard<std::recursive_mutex> lock(m_audioMutex);
 	// Free audio data
-	if (m_AudioData)
-	m_AudioData =nullptr;
+	if (m_AudioData) free((void*)m_AudioData);
+	m_AudioData = nullptr;
 	if (m_AudioDataInterleaved) free((void*)m_AudioDataInterleaved);
 	m_AudioDataInterleaved = nullptr;
 	m_bAudioFrame = false;

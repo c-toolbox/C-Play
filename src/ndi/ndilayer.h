@@ -13,6 +13,7 @@
 #include <ndi/ofxNDI/ofxNDIreceive.h>
 #include <portaudio.h>
 #include <memory>
+#include <mutex>
 #include <ndi/ndigpuconversion.h>
 
 class ofxNDIreceive;
@@ -32,7 +33,9 @@ public:
 
 private:
     ofxNDIreceive m_NDIreceiver;
+    std::mutex m_mutex; // the GUI and render threads both use the finder
     static NdiFinder* _instance;
+    static std::mutex s_instanceMutex;
 };
 
 class NdiLayer : public BaseLayer {
