@@ -82,7 +82,7 @@ Menu {
         }
     }
     MenuItem {
-        text: qsTr("Logging...")
+        text: qsTr("Log and Measurements...")
         icon.name: "console"
         onTriggered: {
             WindowHelpers.showWindow(loggingWindow);

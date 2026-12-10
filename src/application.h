@@ -703,6 +703,12 @@ public:
         bool noSignalImageDirectShowDirty;
         // Published to MPV event threads; also synchronized independently of playback.
         std::atomic_bool generalLoggingEnabled = false;
+        // Sync test pattern drawn by the nodes themselves (no video decoding), synchronized
+        // independently of playback: 0 = off, 1 = pattern only, 2 = pattern over the content.
+        std::atomic_int syncTestMode = 0;
+        // Frame counter the pattern is drawn from: the master counts its frames while the
+        // pattern is on, so every node draws the same number for the same synced frame.
+        std::atomic_uint32_t syncTestFrame = 0;
     };
 
     struct ConfigurationVariables {

@@ -67,7 +67,7 @@ Nodes find their node id by looking up their own IP address in `data/nodes.json`
 
 ### Node Configuration window
 
-Edit the node ids under **Settings → Node Configuration...**. The window can also be opened with the **Node Configuration...** buttons in the Multi-Video Composer and in the Logging window (next to *Node telemetry*).
+Edit the node ids under **Settings → Node Configuration...**. The window can also be opened with the **Node Configuration...** buttons in the Multi-Video Composer and in the **Log and Measurements** window (next to *Node telemetry*).
 
 ![Node Configuration window](/assets/ui/node_configuration.png)
 

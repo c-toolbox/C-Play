@@ -1071,7 +1071,7 @@ Kirigami.ApplicationWindow {
         }
 
         ToolTip {
-            text: qsTr("One or more cluster nodes failed to load a file. Click to open the Logging window.")
+            text: qsTr("One or more cluster nodes failed to load a file. Click to open Log and Measurements.")
         }
 
         onClicked: {

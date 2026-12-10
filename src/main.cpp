@@ -26,6 +26,7 @@
 #include <layers/vulkanvideolayer.h>
 #endif
 #include <layers/textlayer.h>
+#include <layers/texturelayer.h>
 #ifdef DIRECTSHOW_LAYER
 #include <layers/directshowlayer.h>
 #endif
@@ -63,6 +64,7 @@
 #include <utils/logfilewriter.h>
 #include <utils/nodeidentityconfig.h>
 #include <utils/nodemediafolder.h>
+#include <utils/synctestpattern.h>
 #include <configmodel.h>
 
 #ifdef MDK_SUPPORT
@@ -122,6 +124,11 @@ std::vector<FadeHiddenWindow> fadeHiddenWindows;
 // Every node window is hidden by that mode (see throttleWhileHidden()).
 bool nodeWindowsAllHidden = false;
 float nodeDisplayRefreshRate = 60.f;
+// Node: sync test pattern (see SyncTestPattern) and the late frames counted while it is on.
+SyncTestPattern syncTestPattern;
+uint32_t syncTestLateFrames = 0;
+// Shows the pattern rendered for the background image, placed as that image.
+std::shared_ptr<TextureLayer> syncTestLayer;
 
 struct PendingLayerPacket {
     uint32_t id = 0;
@@ -348,6 +355,18 @@ static std::vector<std::byte> encode() {
         serializeObject(data, SyncHelper::instance().configuration.mpvConfFolder);
         mpvConfFolderNeedSync = false;
     }
+
+    // Sync test pattern, independent of playback synchronization: the mode and, while it is
+    // on, the master's frame counter, which restarts at 0 each time the pattern is turned on.
+    static int lastSyncTestMode = SyncTestPattern::Off;
+    const int syncTestMode = SyncHelper::instance().variables.syncTestMode.load();
+    serializeObject(data, syncTestMode);
+    if (syncTestMode != SyncTestPattern::Off) {
+        if (lastSyncTestMode == SyncTestPattern::Off)
+            SyncHelper::instance().variables.syncTestFrame = 0;
+        serializeObject(data, SyncHelper::instance().variables.syncTestFrame.fetch_add(1));
+    }
+    lastSyncTestMode = syncTestMode;
 
     const bool windowOnTop = SyncHelper::instance().variables.windowOnTop.load();
     if (SyncHelper::instance().variables.syncOn) {
@@ -758,6 +777,17 @@ static void decode(const std::vector<std::byte> &data) {
         deserializeObject(data, pos, mpvConfFolder);
         applyMasterMpvConfFolder(mpvConfFolder);
     }
+
+    if (!safeToRead(sizeof(int))) return;
+    int syncTestMode = SyncTestPattern::Off;
+    deserializeObject(data, pos, syncTestMode);
+    if (syncTestMode != SyncTestPattern::Off) {
+        if (!safeToRead(sizeof(uint32_t))) return;
+        uint32_t syncTestFrame = 0;
+        deserializeObject(data, pos, syncTestFrame);
+        SyncHelper::instance().variables.syncTestFrame = syncTestFrame;
+    }
+    SyncHelper::instance().variables.syncTestMode = std::clamp(syncTestMode, 0, 2);
 
     if (SyncHelper::instance().variables.syncOn) {
         // Always synced time-related variables
@@ -1945,6 +1975,72 @@ static void postSyncPreDraw() {
     mainVideoLayer->updateFrame();
 }
 
+// The background image the sync test pattern takes its layout (grid mode, stereo mode and
+// size) from: a loaded background image in image mode, shown or not, in a grid mode the
+// pattern supports.
+static bool syncTestSurface(SyncTestPattern::Surface &surface) {
+    if (!backgroundImageLayer || !backgroundImageLayer->ready() ||
+        SyncHelper::instance().variables.backgroundMode != 0)
+        return false;
+    surface.gridMode = SyncHelper::instance().variables.gridToMapOnBg;
+    surface.stereoMode = SyncHelper::instance().variables.stereoscopicModeBg;
+    surface.width = backgroundImageLayer->width();
+    surface.height = backgroundImageLayer->height();
+    surface.domeFov = float(SyncHelper::instance().variables.fov);
+    return SyncTestPattern::supportsGridMode(surface.gridMode) && surface.width > 0 && surface.height > 0;
+}
+
+// The sync test pattern: rendered for the background image and placed as that image, or
+// else over the whole dome.
+static void drawSyncTestPattern(const RenderData &data, SyncTestPattern::Mode mode) {
+    const uint32_t frame = SyncHelper::instance().variables.syncTestFrame.load();
+    const float angle = float(SyncHelper::instance().variables.angle);
+    const int nodeId = ClusterManager::instance().thisNodeId();
+
+    SyncTestPattern::Surface surface;
+    if (syncTestSurface(surface)) {
+        int width = 0, height = 0;
+        const unsigned int texture = syncTestPattern.renderTexture(data.window, surface, mode, frame, width, height);
+        if (texture != 0) {
+            if (!syncTestLayer)
+                syncTestLayer = std::make_shared<TextureLayer>("Sync test pattern");
+            const BaseLayer &bg = *backgroundImageLayer;
+            TextureLayer &layer = *syncTestLayer;
+            layer.pointToTexture(texture, width, height);
+            layer.setGridMode(static_cast<uint8_t>(surface.gridMode));
+            layer.setStereoMode(static_cast<uint8_t>(surface.stereoMode));
+            layer.setFlipY(false);
+            layer.setAlpha(1.f);
+            layer.setRotate(bg.rotate());
+            layer.setTranslate(bg.translate());
+            layer.setRoiEnabled(bg.roiEnabled());
+            layer.setRoi(bg.roi());
+            layer.setPlaneAzimuth(bg.planeAzimuth());
+            layer.setPlaneElevation(bg.planeElevation());
+            layer.setPlaneRoll(bg.planeRoll());
+            layer.setPlaneDistance(bg.planeDistance());
+            layer.setPlaneHorizontal(bg.planeHorizontal());
+            layer.setPlaneVertical(bg.planeVertical());
+            layer.setPlaneCircular(bg.planeCircular());
+            layer.setPlaneCentreDegrees(bg.planeCentreDegrees());
+            layer.setPlaneWidthDegrees(bg.planeWidthDegrees());
+            layer.setPlaneSize(glm::vec2(float(bg.planeWidth()), float(bg.planeHeight())), bg.planeAspectRatio());
+            if (surface.gridMode == BaseLayer::GridMode::Plane)
+                layer.updatePlane();
+
+            // The eye the content is rendered for (see LayersRenderer::renderLayers()).
+            sgct::FrustumMode eye = data.frustumMode;
+            if (SyncHelper::instance().variables.viewMode == 1 && eye == sgct::FrustumMode::StereoRight)
+                eye = sgct::FrustumMode::StereoLeft;
+            layerRender->setGlobalAlpha(1.f);
+            layerRender->renderLayer(data, syncTestLayer.get(), eye, angle);
+            syncTestPattern.drawLabel(data, nodeId, syncTestLateFrames);
+            return;
+        }
+    }
+    syncTestPattern.draw(data, mode, frame, angle, nodeId, syncTestLateFrames);
+}
+
 static void draw(const RenderData &data) {
     if (shuttingDown || Engine::instance().isMaster() || !layerRender)
         return;
@@ -1966,6 +2062,7 @@ static void draw(const RenderData &data) {
     // opacity instead (the windows are hidden at 0, see syncNodeWindowFeatures()).
     // The black fade (fade to here) fades everything to black in the same way, and makes the
     // clear opaque as it goes, so it is black also in windows that are see-through.
+    const auto syncTestMode = static_cast<SyncTestPattern::Mode>(SyncHelper::instance().variables.syncTestMode.load());
     const bool hideInsteadOfFade = SyncHelper::instance().variables.windowHideInsteadOfFade;
     const float blackFade = std::clamp(SyncHelper::instance().variables.blackFade, 0.f, 1.f);
     const float fadeToBlack = (hideInsteadOfFade ?
@@ -1986,16 +2083,59 @@ static void draw(const RenderData &data) {
     else {
         glClearColor(0.f, 0.f, 0.f, clearAlpha);
     }
+    // The sync test pattern alone is shown on opaque black, without the content.
+    if (syncTestMode == SyncTestPattern::PatternOnly)
+        glClearColor(0.f, 0.f, 0.f, 1.f);
     glClear(GL_COLOR_BUFFER_BIT);
     glDisable(GL_SCISSOR_TEST);
 
     // Render layers
-    layerRender->setGlobalAlpha(fadeToBlack);
-    layerRender->renderLayers(data,
-                              SyncHelper::instance().variables.viewMode,
-                              float(SyncHelper::instance().variables.angle));
+    if (syncTestMode != SyncTestPattern::PatternOnly) {
+        layerRender->setGlobalAlpha(fadeToBlack);
+        layerRender->renderLayers(data,
+                                  SyncHelper::instance().variables.viewMode,
+                                  float(SyncHelper::instance().variables.angle));
+    }
+
+    // Sync test pattern, on top of everything, not faded.
+    if (syncTestMode != SyncTestPattern::Off)
+        drawSyncTestPattern(data, syncTestMode);
 
     glDisable(GL_BLEND);
+}
+
+// While the sync test pattern is on, counts this node's late frames: frames that took more
+// than 1.5 display refresh periods, i.e. at least one refresh was missed. The count is shown
+// in the pattern and logged when the pattern is turned off.
+static void countSyncTestLateFrames() {
+    using Clock = std::chrono::steady_clock;
+    static Clock::time_point lastFrame;
+    static bool wasOn = false;
+    static uint32_t frames = 0;
+    const Clock::time_point now = Clock::now();
+    const bool on = SyncHelper::instance().variables.syncTestMode.load() != SyncTestPattern::Off;
+
+    if (on && !wasOn) {
+        syncTestLateFrames = 0;
+        frames = 0;
+        Log::Info(std::format("Sync test pattern on (display refresh {:.2f} Hz)", nodeDisplayRefreshRate));
+    } else if (on) {
+        frames++;
+        const std::chrono::duration<double> elapsed = now - lastFrame;
+        if (elapsed.count() > 1.5 / nodeDisplayRefreshRate) {
+            syncTestLateFrames++;
+            if (syncTestLateFrames <= 50) {
+                Log::Info(std::format("Sync test pattern: late frame at frame {} ({:.1f} ms){}",
+                                      SyncHelper::instance().variables.syncTestFrame.load(),
+                                      elapsed.count() * 1000.0,
+                                      syncTestLateFrames == 50 ? ", further late frames are only counted" : ""));
+            }
+        }
+    } else if (wasOn) {
+        Log::Info(std::format("Sync test pattern off: {} late frames in {} frames", syncTestLateFrames, frames));
+    }
+    wasOn = on;
+    lastFrame = now;
 }
 
 static void postDraw() {
@@ -2003,6 +2143,7 @@ static void postDraw() {
         return;
 
     throttleWhileHidden();
+    countSyncTestLateFrames();
 
     // Report swap to all enabled layers for MPV frame sync
     for (auto &layer : layerRender->getLayers()) {
@@ -2084,6 +2225,7 @@ static void cleanup() {
         primaryLayers.clear();
 
         backgroundImageLayer.reset();
+        syncTestLayer.reset();
         foregroundImageLayer.reset();
         overlayImageLayer.reset();
         mainVideoLayer.reset();

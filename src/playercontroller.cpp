@@ -40,6 +40,7 @@
 #include <QSet>
 #include <QHash>
 #include <QRegularExpression>
+#include <algorithm>
 #include <cmath>
 #include <memory>
 
@@ -1294,6 +1295,18 @@ void PlayerController::setNodeWindowsHideInsteadOfFade(bool value) {
     SyncHelper::instance().variables.playerControllerNeedSync = true;
 
     Q_EMIT nodeWindowsHideInsteadOfFadeChanged();
+}
+
+int PlayerController::nodeSyncTestMode() {
+    return SyncHelper::instance().variables.syncTestMode.load();
+}
+
+void PlayerController::setNodeSyncTestMode(int mode) {
+    mode = std::clamp(mode, 0, 2);
+    // Sent every frame, also while playback sync is off (see encode() in main.cpp).
+    if (SyncHelper::instance().variables.syncTestMode.exchange(mode) == mode)
+        return;
+    Q_EMIT nodeSyncTestModeChanged();
 }
 
 bool PlayerController::syncProperties() {

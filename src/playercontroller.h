@@ -65,6 +65,13 @@ public:
         WRITE setNodeWindowsHideInsteadOfFade
         NOTIFY nodeWindowsHideInsteadOfFadeChanged)
 
+    // Sync test pattern drawn by the nodes (0 = off, 1 = pattern only, 2 = over the content).
+    // Not saved: every session starts with it off.
+    Q_PROPERTY(int nodeSyncTestMode
+        READ nodeSyncTestMode
+        WRITE setNodeSyncTestMode
+        NOTIFY nodeSyncTestModeChanged)
+
     Q_PROPERTY(bool syncProperties
         READ syncProperties
         WRITE setSyncProperties
@@ -226,6 +233,9 @@ public Q_SLOTS:
     bool nodeWindowsHideInsteadOfFade();
     void setNodeWindowsHideInsteadOfFade(bool value);
 
+    int nodeSyncTestMode();
+    void setNodeSyncTestMode(int mode);
+
     bool syncProperties();
     void setSyncProperties(bool value);
 
@@ -269,6 +279,7 @@ Q_SIGNALS:
     void nodeWindowOpacityChanged();
     void nodeWindowOpacityContentBasedChanged();
     void nodeWindowsHideInsteadOfFadeChanged();
+    void nodeSyncTestModeChanged();
     void syncPropertiesChanged();
     void nodeTelemetryChanged();
     void nodeMeasurementChanged();

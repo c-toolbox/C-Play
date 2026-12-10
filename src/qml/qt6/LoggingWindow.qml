@@ -19,7 +19,7 @@ Kirigami.ApplicationWindow {
 
     color: Kirigami.Theme.alternateBackgroundColor
     height: 800
-    title: qsTr("Logging")
+    title: qsTr("Log and Measurements")
     visible: false
     width: 1100
 
@@ -634,6 +634,27 @@ Kirigami.ApplicationWindow {
             }
 
             ScrollBar.vertical: ScrollBar {}
+        }
+
+        Label {
+            text: qsTr("Sync test pattern")
+            font.pointSize: 14
+            font.bold: true
+            Layout.topMargin: Kirigami.Units.largeSpacing
+        }
+        ComboBox {
+            id: syncTestCombo
+            model: [qsTr("Off"), qsTr("Pattern only"), qsTr("Pattern over the content")]
+            currentIndex: playerController.nodeSyncTestMode
+            onActivated: playerController.nodeSyncTestMode = currentIndex
+            Layout.preferredWidth: Kirigami.Units.gridUnit * 14
+        }
+        Label {
+            text: qsTr("The nodes draw a dome test pattern from the master's frame number, without decoding any video: frame numbers on both sides of every seam, sweeping lines and a rising ring that move one step per frame, a frame ladder, odd-frame patches and a white flash every 600 frames. The centre of each projector shows the node id, the eye, and the late frames on that node (frames that missed a display refresh; also in the node log). If the pattern runs smoothly while a video stutters, look at decoding and video timing; if the pattern also stutters, look at the display refresh, framelock, swap lock or desktop composition. Not saved: off after a restart.")
+            font.italic: true
+            opacity: 0.7
+            wrapMode: Text.WordWrap
+            Layout.fillWidth: true
         }
 
         RowLayout {
