@@ -15,8 +15,11 @@
 #include <sgct/sgct.h>
 
 void on_mpv_render_update(void* ctx) {
-    VideoLayer* videoLayer = static_cast<VideoLayer*>(ctx);
-    videoLayer->updateFbo();
+    // mpv calls this from its own threads (e.g. the VO thread), where no OpenGL context is
+    // current, and render.h forbids rendering or OpenGL calls here. The FBO is resized on the
+    // render thread instead: updateFrame() calls updateFbo() before every render. (Calling
+    // updateFbo() here crashed in glGetIntegerv on Linux/GLX when a YouTube layer started.)
+    (void)ctx;
 }
 
 VideoLayer::VideoLayer(gl_adress_func_v1 opa,

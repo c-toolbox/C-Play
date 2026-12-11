@@ -18,6 +18,7 @@
 #include <GLFW/glfw3native.h>
 #endif // WIN32
 #include <glm/glm.hpp>
+#include <locale>
 #include <layersrenderer.h>
 #include <layers/baselayer.h>
 #include <layers/imagelayer.h>
@@ -2642,6 +2643,11 @@ int main(int argc, char *argv[]) {
 #else
         QCoreApplication nodeApp(nodeAppArgc, nodeAppArgv);
 #endif
+        // On Unix, Qt sets the locale from the environment in the application constructor, but
+        // libmpv requires LC_NUMERIC to be "C" (mpv_create fails otherwise, e.g. with en_US or
+        // sv_SE), so every mpv layer created on the node after this point would fail to load.
+        // Same as the master (see Application's constructor).
+        std::locale::global(std::locale("C"));
 
         // Speaker setup for the spatial audio mapping of PortAudio layers (audio on nodes).
         cplay::audio::loadSpeakerSetupFromSettings();
