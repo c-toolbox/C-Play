@@ -12,8 +12,10 @@
 #include <sgct/opengl.h>
 #include <libomt.h>
 #include <portaudio.h>
+#include <chrono>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <vector>
 
 class OmtFinder {
@@ -33,6 +35,14 @@ public:
 
 private:
     static OmtFinder* _instance;
+
+    // omt_discovery_getaddresses() returns a process-wide array that is only valid until the
+    // next call, and it is called from both the render thread (every OmtLayer::update) and
+    // the GUI thread (OMTSendersModel). Serialize the call + copy and cache the result.
+    std::mutex m_discoveryMutex;
+    std::vector<std::string> m_cachedSenders;
+    std::chrono::steady_clock::time_point m_lastQuery{};
+    bool m_hasQueried = false;
 };
 
 class OmtLayer : public BaseLayer {

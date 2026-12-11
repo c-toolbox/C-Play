@@ -56,7 +56,10 @@ bool OmtFinder::checkVideoDecoderAvailable() {
     return available;
 }
 
+static std::mutex s_omtFinderInstanceMutex;
+
 OmtFinder& OmtFinder::instance() {
+    std::lock_guard<std::mutex> lock(s_omtFinderInstanceMutex);
     if (!_instance) {
         _instance = new OmtFinder();
     }
@@ -64,6 +67,13 @@ OmtFinder& OmtFinder::instance() {
 }
 
 std::vector<std::string> OmtFinder::getSendersList() {
+    std::lock_guard<std::mutex> lock(m_discoveryMutex);
+    // senderExists() runs every render frame per OMT layer; re-query discovery at most
+    // twice a second instead of on every call.
+    const auto now = std::chrono::steady_clock::now();
+    if (m_hasQueried && now - m_lastQuery < std::chrono::milliseconds(500)) {
+        return m_cachedSenders;
+    }
     std::vector<std::string> sendersList;
     int count = 0;
     char** addresses = omt_discovery_getaddresses(&count);
@@ -74,6 +84,9 @@ std::vector<std::string> OmtFinder::getSendersList() {
             }
         }
     }
+    m_cachedSenders = sendersList;
+    m_lastQuery = now;
+    m_hasQueried = true;
     return sendersList;
 }
 
@@ -195,10 +208,9 @@ void OmtLayer::update(bool updateRendering) {
     // Check if sender exists
     if (!OmtFinder::instance().senderExists(filepath())) {
         m_isReady = false;
-        if (m_receiver) {
-            omt_receive_destroy(m_receiver);
-            m_receiver = nullptr;
-        }
+        // Also close the PortAudio stream, not only the receiver.
+        if (m_receiver || m_audioStreamOpen)
+            releaseReceiver();
         m_hasFrame = false;
         return;
     }
