@@ -94,6 +94,15 @@ ItemDelegate {
             }
             return Kirigami.Theme.backgroundColor;
         }
+
+        // A layer dragged from the layers list goes to this slide on release.
+        Rectangle {
+            anchors.fill: parent
+            visible: slidesRoot.layerDropTarget === index
+            color: Qt.alpha(Kirigami.Theme.highlightColor, 0.25)
+            border.color: Kirigami.Theme.highlightColor
+            border.width: 2
+        }
     }
     
     Menu {

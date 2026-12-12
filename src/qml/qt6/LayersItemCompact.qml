@@ -32,9 +32,39 @@ ItemDelegate {
     // Drag state for visual feedback
     property bool dragging: false
     property real originalY: 0
+    // While dragging: the pointer is over the slides list, where a release gives the layer
+    // (or the marked layers, when this one is marked) to the slide under it, not a reorder.
+    property bool overSlides: false
 
     // transient insertion indicator instance (created on drag start)
     property var insertionIndicator: null
+
+    // Slide row under the pointer (at x, y in item) in the shown slides list, -1 if none.
+    // -2 over the list but not on a row the layer can go to.
+    function slideRowUnderPointer(item, x, y) {
+        if (!slides.visible || slides.state === "hidden")
+            return -1;
+        const view = slides.slidesView;
+        const p = item.mapToItem(view, x, y);
+        if (p.x < 0 || p.y < 0 || p.x >= view.width || p.y >= view.height)
+            return -1;
+        const c = item.mapToItem(view.contentItem, x, y);
+        const row = view.indexAt(c.x, c.y);
+        // Edge auto-scroll, so any slide can be reached.
+        const edge = 25;
+        if (p.y < edge)
+            view.contentY = Math.max(view.originY, view.contentY - 8);
+        else if (p.y > view.height - edge)
+            view.contentY = Math.min(view.originY + Math.max(0, view.contentHeight - view.height), view.contentY + 8);
+        if (row < 0 || row === app.slides.selectedSlideIdx || app.slides.selectedSlideIdx < 0
+                || !app.slides.selected.layersEnabled)
+            return -2;
+        return row;
+    }
+    function endSlideDrop() {
+        overSlides = false;
+        slides.layerDropTarget = -1;
+    }
 
     function layersNumText() {
         const rowNumber = pad(root.rowNumber, layersView.count.toString().length) + ". ";
@@ -663,7 +693,8 @@ ItemDelegate {
                 acceptedButtons: Qt.LeftButton
                 drag.target: root
                 drag.axis: Drag.YAxis
-                cursorShape: Qt.DragCopyCursor
+                cursorShape: !root.overSlides ? Qt.DragCopyCursor
+                           : slides.layerDropTarget >= 0 ? Qt.DragMoveCursor : Qt.ForbiddenCursor
 
                 // Keep the item inside the view content while dragging
                 onPressed: {
@@ -684,7 +715,21 @@ ItemDelegate {
                         root.insertionIndicator = insertionLineComp.createObject(layersView.contentItem, { x: 0, y: root.y + root.height/2 - 2, width: layersView.width });
                     }
                 }
-                onPositionChanged: {
+                onPositionChanged: (mouse) => {
+                    // Over the slides list: the slide under the pointer gets the layer on release.
+                    const slideRow = root.dragging ? root.slideRowUnderPointer(dragHandleMA, mouse.x, mouse.y) : -1;
+                    if (slideRow !== -1) {
+                        root.overSlides = true;
+                        slides.layerDropTarget = slideRow >= 0 ? slideRow : -1;
+                        if (root.insertionIndicator)
+                            root.insertionIndicator.visible = false;
+                        return;
+                    }
+                    if (root.overSlides)
+                        root.endSlideDrop();
+                    if (root.insertionIndicator)
+                        root.insertionIndicator.visible = true;
+
                     // Optional: auto-scroll the list when dragging near edges
                     var edgeThreshold = 20;
                     var localY = root.y;
@@ -734,6 +779,7 @@ ItemDelegate {
                         root.insertionIndicator = null;
                     }
                     root.dragging = false;
+                    root.endSlideDrop();
                     root.z = 0;
                     root.opacity = 1.0;
                     // restore original position
@@ -743,6 +789,23 @@ ItemDelegate {
                     root.dragging = false;
                     root.z = 0;
                     root.opacity = 1.0;
+
+                    // Dropped on a slide in the slides list: the layer, or every marked layer
+                    // when this one is marked, goes to that slide instead of moving in this list.
+                    if (root.overSlides) {
+                        const targetSlide = slides.layerDropTarget;
+                        root.endSlideDrop();
+                        if (root.insertionIndicator) {
+                            root.insertionIndicator.destroy();
+                            root.insertionIndicator = null;
+                        }
+                        root.y = root.originalY;
+                        if (targetSlide >= 0) {
+                            const rows = layersRoot.isMarked(index) ? layersRoot.markedIndices.slice() : [index];
+                            layersRoot.moveLayersToSlide(rows, targetSlide);
+                        }
+                        return;
+                    }
 
                     // Compute destination index based on the delegate center and drag direction.
                     var centerY = root.y + root.height / 2;

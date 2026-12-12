@@ -328,6 +328,42 @@ Rectangle {
         return markedIndices.indexOf(idx) >= 0;
     }
 
+    // Gives the layers in rows of the selected slide to slide toSlide (dropped on it in the
+    // slides list), each visible for as many slides as before. Layers shown from an earlier
+    // slide stay with that slide. Each move is undone by the undoRemove shortcut.
+    function moveLayersToSlide(rows, toSlide) {
+        const from = app.slides.selectedSlideIdx;
+        const tl = app.slides.timelineModel;
+        if (!tl || from < 0 || toSlide < 0 || toSlide === from || !app.slides.selected.layersEnabled)
+            return 0;
+        const title = rows.length === 1 ? app.slides.selected.layerTitle(rows[0]) : "";
+        // Bottom row first: the rows left still name the same layers, and the layers keep
+        // their order in the other slide.
+        const sorted = rows.slice().sort((a, b) => b - a);
+        let moved = 0;
+        for (let i = 0; i < sorted.length; ++i) {
+            if (tl.moveToSlide(from, sorted[i], toSlide, true)) {
+                window.recordRemoval("timeline");
+                ++moved;
+            }
+        }
+        if (moved > 0) {
+            clearMarked();
+            layersView.currentIndex = -1;
+            if (tl.active)
+                tl.rebuild();
+        }
+        if (moved === 0)
+            osd.message(qsTr("Layers shown from an earlier slide stay with that slide"));
+        else if (moved < rows.length)
+            osd.message(qsTr("Moved %1 of %2 layers to slide %3 (layers shown from an earlier slide stay)").arg(moved).arg(rows.length).arg(toSlide + 1));
+        else if (title !== "")
+            osd.message(qsTr("Moved %1 to slide %2").arg(title).arg(toSlide + 1));
+        else
+            osd.message(qsTr("Moved %1 layers to slide %2").arg(moved).arg(toSlide + 1));
+        return moved;
+    }
+
     // Bumped when layer rows change, so the fade and hierarchy button states re-evaluate.
     property int rowsRevision: 0
     readonly property var targetRows: markedIndices.length > 0 ? markedIndices

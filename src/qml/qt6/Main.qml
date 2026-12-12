@@ -47,8 +47,8 @@ Kirigami.ApplicationWindow {
     // ("layer", "slide", "playlist" or "section").
     property string removeShortcutTarget: "layer"
     // Lists with removals that the undoRemove shortcut (Ctrl+Z) can put back, latest last:
-    // "slides" (slides and layers), "playlist" or "sections". Each entry is one removal step
-    // of that list's model.
+    // "slides" (slides and layers), "playlist", "sections" or "timeline" (a layer dragged to
+    // another slide). Each entry is one removal step of that list's model.
     property var removalUndoOrder: []
 
     // Called after a removal that the list's model recorded as an undo step.
@@ -70,6 +70,11 @@ Kirigami.ApplicationWindow {
                 restored = mpv.playlistModel.undoRemove();
             else if (list === "sections")
                 restored = mpv.playSectionsModel.undoRemove();
+            else if (list === "timeline") {
+                restored = app.slides.timelineModel.undo();
+                if (restored && app.slides.timelineModel.active)
+                    app.slides.timelineModel.rebuild();
+            }
             if (restored)
                 return true;
         }

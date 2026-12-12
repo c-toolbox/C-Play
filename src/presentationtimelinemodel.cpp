@@ -484,7 +484,7 @@ std::shared_ptr<BaseLayer> PresentationTimelineModel::moveLayerOwner(LayersModel
     return moved;
 }
 
-bool PresentationTimelineModel::moveToSlide(int ownerSlide, int ownerRow, int toSlide) {
+bool PresentationTimelineModel::moveToSlide(int ownerSlide, int ownerRow, int toSlide, bool keepSpanLength) {
     LayersModel *from = slideAt(ownerSlide);
     const std::shared_ptr<BaseLayer> layer = from ? from->rowLayerShared(ownerRow) : nullptr;
     if (!layer || !m_slides || toSlide == ownerSlide || toSlide < 0 || toSlide >= m_slides->numberOfSlides())
@@ -508,7 +508,9 @@ bool PresentationTimelineModel::moveToSlide(int ownerSlide, int ownerRow, int to
         if (row >= 0)
             step.tracks.append({QPointer<LayersModel>(s.get()), row, s->snapshotTrack(layer.get())});
     }
-    const std::shared_ptr<BaseLayer> moved = moveLayerOwner(from, layer, toSlide, std::max(0, last - toSlide), {});
+    const int newKeep = keepSpanLength ? std::min(std::max(0, keep), m_slides->numberOfSlides() - 1 - toSlide)
+                                       : std::max(0, last - toSlide);
+    const std::shared_ptr<BaseLayer> moved = moveLayerOwner(from, layer, toSlide, std::max(0, newKeep), {});
     if (!moved)
         return false;
     step.layer = moved;

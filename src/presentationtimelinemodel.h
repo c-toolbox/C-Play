@@ -91,9 +91,10 @@ public:
     Q_INVOKABLE QVariantMap mediaSection(int ownerSlide, int ownerRow) const;
     Q_INVOKABLE bool setMediaSection(int ownerSlide, int ownerRow, bool enabled, double start, double end);
     // Gives the layer in ownerRow of ownerSlide to toSlide, keeping it visible up to the same
-    // last slide (at least toSlide). Each slide showing it keeps its animation of the layer.
-    // The layer is loaded anew in toSlide.
-    Q_INVOKABLE bool moveToSlide(int ownerSlide, int ownerRow, int toSlide);
+    // last slide (at least toSlide), or with keepSpanLength visible for as many slides as before
+    // (up to the last slide), as when dragged onto a slide in the slides list. Each slide showing
+    // it keeps its animation of the layer. The layer is loaded anew in toSlide.
+    Q_INVOKABLE bool moveToSlide(int ownerSlide, int ownerRow, int toSlide, bool keepSpanLength = false);
 
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY canUndoChanged)
     bool canUndo() const { return !m_undo.isEmpty(); }

@@ -32,6 +32,8 @@ Rectangle {
     property bool loadingStartupPresentation: false
     property string presentationToLoad: ""
     property var markedIndices: []
+    // Slide row a layer dragged from the layers list would be given to on release, -1: none.
+    property int layerDropTarget: -1
     // Row a Shift + click range starts from: the last row clicked without Shift.
     property int markAnchor: -1
     // Set while the move buttons reorder marked rows, so the marks follow the rows.

@@ -1784,7 +1784,7 @@ void Application::setupActions(const QString &actionName) {
     }
     if (actionName == QStringLiteral("undoRemove")) {
         auto action = new HAction(this);
-        action->setText(QStringLiteral("Undo Remove of Slides, Layers, Playlist Items or Sections"));
+        action->setText(QStringLiteral("Undo Remove of Slides, Layers, Playlist Items or Sections, or Layer Moved to Another Slide"));
         action->setIcon(QIcon::fromTheme(QStringLiteral("edit-undo")));
         m_collection->setDefaultShortcut(action, QKeySequence(QStringLiteral("Ctrl+Z")));
         m_collection->addAction(actionName, action);
