@@ -266,8 +266,11 @@ static void initOGL(GLFWwindow *) {
 #endif // WIN32
 
     // Frame rate cap while every node window is hidden (see throttleWhileHidden()).
-    if (const GLFWvidmode* mode = glfwGetVideoMode(glfwGetPrimaryMonitor()); mode && mode->refreshRate > 0)
-        nodeDisplayRefreshRate = static_cast<float>(mode->refreshRate);
+    // No monitor at all in a disconnected remote session: glfwGetVideoMode must not get NULL.
+    if (GLFWmonitor* primaryMonitor = glfwGetPrimaryMonitor()) {
+        if (const GLFWvidmode* mode = glfwGetVideoMode(primaryMonitor); mode && mode->refreshRate > 0)
+            nodeDisplayRefreshRate = static_cast<float>(mode->refreshRate);
+    }
 
     // Create standard layers
     backgroundImageLayer = std::make_shared<ImageLayer>("background");

@@ -111,4 +111,4 @@ Optional libraries in current C-Play builds include:
 
 - It is also good practice to follow the [Deploy Guide](https://c-toolbox.github.io/C-Play/build/deploy/) to copy the build and its dependencies into a single binary folder.
 
-- Build in Visual Studio 2022, or whichever IDE you prefer.
+- Build in Visual Studio (we currently use 2026), or whichever IDE you prefer.

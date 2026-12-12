@@ -19,16 +19,20 @@ if(BUILD_WITH_VCPKG_SUPPORT)
     set(VCPKG_TARGET_ARCHITECTURE x64)
     set(VCPKG_LIBRARY_LINKAGE dynamic)
     set(VCPKG_CRT_LINKAGE dynamic)
-    if(NOT CMAKE_HOST_WIN32)
+    # MinGW builds on Windows (MSYS2, tools/windows) use packages like a Linux distro does.
+    if(NOT CMAKE_HOST_WIN32 OR VCPKG_TARGET_TRIPLET MATCHES "mingw")
+        set(_cplay_config_less_packages ON)
+    endif()
+    if(_cplay_config_less_packages)
         # vcpkg.cmake defaults these to "<Config>;Release;None;", which misses the NOCONFIG
         # configuration that config-less distro packages (e.g. Fedora's glfw, tinyxml2) export.
         set(CMAKE_MAP_IMPORTED_CONFIG_RELWITHDEBINFO RelWithDebInfo Release None NoConfig "")
         set(CMAKE_MAP_IMPORTED_CONFIG_MINSIZEREL MinSizeRel Release None NoConfig "")
     endif()
     include(${VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake)
-    if(CMAKE_HOST_WIN32)
-        # Linux distro packages export config-less imported targets (IMPORTED_LOCATION only),
-        # which these mappings would hide, so they are only used on Windows.
+    if(NOT _cplay_config_less_packages)
+        # Linux distro and MSYS2 packages export config-less imported targets (IMPORTED_LOCATION
+        # only), which these mappings would hide, so they are only used for MSVC builds on Windows.
         set(CMAKE_MAP_IMPORTED_CONFIG_MINSIZEREL MinSizeRel RelWithDebInfo Release Debug)
         set(CMAKE_MAP_IMPORTED_CONFIG_RELWITHDEBINFO RelWithDebInfo Release MinSizeRel Debug)
         set(CMAKE_MAP_IMPORTED_CONFIG_RELEASE Release RelWithDebInfo MinSizeRel Debug)
@@ -36,6 +40,16 @@ if(BUILD_WITH_VCPKG_SUPPORT)
 endif()
 
 project(c-play LANGUAGES CXX)
+
+if(MINGW)
+    # C-Play and SGCT pick their Windows code with WIN32, which CMake's default MSVC flags define
+    # but GCC only defines in its GNU modes, not with CMAKE_CXX_EXTENSIONS OFF (tools/windows).
+    add_compile_definitions(WIN32)
+    # SGCT's Windows code includes the MSVC-only <CodeAnalysis/warnings.h>.
+    include_directories(SYSTEM ${CMAKE_CURRENT_SOURCE_DIR}/cmake/mingw)
+    # ... and silences MSVC warnings with "#pragma warning", which GCC does not know.
+    add_compile_options($<$<COMPILE_LANGUAGE:CXX>:-Wno-unknown-pragmas>)
+endif()
 
 set(CMAKE_INCLUDE_CURRENT_DIR ON)
 set(CMAKE_AUTOMOC ON)

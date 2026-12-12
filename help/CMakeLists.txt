@@ -33,8 +33,8 @@ install(CODE [[
 	endif()
 ]])  
 
-if(NOT WIN32)
-	# Example master + node configurations and their launchers (tools/linux/run.sh uses them).
+if(NOT WIN32 OR MINGW)
+	# Example master + node configurations (tools/linux/run.sh and tools/windows/run.sh use them).
 	install(DIRECTORY "${PROJECT_SOURCE_DIR}/help/sgct/" DESTINATION "${CMAKE_INSTALL_PREFIX}/bin"
 		FILES_MATCHING PATTERN "*.json")
 endif()

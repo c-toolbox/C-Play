@@ -893,11 +893,12 @@ if(BUILD_WITH_VCPKG_SUPPORT)
         target_link_libraries(MINIZIP::minizip INTERFACE unofficial::minizip::minizip)
     endif()
 
-    if(WIN32)
+    if(WIN32 AND NOT TARGET Vulkan::Vulkan)
         # SGCT links Vulkan::Vulkan from FindVulkan, which creates a config-less imported target
         # (from vcpkg's debug library with multi-config generators) that the
         # CMAKE_MAP_IMPORTED_CONFIG_* mapping in the root CMakeLists.txt cannot resolve. Define it
         # from vcpkg's per-config VulkanLoader package instead; FindVulkan then reuses it.
+        # With MSYS2 (tools/windows), Qt has already found the MSYS2 Vulkan loader through FindVulkan.
         find_package(VulkanLoader CONFIG REQUIRED)
         add_library(Vulkan::Vulkan INTERFACE IMPORTED)
         target_link_libraries(Vulkan::Vulkan INTERFACE Vulkan::Loader)
@@ -941,6 +942,19 @@ if(CPLAY_INSTALL_DEPENDENCIES)
     get_filename_component(_qt_bin_dir "${_qmake_executable}" DIRECTORY)
     get_filename_component(_qt_dir "${_qt_bin_dir}" DIRECTORY)
     get_filename_component(_mpv_bin_dir "${Libmpv_LIBRARIES}" DIRECTORY)
+    if(MINGW AND NOT EXISTS "${_mpv_bin_dir}/mpv.exe" AND EXISTS "${_mpv_bin_dir}/../bin/mpv.exe")
+        # MinGW links the import library in <prefix>/lib; the DLLs and executables are in <prefix>/bin.
+        get_filename_component(_mpv_bin_dir "${_mpv_bin_dir}/../bin" ABSOLUTE)
+    endif()
+
+    if(MINGW)
+        # MSYS2's Qt keeps plugins and QML modules under share/qt6, not next to bin.
+        set(_qt_plugins_dir "${QT6_INSTALL_PREFIX}/${QT6_INSTALL_PLUGINS}")
+        set(_qt_qml_dir "${QT6_INSTALL_PREFIX}/${QT6_INSTALL_QML}")
+    else()
+        set(_qt_plugins_dir "${_qt_dir}/plugins")
+        set(_qt_qml_dir "${_qt_dir}/qml")
+    endif()
 
     # Copy mpv.exe and ffmpeg.exe from the mpv build directory (where libmpv was found) to bin.
     if(EXISTS "${_mpv_bin_dir}/mpv.exe")
@@ -952,7 +966,10 @@ if(CPLAY_INSTALL_DEPENDENCIES)
 
     # Copy yt-dlp (and its PyInstaller _internal folder, when present) to bin/plugins/yt-dlp so
     # the runtime resolver finds it next to C-Play.exe.
-    if(YtDlp_EXECUTABLE)
+    if(YtDlp_EXECUTABLE AND MINGW AND YtDlp_DIR STREQUAL _qt_bin_dir)
+        # MSYS2's yt-dlp.exe is a launcher for MSYS2's Python, which is not deployed.
+        message(STATUS "Not deploying MSYS2's yt-dlp (needs MSYS2's Python): set YTDLP_ROOT to a standalone yt-dlp to include one")
+    elseif(YtDlp_EXECUTABLE)
         install(FILES "${YtDlp_EXECUTABLE}" DESTINATION "${CMAKE_INSTALL_PREFIX}/bin/plugins/yt-dlp")
         if(EXISTS "${YtDlp_DIR}/_internal")
             install(DIRECTORY "${YtDlp_DIR}/_internal" DESTINATION "${CMAKE_INSTALL_PREFIX}/bin/plugins/yt-dlp")
@@ -1008,7 +1025,12 @@ if(CPLAY_INSTALL_DEPENDENCIES)
         install(CODE [[
             message("Copying Qt/KDE plugins folder")
         ]])
-        install(DIRECTORY "${_qt_dir}/plugins" DESTINATION "${CMAKE_INSTALL_PREFIX}/bin" FILES_MATCHING PATTERN "*.dll")
+        if(MINGW)
+            # Qt Designer and QML tooling plugins, not used by C-Play.
+            set(_qt_plugin_excludes PATTERN "designer" EXCLUDE PATTERN "qmllint" EXCLUDE PATTERN "qmlls" EXCLUDE)
+        endif()
+        install(DIRECTORY "${_qt_plugins_dir}" DESTINATION "${CMAKE_INSTALL_PREFIX}/bin" FILES_MATCHING PATTERN "*.dll"
+            ${_qt_plugin_excludes})
     endif()
 
     option(CPLAY_INSTALL_QML_FROM_CRAFT "Copy complete qml folder for Qt/KDE" ON)
@@ -1017,13 +1039,22 @@ if(CPLAY_INSTALL_DEPENDENCIES)
             message("Copying KDE qml folder")
         ]])
         #
-        install(DIRECTORY "${_qt_dir}/qml" DESTINATION "${CMAKE_INSTALL_PREFIX}/bin"
+        install(DIRECTORY "${_qt_qml_dir}" DESTINATION "${CMAKE_INSTALL_PREFIX}/bin"
             FILES_MATCHING PATTERN "*.dll")
-        install(DIRECTORY "${_qt_dir}/qml" DESTINATION "${CMAKE_INSTALL_PREFIX}/bin"
+        install(DIRECTORY "${_qt_qml_dir}" DESTINATION "${CMAKE_INSTALL_PREFIX}/bin"
             FILES_MATCHING PATTERN "*.qmltypes")
-        install(DIRECTORY "${_qt_dir}/qml" DESTINATION "${CMAKE_INSTALL_PREFIX}/bin"
+        install(DIRECTORY "${_qt_qml_dir}" DESTINATION "${CMAKE_INSTALL_PREFIX}/bin"
             FILES_MATCHING PATTERN "qmldir")
-        install(DIRECTORY "${_qt_dir}/qml/org" DESTINATION "${CMAKE_INSTALL_PREFIX}/bin/qml")
+        install(DIRECTORY "${_qt_qml_dir}/org" DESTINATION "${CMAKE_INSTALL_PREFIX}/bin/qml")
+    endif()
+
+    if(MINGW)
+        # MSYS2's Qt looks for its plugins and QML modules in ../share/qt6 from its DLLs; point it at
+        # the folders next to C-Play.exe, as Craft's qt.conf does.
+        install(CODE [[
+            file(WRITE "${CMAKE_INSTALL_PREFIX}/bin/qt.conf"
+                "[Paths]\nPrefix = .\nBinaries = .\nLibraries = .\nLibraryExecutables = .\nPlugins = plugins\nQmlImports = qml\nData = .\nTranslations = translations\n")
+        ]])
     endif()
 
     # Check if we are on Windows 11 (Build number 22000 or higher) or Windows 10 (Build number 10240 or higher)
@@ -1031,7 +1062,12 @@ if(CPLAY_INSTALL_DEPENDENCIES)
     string(REGEX MATCH "^[0-9]+\\.[0-9]+\\.([0-9]+)" _os_version_match "${CMAKE_HOST_SYSTEM_VERSION}")
     set(OS_BUILD_NUM "${CMAKE_MATCH_1}")
 
-    if(OS_BUILD_NUM AND OS_BUILD_NUM GREATER_EQUAL 22000)
+    if(MINGW)
+        # Copying all DLLs from the MSYS2 bin folder would take every installed package along, so
+        # the dependencies of C-Play, mpv, ffmpeg and the deployed plugins are looked up instead.
+        set(INSTALL_GRP TRUE)
+        set(INSTALL_DFP FALSE)
+    elseif(OS_BUILD_NUM AND OS_BUILD_NUM GREATER_EQUAL 22000)
         message("Windows 11 or above detected, recommended to copy all DLLS from path instead of using GET_RUNTIME_DEPENDENCIES")
         set(INSTALL_GRP FALSE)
         set(INSTALL_DFP TRUE)
@@ -1069,20 +1105,64 @@ if(CPLAY_INSTALL_DEPENDENCIES)
         if(BUILD_CPLAY_WITH_OMT)
             install(CODE "set(_omt_dlls \"${OMT_BINARY_DIR}/libomt.dll;${OMT_BINARY_DIR}/libvmx.dll\")")
         endif()
+        if(MINGW)
+            # Read the imports with MinGW's objdump (no dumpbin), and also scan the deployed Qt/KF
+            # plugins and QML modules, mpv.exe and ffmpeg.exe, whose DLLs C-Play.exe does not import.
+            install(CODE "set(_cplay_objdump \"${CMAKE_OBJDUMP}\")")
+        endif()
         # Install dependencies
         install(CODE [[
+            set(_executables ${target})
+            set(_modules_args "")
+            if(DEFINED _cplay_objdump)
+                set(CMAKE_GET_RUNTIME_DEPENDENCIES_PLATFORM windows+pe)
+                set(CMAKE_GET_RUNTIME_DEPENDENCIES_TOOL objdump)
+                set(CMAKE_GET_RUNTIME_DEPENDENCIES_COMMAND "${_cplay_objdump}")
+                foreach(_exe mpv.exe ffmpeg.exe)
+                    if(EXISTS "${CMAKE_INSTALL_PREFIX}/bin/${_exe}")
+                        list(APPEND _executables "${CMAKE_INSTALL_PREFIX}/bin/${_exe}")
+                    endif()
+                endforeach()
+                file(GLOB_RECURSE _modules "${CMAKE_INSTALL_PREFIX}/bin/plugins/*.dll" "${CMAKE_INSTALL_PREFIX}/bin/qml/*.dll")
+                if(_modules)
+                    set(_modules_args MODULES ${_modules})
+                endif()
+            endif()
+            if(POLICY CMP0207)
+                cmake_policy(SET CMP0207 NEW)
+            endif()
             message("Looking for direct dependencies for C-Play.exe (In Qt and MPV build directories)")
+            # System DLLs resolve to C:/WINDOWS/system32 as well as C:/Windows/System32: the
+            # exclusion has to ignore case.
             file(GET_RUNTIME_DEPENDENCIES
-                EXECUTABLES ${target}
-                PRE_EXCLUDE_REGEXES api-ms msvcp vcruntime kernel32
-                POST_EXCLUDE_REGEXES C:[/\\]Windows[/\\]
+                EXECUTABLES ${_executables}
+                ${_modules_args}
+                PRE_EXCLUDE_REGEXES api-ms ext-ms msvcp vcruntime kernel32
+                POST_EXCLUDE_REGEXES [Cc]:[/\\][Ww][Ii][Nn][Dd][Oo][Ww][Ss][/\\]
                 CONFLICTING_DEPENDENCIES_PREFIX CONFLICTING_DEPENDENCIES
                 RESOLVED_DEPENDENCIES_VAR RESOLVED_DEPENDENCIES
                 UNRESOLVED_DEPENDENCIES_VAR UNRESOLVED_DEPENDENCIES
                 DIRECTORIES ${MY_DEPENDENCY_PATHS}
             )
-            foreach(DEPENDENCY ${CONFLICTING_DEPENDENCIES})
-                message(WARNING "Conflicting dependency ${DEPENDENCY}")
+            # The same DLL name found in more than one folder (a DLL's own folder is searched first):
+            # take the copy from the first folder of MY_DEPENDENCY_PATHS that has it.
+            foreach(_conflict ${CONFLICTING_DEPENDENCIES_FILENAMES})
+                set(_chosen "")
+                foreach(_dir ${MY_DEPENDENCY_PATHS})
+                    foreach(_candidate ${CONFLICTING_DEPENDENCIES_${_conflict}})
+                        get_filename_component(_candidate_dir "${_candidate}" DIRECTORY)
+                        string(TOLOWER "${_candidate_dir}" _candidate_dir)
+                        string(TOLOWER "${_dir}" _dir_lower)
+                        if(NOT _chosen AND _candidate_dir STREQUAL _dir_lower)
+                            set(_chosen "${_candidate}")
+                        endif()
+                    endforeach()
+                endforeach()
+                if(NOT _chosen)
+                    list(GET CONFLICTING_DEPENDENCIES_${_conflict} 0 _chosen)
+                endif()
+                message(WARNING "Conflicting dependency ${_conflict} (${CONFLICTING_DEPENDENCIES_${_conflict}}), using ${_chosen}")
+                list(APPEND RESOLVED_DEPENDENCIES "${_chosen}")
             endforeach()
             message("Copying detected dependencies")
             foreach(DEPENDENCY ${RESOLVED_DEPENDENCIES})

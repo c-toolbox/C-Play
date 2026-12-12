@@ -17,6 +17,11 @@
 #include <dshow.h>
 #include <DGC133ST.h>
 
+#ifdef __MINGW32__
+// MinGW's __uuidof needs the interface's GUID declared; the SDK's MIDL header only does that for MSVC.
+__CRT_UUID_DECL(IVisionUser, 0x18ae65db, 0xe8b0, 0x4e4f, 0xa7, 0x2a, 0x10, 0x8a, 0x15, 0x1e, 0xb5, 0x07)
+#endif
+
 namespace DatapathDShowSignal {
 
 IUnknown* query(IBaseFilter* filter) {

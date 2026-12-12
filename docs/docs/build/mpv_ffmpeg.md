@@ -27,6 +27,8 @@ The checked-in package recipes were recorded on 2026-09-01 for mpv 0.41 and FFmp
 
 This is easiest if you want the latest libraries. However, Option 2 gives you more control and can therefore maximize performance in C-Play for specific configurations.
 
+The script `tools/windows/build-mpv.sh` does these steps (see the [MSYS2 Guide](/build/msys2)). Run it in a UCRT64 shell, or from PowerShell with `tools\windows\ucrt64.ps1 tools/windows/build-mpv.sh`.
+
 Here are the steps:
 
 Download MSYS from [official website](https://www.msys2.org/).
@@ -146,7 +148,7 @@ pacman -U mingw-w64-x86_64-texinfo-7.1.1-2-any.pkg.tar.zst
 
 ## 3. After MPV compilation, linking mpv with MSVC programs
 
-According to the [Native compilation with MSYS2](https://github.com/mpv-player/mpv/blob/master/DOCS/compile-windows.md#native-compilation-with-msys2), you need to create an import library for the mpv DLL. Launch a Visual Studio command prompt (latest 2022 or later), and cd to the bin directory where *mpv-2.dll* is located. To create the library, you need a definition file (*.def*).
+According to the [Native compilation with MSYS2](https://github.com/mpv-player/mpv/blob/master/DOCS/compile-windows.md#native-compilation-with-msys2), you need to create an import library for the mpv DLL. Launch a Visual Studio Developer Command Prompt, and cd to the bin directory where *mpv-2.dll* is located. To create the library, you need a definition file (*.def*).
 
 If you have a mpv.def file(*Option 2 normally gives that*), you can already do this:
 
@@ -173,7 +175,7 @@ or
 cd MSYS64_INSTALL_ROOT/mingw64/bin/
 gendef.exe - libmpv-2.dll > libmpv.def
 ```
-With the new *libmpv.def* file, generate the lib by running the command below in a Visual Studio 2022 Developer Command Prompt:
+With the new *libmpv.def* file, generate the lib by running the command below in a Visual Studio Developer Command Prompt:
 
 ```
 lib /def:mpv.def /name:mpv-2.dll /out:mpv.lib /MACHINE:X64

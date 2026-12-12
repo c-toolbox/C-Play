@@ -22,6 +22,8 @@ These are the steps:
 
 - Use the [Craft Guide](/build/craft) to install all dependencies for the UI, including Qt6 and KF6 libraries.
 
+  Alternatively, build with MSYS2 UCRT64 (GCC) instead of Visual Studio: the scripts in `tools/windows` install Qt6, KF6, mpv and the other dependencies from MSYS2, and build C-Play. See the [MSYS2 Guide](/build/msys2); the remaining steps below are then done by the scripts.
+
 - Use the [Build MPV and FFMPEG Guide](/build/mpv_ffmpeg) guide to build FFmpeg and MPV with JACK+portaudio support.
 
 - Install the dependencies of the SGCT submodule with vcpkg. `stbimage` is not in the vcpkg registry, so it comes from the overlay port shipped in the SGCT repository:
@@ -36,6 +38,6 @@ These are the steps:
 
 - Optionally, install Node.js and pnpm to build the web views (see the [Web views Guide](/build/web-views)).
 
-- Build in Visual Studio 2022 or in Qt-Creator for good QML overview.
+- Build in Visual Studio (we currently use 2026) or in Qt-Creator for good QML overview.
 
 - Follow the [Deploy Guide](/build/deploy) to copy the built application and its dependencies to a standalone folder and optionally create an installer.

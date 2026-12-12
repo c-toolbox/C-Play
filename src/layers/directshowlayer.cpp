@@ -741,6 +741,7 @@ HRESULT DirectShowLayer::handleVideoSample(IMediaSample* pSample) {
             case PixelFormat::I420:
             case PixelFormat::YV12:   return static_cast<size_t>(width) * height * 3 / 2;
             case PixelFormat::Unknown:
+                break;
         }
         return 0;
     }();

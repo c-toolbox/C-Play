@@ -9,9 +9,11 @@ Current C-Play source requires Qt 6.6 or newer and KDE Frameworks 6.0 or newer. 
 
 Read [Craft on Windows](https://community.kde.org/Get_Involved/development/Windows) and follow the guide with instruction below.
 
+To skip Craft, Qt6 and KF6 can instead come from MSYS2 UCRT64, with C-Play built by GCC rather than Visual Studio. See the [MSYS2 Guide](/build/msys2).
+
 ## Option 1 (default): Build Qt6/KF6 for C-Play Master UI
 
-Use Visual Studio 2022 as compiler. (However MSYS / MinGW will be installed later anyway, if you compile/install FFmpeg + MPV + JACK)
+Use Visual Studio as compiler (we currently use 2026). (However MSYS / MinGW will be installed later anyway, if you compile/install FFmpeg + MPV + JACK)
 
 ### Packages to install (via Craft)
 
@@ -54,7 +56,7 @@ Optional QR-code support:
 
 Use Visual Studio 2019 as compiler. (However MSYS / MinGW will be installed later anyway, if you compile/install FFmpeg + MPV + JACK)
 
-*Note, Visual Studio 2019 is needed for Qt5 with Craft. You can use Visual Studio 2022 for C-Play even if these dependencies require VS2019. C-Play has currently been tested with Qt 5.15 LTS. It should be the latest QT5 in the Craft source currently (2024-05-21).*
+*Note, Visual Studio 2019 is needed for Qt5 with Craft. You can use a newer Visual Studio for C-Play even if these dependencies require VS2019. C-Play has currently been tested with Qt 5.15 LTS. It should be the latest QT5 in the Craft source currently (2024-05-21).*
 
 ### Packages to install (via Craft)
 
