@@ -20,6 +20,7 @@
 
 class BaseLayer;
 class LayersModel;
+class PresentationTimelineModel;
 class QTimer;
 
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
@@ -202,6 +203,12 @@ public:
         READ visibilityModel
         NOTIFY visibilityModelChanged)
     Q_INVOKABLE SlideVisibilityModel *visibilityModel();
+
+    // The presentation as a multi-layer timeline (see PresentationTimelineModel).
+    Q_PROPERTY(PresentationTimelineModel *timelineModel
+        READ timelineModel
+        CONSTANT)
+    PresentationTimelineModel *timelineModel() const { return m_timelineModel; }
 
     Q_INVOKABLE int addSlide();
     Q_INVOKABLE void removeSlide(int i);
@@ -400,6 +407,7 @@ private:
 
     LayersModel *m_dummySlide;
     SlideVisibilityModel* m_visibilityModel;
+    PresentationTimelineModel *m_timelineModel = nullptr;
     std::weak_ptr<BaseLayer> m_layerToCopyFrom;
     bool m_needSync;
     int m_syncIteration;

@@ -574,6 +574,22 @@ public:
     // Returns the timeline progress [0,100] if timeline keyframes exist, or -1.
     Q_INVOKABLE int  timelineVisibility() const;
 
+    // ---- Presentation timeline view ------------------------------------------
+
+    // Length of what plays when the slide is triggered (intro) and when it is left (outro), ms.
+    // A slide that animates nothing crossfades over the slide fade.
+    int viewIntroMs() const;
+    int viewOutroMs() const;
+    // How the layer shows in this slide, as the presentation timeline draws it:
+    // intro / outro: visibility envelopes, lists of {t, a} (t in ms from the start of that
+    // part, a in 0..1), mirroring applyTimelineAt() / applyTimelineOutroAt(); the outro is
+    // empty unless leavesHere (the layer continues in the next slide otherwise).
+    // inSource / outSource: "slideFade", "keyframes", "effects" or "carried" (already visible).
+    // keyframes: {t, a, outro} of a timeline slide; effects: the layer's scheduled effects
+    // {phase, startMs, endMs, name, step, move}; row: the layer's row in this slide.
+    // Empty when the slide does not contain the layer.
+    QVariantMap timelineViewOfLayer(const BaseLayer *layer, bool leavesHere) const;
+
     // -----------------------------------------------------------------------
 
 Q_SIGNALS:

@@ -9,6 +9,7 @@
 #include "layersmodel.h"
 #include "locationsettings.h"
 #include "presentationsettings.h"
+#include "presentationtimelinemodel.h"
 #include "layers/baselayer.h"
 #ifdef WEB_LAYER
 #include "layers/weblayer.h"
@@ -457,6 +458,7 @@ SlidesModel::SlidesModel(QObject *parent)
             self->onWebPageSlideStep(webLayerId, forward);
     });
 #endif
+    m_timelineModel = new PresentationTimelineModel(this, this);
 }
 
 SlidesModel::~SlidesModel() {

@@ -5381,6 +5381,204 @@ int LayersModel::timelineVisibility() const {
     return std::max(0, 100 - (posMs - m_timelineOutroStart) * 100 / fadeOut);
 }
 
+// ---- Presentation timeline view -----------------------------------------------
+
+namespace {
+
+int slideFadeMs() {
+    return std::max(1, PresentationSettings::fadeDurationToNextSlide());
+}
+
+QVariantMap envelopePoint(int t, float a) {
+    QVariantMap p;
+    p[QStringLiteral("t")] = t;
+    p[QStringLiteral("a")] = static_cast<double>(std::clamp(a, 0.f, 1.f));
+    return p;
+}
+
+// A ramp from `from` to `to` between startMs and endMs, held at both ends over 0..lengthMs.
+QVariantList rampEnvelope(int lengthMs, int startMs, int endMs, float from, float to) {
+    QVariantList points;
+    startMs = std::clamp(startMs, 0, lengthMs);
+    endMs = std::clamp(std::max(endMs, startMs), 0, lengthMs);
+    points.append(envelopePoint(0, from));
+    if (startMs > 0)
+        points.append(envelopePoint(startMs, from));
+    points.append(envelopePoint(endMs, to));
+    if (endMs < lengthMs)
+        points.append(envelopePoint(lengthMs, to));
+    return points;
+}
+
+}
+
+int LayersModel::viewIntroMs() const {
+    // Same rules as the slide items use to pick a crossfade or the animation (hasTimelineKeyframes).
+    if (!hasTimelineKeyframes())
+        return slideFadeMs();
+    if (m_hasTimeline)
+        return std::max(1, introDuration());
+    return std::max(slideFadeMs(), m_introEffectsSpan);
+}
+
+int LayersModel::viewOutroMs() const {
+    if (!hasTimelineKeyframes())
+        return slideFadeMs();
+    // A timeline slide without an outro is left with the regular slide fade.
+    if (m_hasTimeline)
+        return hasOutro() ? outroDuration() : slideFadeMs();
+    return std::max(slideFadeMs(), m_outroEffectsSpan);
+}
+
+QVariantMap LayersModel::timelineViewOfLayer(const BaseLayer *layer, bool leavesHere) const {
+    using namespace cplay::anim;
+    QVariantMap result;
+    const int row = layer ? rowOfLayer(layer) : -1;
+    if (row < 0)
+        return result;
+
+    const bool animated = hasTimelineKeyframes();
+    const bool isRef = ownIndexOfRow(row) < 0;
+    const LayerTimeline *track = timelineAt(row);
+    const bool hasKfs = animated && track && !activeKeyframes(*track).isEmpty();
+    const int introMs = viewIntroMs();
+    const int outroMs = viewOutroMs();
+    const bool outroPlays = animated && hasOutro();
+
+    // The first visibility (non-Move) effect of a phase in the schedule, as {start, end}.
+    auto firstVisibilityEffect = [&](int phase, int &startMs, int &endMs) {
+        if (!track)
+            return false;
+        const auto &schedule = phase == 0 ? m_introSchedule : m_outroSchedule;
+        bool found = false;
+        for (const ScheduledEffect &s : schedule) {
+            if (s.layer != layer || s.effectIdx < 0 || s.effectIdx >= track->effects.size()
+                || effectPresetIsMove(track->effects[s.effectIdx].preset))
+                continue;
+            if (!found || s.startMs < startMs) {
+                startMs = s.startMs;
+                endMs = s.endMs;
+                found = true;
+            }
+        }
+        return found;
+    };
+
+    // Keyframe alpha sampled over [fromMs, fromMs + lengthMs], so easing shows in the curve.
+    auto sampleKeyframes = [&](int fromMs, int lengthMs) {
+        QVector<int> times;
+        const int samples = 48;
+        for (int i = 0; i <= samples; ++i)
+            times.append(lengthMs * i / samples);
+        for (const LayerKeyframe &kf : track->keyframes) {
+            if (kf.timeMs > fromMs && kf.timeMs < fromMs + lengthMs)
+                times.append(kf.timeMs - fromMs);
+        }
+        std::sort(times.begin(), times.end());
+        times.erase(std::unique(times.begin(), times.end()), times.end());
+        QVariantList points;
+        for (int t : times)
+            points.append(envelopePoint(t, evaluateAlphaAt(row, fromMs + t)));
+        return points;
+    };
+
+    // ---- Intro: mirrors applyTimelineAt() and the slide crossfade.
+    QVariantList intro;
+    QString inSource;
+    int effStart = 0;
+    int effEnd = 0;
+    if (!animated) {
+        inSource = isRef ? QStringLiteral("carried") : QStringLiteral("slideFade");
+        intro = isRef ? rampEnvelope(introMs, 0, 0, 1.f, 1.f) : rampEnvelope(introMs, 0, introMs, 0.f, 1.f);
+    }
+    else if (isRef && !hasTrackForLayer(layer)) {
+        inSource = QStringLiteral("carried");
+        intro = rampEnvelope(introMs, 0, 0, 1.f, 1.f);
+    }
+    else if (hasKfs) {
+        inSource = QStringLiteral("keyframes");
+        intro = sampleKeyframes(0, introMs);
+    }
+    else if (track && hasVisibilityEffects(*track, EffectPhase::Intro) && firstVisibilityEffect(0, effStart, effEnd)) {
+        inSource = QStringLiteral("effects");
+        intro = rampEnvelope(introMs, effStart, effEnd, 0.f, 1.f);
+    }
+    else if (isRef) {
+        // Only exit effects or moves: already visible when this slide starts.
+        inSource = QStringLiteral("carried");
+        intro = rampEnvelope(introMs, 0, 0, 1.f, 1.f);
+    }
+    else {
+        inSource = QStringLiteral("slideFade");
+        intro = rampEnvelope(introMs, 0, plainFadeInMs(), 0.f, 1.f);
+    }
+
+    // ---- Outro: mirrors applyTimelineOutroAt(), or the crossfade into the next slide.
+    QVariantList outro;
+    QString outSource;
+    if (leavesHere) {
+        if (!outroPlays) {
+            outSource = QStringLiteral("slideFade");
+            outro = rampEnvelope(outroMs, 0, slideFadeMs(), 1.f, 0.f);
+        }
+        else if (hasKfs) {
+            outSource = QStringLiteral("keyframes");
+            outro = sampleKeyframes(m_timelineOutroStart, outroMs);
+        }
+        else if (track && hasVisibilityEffects(*track, EffectPhase::Outro) && firstVisibilityEffect(1, effStart, effEnd)) {
+            outSource = QStringLiteral("effects");
+            outro = rampEnvelope(outroMs, effStart, effEnd, 1.f, 0.f);
+        }
+        else {
+            outSource = QStringLiteral("slideFade");
+            outro = rampEnvelope(outroMs, 0, plainFadeOutMs(), 1.f, 0.f);
+        }
+    }
+
+    QVariantList keyframes;
+    if (hasKfs) {
+        for (const LayerKeyframe &kf : track->keyframes) {
+            QVariantMap k;
+            const bool inOutro = hasOutro() && kf.timeMs >= m_timelineOutroStart;
+            k[QStringLiteral("t")] = inOutro ? kf.timeMs - m_timelineOutroStart : kf.timeMs;
+            k[QStringLiteral("a")] = static_cast<double>(kf.alpha);
+            k[QStringLiteral("outro")] = inOutro;
+            keyframes.append(k);
+        }
+    }
+
+    QVariantList effects;
+    if (animated && track) {
+        for (int phase = 0; phase < 2; ++phase) {
+            const auto &schedule = phase == 0 ? m_introSchedule : m_outroSchedule;
+            for (const ScheduledEffect &s : schedule) {
+                if (s.layer != layer || s.effectIdx < 0 || s.effectIdx >= track->effects.size())
+                    continue;
+                const LayerEffect &e = track->effects[s.effectIdx];
+                QVariantMap m;
+                m[QStringLiteral("phase")] = phase;
+                m[QStringLiteral("startMs")] = s.startMs;
+                m[QStringLiteral("endMs")] = s.endMs;
+                m[QStringLiteral("step")] = s.step;
+                m[QStringLiteral("effectIdx")] = s.effectIdx;
+                m[QStringLiteral("name")] = QString::fromUtf8(effectPresetName(e.preset));
+                m[QStringLiteral("move")] = effectPresetIsMove(e.preset);
+                effects.append(m);
+            }
+        }
+    }
+
+    result[QStringLiteral("row")] = row;
+    result[QStringLiteral("reference")] = isRef;
+    result[QStringLiteral("intro")] = intro;
+    result[QStringLiteral("outro")] = outro;
+    result[QStringLiteral("inSource")] = inSource;
+    result[QStringLiteral("outSource")] = outSource;
+    result[QStringLiteral("keyframes")] = keyframes;
+    result[QStringLiteral("effects")] = effects;
+    return result;
+}
+
 void LayersModel::ensureTimerRunning() {
     if (m_timelineTimer && !m_timelineTimer->isActive())
         m_timelineTimer->start();

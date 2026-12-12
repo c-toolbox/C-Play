@@ -1,0 +1,822 @@
+/*
+ * SPDX-FileCopyrightText:
+ * 2026 Erik Sunden <eriksunden85@gmail.com>
+ *
+ * SPDX-License-Identifier: GPL-3.0-or-later
+ */
+
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+
+import org.kde.kirigami as Kirigami
+import org.ctoolbox.cplay
+
+import "Components/WindowHelpers.js" as WindowHelpers
+
+// The whole presentation as a multi-layer timeline (read-only).
+// Time runs left to right through the slides. Each slide is its intro (to scale), a hold
+// of fixed width (the slide stays until it is left) and its outro, which plays while the
+// next slide's intro starts, so the outro of a slide overlaps the start of the next one.
+// On-click steps in an intro add a small break, since the time after them starts at a click.
+// One lane per layer shows its visibility: fading in where it enters, kept through the
+// slides it stays visible in, fading out in the outro of the last one.
+Window {
+    id: root
+
+    title: qsTr("Presentation Timeline")
+    width: 1100
+    height: 560
+    minimumWidth: 600
+    minimumHeight: 300
+    flags: Qt.Window | Qt.WindowTitleHint | Qt.WindowCloseButtonHint | Qt.WindowMinMaxButtonsHint
+    color: Qt.rgba(0.12, 0.12, 0.12, 1)
+
+    readonly property var tlModel: app.slides.timelineModel
+
+    // -----------------------------------------------------------------------
+    // Layout constants
+    // -----------------------------------------------------------------------
+    readonly property int headerWidth: 220
+    readonly property int rulerHeight: 40
+    readonly property int laneHeight: 34
+    readonly property int holdPx: 56
+    readonly property int stepPx: 16
+    readonly property int endPad: 80
+
+    readonly property color colorSlideFade: "#9aa5b1"
+    readonly property color colorEffects: "#ffa040"
+    readonly property color colorKeyframes: "#40d0ff"
+    readonly property color colorMove: "#7cd67c"
+    readonly property color colorPlayhead: "#ff4060"
+
+    // -----------------------------------------------------------------------
+    // State
+    // -----------------------------------------------------------------------
+    property real pxPerMs: 0.05
+    property real hScroll: 0
+    // Copy of tlModel.slides, refreshed with the layout.
+    property var slideInfo: []
+    // Start of each slide's intro, plus one entry for the end of the last hold.
+    property var slideStartX: []
+    property real totalWidth: 0
+    // Bumped whenever lanes and the ruler must repaint.
+    property int paintRevision: 0
+    // Playhead position in content pixels, -1 when nothing is triggered.
+    property real playheadX: -1
+    property string hoverText: ""
+
+    // -----------------------------------------------------------------------
+    // Layout helpers
+    // -----------------------------------------------------------------------
+    function introWidth(s) {
+        var info = slideInfo[s];
+        return info ? info.introMs * pxPerMs + info.steps.length * stepPx : 0;
+    }
+
+    function relayout() {
+        slideInfo = tlModel ? tlModel.slides : [];
+        var xs = [];
+        var x = 0;
+        for (var s = 0; s < slideInfo.length; ++s) {
+            xs.push(x);
+            x += introWidth(s) + holdPx;
+        }
+        xs.push(x);
+        slideStartX = xs;
+        var lastOutro = slideInfo.length > 0 ? slideInfo[slideInfo.length - 1].outroMs * pxPerMs : 0;
+        totalWidth = x + lastOutro + endPad;
+        clampScroll();
+        updatePlayhead();
+        paintRevision++;
+    }
+
+    // Content x of time t (ms) in slide s's intro.
+    function introX(s, t) {
+        var info = slideInfo[s];
+        if (!info)
+            return 0;
+        var breaks = 0;
+        for (var i = 0; i < info.steps.length; ++i) {
+            if (info.steps[i] < t)
+                breaks++;
+        }
+        return slideStartX[s] + t * pxPerMs + breaks * stepPx;
+    }
+
+    function holdStartX(s) {
+        return slideStartX[s] + introWidth(s);
+    }
+
+    // Content x of time t (ms) in slide s's outro, which starts where the next slide starts.
+    function outroX(s, t) {
+        return slideStartX[s + 1] + t * pxPerMs;
+    }
+
+    // Slide whose intro or hold contains content x, -1 if none.
+    function slideAtX(x) {
+        for (var s = 0; s < slideInfo.length; ++s) {
+            if (x >= slideStartX[s] && x < slideStartX[s + 1])
+                return s;
+        }
+        return -1;
+    }
+
+    function viewportWidth() {
+        return Math.max(1, body.width - headerWidth - vbar.width);
+    }
+
+    function clampScroll() {
+        hScroll = Math.max(0, Math.min(hScroll, totalWidth - viewportWidth()));
+    }
+
+    function zoomBy(factor, anchorViewX) {
+        var anchor = anchorViewX !== undefined ? anchorViewX : viewportWidth() / 2;
+        // Keep the time under the anchor in place (holds do not scale, so this is approximate).
+        var contentX = hScroll + anchor;
+        var ratio = totalWidth > 0 ? contentX / totalWidth : 0;
+        pxPerMs = Math.max(0.002, Math.min(1.0, pxPerMs * factor));
+        hScroll = ratio * totalWidth - anchor;
+        clampScroll();
+    }
+
+    function fitAll() {
+        // Holds and step breaks keep their width; scale the time so everything fits.
+        var fixedPx = endPad;
+        var totalMs = 0;
+        for (var s = 0; s < slideInfo.length; ++s) {
+            fixedPx += holdPx + slideInfo[s].steps.length * stepPx;
+            totalMs += slideInfo[s].introMs;
+        }
+        if (slideInfo.length > 0)
+            totalMs += slideInfo[slideInfo.length - 1].outroMs;
+        if (totalMs <= 0)
+            return;
+        pxPerMs = Math.max(0.002, Math.min(1.0, (viewportWidth() - fixedPx) / totalMs));
+        hScroll = 0;
+    }
+
+    function sourceText(src) {
+        switch (src) {
+        case "slideFade": return qsTr("slide fade");
+        case "effects": return qsTr("effects");
+        case "keyframes": return qsTr("keyframes");
+        case "carried": return qsTr("already visible");
+        }
+        return "";
+    }
+
+    function sourceColor(src, fallback) {
+        switch (src) {
+        case "slideFade": return colorSlideFade;
+        case "effects": return colorEffects;
+        case "keyframes": return colorKeyframes;
+        }
+        return fallback;
+    }
+
+    function laneColor(ownerSlide) {
+        if (ownerSlide < 0)
+            return Qt.hsla(0.78, 0.35, 0.45, 1);
+        return Qt.hsla((ownerSlide * 0.137) % 1.0, 0.45, 0.45, 1);
+    }
+
+    function cssColor(c, alpha) {
+        return "rgba(" + Math.round(c.r * 255) + "," + Math.round(c.g * 255) + ","
+                + Math.round(c.b * 255) + "," + alpha + ")";
+    }
+
+    function msText(ms) {
+        return ms >= 1000 ? (ms / 1000).toFixed(ms % 1000 === 0 ? 0 : 1) + " s" : ms + " ms";
+    }
+
+    // Where the live slide is: within its intro, its hold or (when it is left) its outro.
+    function updatePlayhead() {
+        var t = app.slides.triggeredSlideIdx;
+        if (!visible || t < 0 || t >= slideInfo.length || slideStartX.length <= t + 1) {
+            playheadX = -1;
+            return;
+        }
+        var info = slideInfo[t];
+        var x;
+        if (info.animated) {
+            var pos = app.slides.timelinePositionMs(t);
+            if (app.slides.outroRunning(t))
+                x = outroX(t, Math.max(0, pos - info.introMs));
+            else if (pos < info.introMs && (pos > 0 || app.slides.timelineRunning(t)))
+                x = introX(t, pos);
+            else if (pos <= 0)
+                x = slideStartX[t];
+            else
+                x = holdStartX(t) + holdPx / 2;
+        } else {
+            var vis = app.slides.triggeredSlideVisibility;
+            x = vis >= 100 ? holdStartX(t) + holdPx / 2 : introX(t, vis / 100 * info.introMs);
+        }
+        // Follow only while the playhead moves, so the view can be scrolled away from a slide on hold.
+        var moved = x !== playheadX;
+        playheadX = x;
+        if (followCheck.checked && moved) {
+            var vw = viewportWidth();
+            if (x < hScroll + 20 || x > hScroll + vw - 20) {
+                hScroll = x - vw / 3;
+                clampScroll();
+            }
+        }
+    }
+
+    // Ctrl+wheel zooms around the mouse, Shift+wheel or a horizontal wheel scrolls in time.
+    // Returns false for a plain vertical wheel, which then scrolls the lanes.
+    function handleWheel(wheel, viewX) {
+        if (wheel.modifiers & Qt.ControlModifier) {
+            zoomBy(wheel.angleDelta.y > 0 ? 1.25 : 0.8, viewX);
+            return true;
+        }
+        var d = 0;
+        if (wheel.modifiers & Qt.ShiftModifier)
+            d = wheel.angleDelta.y !== 0 ? wheel.angleDelta.y : wheel.angleDelta.x;
+        else if (wheel.angleDelta.x !== 0 && Math.abs(wheel.angleDelta.x) > Math.abs(wheel.angleDelta.y))
+            d = wheel.angleDelta.x;
+        if (d === 0)
+            return false;
+        hScroll -= d;
+        clampScroll();
+        return true;
+    }
+
+    function openSlideTimeline(s) {
+        if (s < 0 || s >= slideInfo.length)
+            return;
+        slideTimelineWin.slideIndex = s;
+        slideTimelineWin.rebuildAllTracks();
+        WindowHelpers.showWindow(slideTimelineWin);
+    }
+
+    onVisibleChanged: {
+        if (tlModel)
+            tlModel.active = visible;
+        if (visible)
+            relayout();
+    }
+    onPxPerMsChanged: relayout()
+    onHScrollChanged: {
+        if (!hbar.pressed)
+            hbar.position = totalWidth > 0 ? hScroll / totalWidth : 0;
+        paintRevision++;
+    }
+    onTotalWidthChanged: {
+        if (!hbar.pressed)
+            hbar.position = totalWidth > 0 ? hScroll / totalWidth : 0;
+    }
+
+    Connections {
+        target: root.tlModel
+        function onSlidesChanged() { root.relayout(); }
+    }
+    Connections {
+        target: app.slides
+        function onTriggeredSlideChanged() { root.paintRevision++; }
+    }
+
+    // The live slide's position: polled while shown, it moves with timers in C++ and QML.
+    Timer {
+        interval: 40
+        repeat: true
+        running: root.visible
+        onTriggered: root.updatePlayhead()
+    }
+
+    SlideTimeline {
+        id: slideTimelineWin
+        slideIndex: -1
+    }
+
+    ColumnLayout {
+        anchors.fill: parent
+        spacing: 0
+
+        // -------------------------------------------------------------------
+        // Toolbar
+        // -------------------------------------------------------------------
+        RowLayout {
+            Layout.fillWidth: true
+            Layout.margins: 4
+            spacing: 6
+
+            ToolButton {
+                icon.name: "zoom-out"
+                onClicked: root.zoomBy(1 / 1.5)
+                ToolTip.visible: hovered
+                ToolTip.text: qsTr("Zoom out (Ctrl+wheel)")
+            }
+            ToolButton {
+                icon.name: "zoom-in"
+                onClicked: root.zoomBy(1.5)
+                ToolTip.visible: hovered
+                ToolTip.text: qsTr("Zoom in (Ctrl+wheel)")
+            }
+            ToolButton {
+                icon.name: "zoom-fit-width"
+                onClicked: root.fitAll()
+                ToolTip.visible: hovered
+                ToolTip.text: qsTr("Fit the whole presentation")
+            }
+            CheckBox {
+                id: followCheck
+                text: qsTr("Follow live slide")
+                checked: true
+            }
+            ToolButton {
+                icon.name: "view-refresh"
+                onClicked: if (root.tlModel) root.tlModel.rebuild()
+                ToolTip.visible: hovered
+                ToolTip.text: qsTr("Refresh")
+            }
+
+            Item { Layout.fillWidth: true }
+
+            Repeater {
+                model: [
+                    { label: qsTr("Slide fade"), color: root.colorSlideFade },
+                    { label: qsTr("Effects"), color: root.colorEffects },
+                    { label: qsTr("Keyframes"), color: root.colorKeyframes },
+                    { label: qsTr("Move"), color: root.colorMove }
+                ]
+                delegate: RowLayout {
+                    required property var modelData
+                    spacing: 3
+                    Rectangle {
+                        width: 14; height: 4
+                        color: modelData.color
+                    }
+                    Label {
+                        text: modelData.label
+                        font.pointSize: 8
+                        color: "#bbb"
+                    }
+                }
+            }
+        }
+
+        // -------------------------------------------------------------------
+        // Ruler + lanes
+        // -------------------------------------------------------------------
+        Item {
+            id: body
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            clip: true
+
+            onWidthChanged: { root.clampScroll(); root.paintRevision++; }
+
+            // Corner above the lane headers
+            Rectangle {
+                x: 0; y: 0
+                width: root.headerWidth
+                height: root.rulerHeight
+                color: Qt.rgba(0.10, 0.10, 0.10, 1)
+                Label {
+                    anchors.fill: parent
+                    anchors.leftMargin: 8
+                    verticalAlignment: Text.AlignVCenter
+                    text: qsTr("Layers  ↓ | Slides →")
+                    color: "#888"
+                    font.pointSize: 8
+                }
+            }
+
+            Canvas {
+                id: ruler
+                x: root.headerWidth
+                y: 0
+                width: root.viewportWidth()
+                height: root.rulerHeight
+
+                property int revision: root.paintRevision
+                onRevisionChanged: requestPaint()
+                onWidthChanged: requestPaint()
+
+                onPaint: {
+                    var ctx = getContext("2d");
+                    ctx.reset();
+                    ctx.fillStyle = "#1a1a1a";
+                    ctx.fillRect(0, 0, width, height);
+                    var off = root.hScroll;
+                    var n = root.slideInfo.length;
+                    var live = app.slides.triggeredSlideIdx;
+                    ctx.font = "11px sans-serif";
+                    for (var s = 0; s < n; ++s) {
+                        var info = root.slideInfo[s];
+                        var x0 = root.slideStartX[s] - off;
+                        var x1 = root.slideStartX[s + 1] - off;
+                        if (x1 < 0 || x0 > width)
+                            continue;
+                        // Slide header block
+                        ctx.fillStyle = s === live ? "#3a2a30" : (s % 2 === 0 ? "#262626" : "#2c2c2c");
+                        ctx.fillRect(x0, 0, x1 - x0, 20);
+                        ctx.fillStyle = info.skipped ? "#666" : (info.animated ? "#e0e0e0" : "#c8c8c8");
+                        ctx.save();
+                        ctx.beginPath();
+                        ctx.rect(x0 + 2, 0, Math.max(0, x1 - x0 - 4), 20);
+                        ctx.clip();
+                        var label = (s + 1) + ". " + info.name + (info.hasTimeline ? "  ⏱" : "")
+                                + (info.skipped ? "  " + qsTr("(skipped)") : "");
+                        ctx.fillText(label, x0 + 5, 14);
+                        ctx.restore();
+
+                        // Hold: zig-zag break
+                        var hx = root.holdStartX(s) - off;
+                        ctx.strokeStyle = "#777";
+                        ctx.lineWidth = 1;
+                        ctx.beginPath();
+                        var zy = 30;
+                        ctx.moveTo(hx, zy);
+                        for (var z = 0; z <= root.holdPx; z += 7)
+                            ctx.lineTo(hx + z, zy + ((z / 7) % 2 === 0 ? -4 : 4));
+                        ctx.stroke();
+
+                        // Time ticks over the intro
+                        var stepMs = 100;
+                        var steps = [100, 250, 500, 1000, 2000, 5000, 10000, 30000, 60000];
+                        for (var k = 0; k < steps.length; ++k) {
+                            stepMs = steps[k];
+                            if (stepMs * root.pxPerMs >= 40)
+                                break;
+                        }
+                        ctx.strokeStyle = "#555";
+                        ctx.fillStyle = "#888";
+                        ctx.font = "9px sans-serif";
+                        for (var t = 0; t <= info.introMs; t += stepMs) {
+                            var tx = root.introX(s, t) - off;
+                            ctx.beginPath();
+                            ctx.moveTo(tx, 22);
+                            ctx.lineTo(tx, t === 0 ? root.rulerHeight : 27);
+                            ctx.stroke();
+                            if (t > 0 && tx > x0 + 2)
+                                ctx.fillText(root.msText(t), tx + 2, 36);
+                        }
+                        // On-click step markers
+                        ctx.fillStyle = "#ffd060";
+                        for (var i = 0; i < info.steps.length; ++i) {
+                            var sx = root.introX(s, info.steps[i]) - off;
+                            ctx.fillRect(sx, 22, root.stepPx, 6);
+                        }
+                        ctx.font = "11px sans-serif";
+                    }
+                    // Outro of the last slide, after its hold
+                    if (n > 0) {
+                        var ox = root.slideStartX[n] - off;
+                        ctx.fillStyle = "#222";
+                        ctx.fillRect(ox, 0, root.slideInfo[n - 1].outroMs * root.pxPerMs, 20);
+                        ctx.fillStyle = "#888";
+                        ctx.fillText(qsTr("End"), ox + 5, 14);
+                    }
+                    ctx.strokeStyle = "#444";
+                    ctx.beginPath();
+                    ctx.moveTo(0, height - 0.5);
+                    ctx.lineTo(width, height - 0.5);
+                    ctx.stroke();
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    hoverEnabled: true
+                    onDoubleClicked: (mouse) => root.openSlideTimeline(root.slideAtX(mouse.x + root.hScroll))
+                    onPositionChanged: (mouse) => {
+                        var s = root.slideAtX(mouse.x + root.hScroll);
+                        if (s < 0) {
+                            root.hoverText = "";
+                            return;
+                        }
+                        var info = root.slideInfo[s];
+                        root.hoverText = qsTr("Slide %1 – %2: intro %3, outro %4%5. Double-click to open its timeline.")
+                            .arg(s + 1).arg(info.name).arg(root.msText(info.introMs)).arg(root.msText(info.outroMs))
+                            .arg(info.steps.length > 0 ? qsTr(", %n on-click step(s)", "", info.steps.length) : "");
+                    }
+                    onExited: root.hoverText = ""
+                    onWheel: (wheel) => { wheel.accepted = root.handleWheel(wheel, wheel.x); }
+                }
+            }
+
+            ListView {
+                id: lanesView
+                x: 0
+                y: root.rulerHeight
+                width: body.width
+                height: body.height - root.rulerHeight - hbar.height
+                clip: true
+                model: root.tlModel
+                boundsBehavior: Flickable.StopAtBounds
+                ScrollBar.vertical: ScrollBar { id: vbar }
+
+                delegate: Item {
+                    id: lane
+                    width: lanesView.width
+                    height: root.laneHeight
+
+                    required property int index
+                    required property var model
+
+                    readonly property var segments: model.segments
+                    readonly property bool isMaster: model.master
+                    readonly property int ownerSlide: model.ownerSlide
+                    readonly property color baseColor: root.laneColor(ownerSlide)
+
+                    // Lane header
+                    Rectangle {
+                        width: root.headerWidth
+                        height: parent.height
+                        color: lane.index === root.tlModel.masterLaneCount ? Qt.rgba(0.2, 0.2, 0.2, 1)
+                                                                            : Qt.rgba(0.17, 0.17, 0.17, 1)
+                        Rectangle {
+                            width: 4
+                            height: parent.height
+                            color: lane.baseColor
+                        }
+                        Column {
+                            anchors.left: parent.left
+                            anchors.leftMargin: 10
+                            anchors.right: parent.right
+                            anchors.rightMargin: 4
+                            anchors.verticalCenter: parent.verticalCenter
+                            Label {
+                                width: parent.width
+                                text: lane.model.title
+                                elide: Text.ElideRight
+                                color: "#e0e0e0"
+                                font.pointSize: 8
+                            }
+                            Label {
+                                width: parent.width
+                                text: lane.isMaster ? qsTr("%1 · Master").arg(lane.model.layerType)
+                                                    : (lane.model.lastSlide > lane.model.firstSlide
+                                                       ? qsTr("%1 · slides %2–%3").arg(lane.model.layerType)
+                                                         .arg(lane.model.firstSlide + 1).arg(lane.model.lastSlide + 1)
+                                                       : qsTr("%1 · slide %2").arg(lane.model.layerType)
+                                                         .arg(lane.model.firstSlide + 1))
+                                elide: Text.ElideRight
+                                color: "#8a8a8a"
+                                font.pointSize: 7
+                            }
+                        }
+                    }
+
+                    Canvas {
+                        id: laneCanvas
+                        x: root.headerWidth
+                        width: root.viewportWidth()
+                        height: parent.height
+
+                        property int revision: root.paintRevision
+                        onRevisionChanged: requestPaint()
+                        onWidthChanged: requestPaint()
+
+                        onPaint: {
+                            var ctx = getContext("2d");
+                            ctx.reset();
+                            var off = root.hScroll;
+                            var w = width;
+                            var h = height;
+                            var n = root.slideInfo.length;
+                            if (n === 0 || root.slideStartX.length < n + 1)
+                                return;
+
+                            // Background: alternating slides, holds slightly darker
+                            for (var s = 0; s < n; ++s) {
+                                var x0 = root.slideStartX[s] - off;
+                                var x1 = root.slideStartX[s + 1] - off;
+                                if (x1 < 0 || x0 > w)
+                                    continue;
+                                ctx.fillStyle = s % 2 === 0 ? "#1d1d1d" : "#222222";
+                                ctx.fillRect(x0, 0, x1 - x0, h);
+                                ctx.fillStyle = "rgba(0,0,0,0.25)";
+                                ctx.fillRect(root.holdStartX(s) - off, 0, root.holdPx, h);
+                                ctx.strokeStyle = "#333";
+                                ctx.beginPath();
+                                ctx.moveTo(x0 + 0.5, 0);
+                                ctx.lineTo(x0 + 0.5, h);
+                                ctx.stroke();
+                            }
+                            ctx.strokeStyle = "#2a2a2a";
+                            ctx.beginPath();
+                            ctx.moveTo(0, h - 0.5);
+                            ctx.lineTo(w, h - 0.5);
+                            ctx.stroke();
+
+                            var top = 4;
+                            var bottom = h - 9;
+                            var bh = bottom - top;
+                            function yOf(a) { return bottom - a * bh; }
+
+                            if (lane.isMaster) {
+                                // Master layers are shown over every slide (media visibility aside).
+                                ctx.fillStyle = root.cssColor(lane.baseColor, 0.35);
+                                ctx.fillRect(-off, top, root.slideStartX[n] + root.slideInfo[n - 1].outroMs * root.pxPerMs, bh);
+                                return;
+                            }
+
+                            var segs = lane.segments;
+                            if (!segs || segs.length === 0)
+                                return;
+
+                            // The visibility envelope over all segments as one polyline.
+                            var pts = [];
+                            var introRanges = [];
+                            var outroRange = null;
+                            for (var i = 0; i < segs.length; ++i) {
+                                var seg = segs[i];
+                                var sl = seg.slide;
+                                var startIdx = pts.length;
+                                var lastA = 1;
+                                for (var p = 0; p < seg.intro.length; ++p) {
+                                    pts.push({ x: root.introX(sl, seg.intro[p].t) - off, a: seg.intro[p].a });
+                                    lastA = seg.intro[p].a;
+                                }
+                                introRanges.push({ from: startIdx, to: pts.length - 1, src: seg.inSource });
+                                // Hold until the slide is left
+                                pts.push({ x: root.slideStartX[sl + 1] - off, a: lastA });
+                                if (seg.outro.length > 0) {
+                                    var oStart = pts.length;
+                                    for (var q = 0; q < seg.outro.length; ++q)
+                                        pts.push({ x: root.outroX(sl, seg.outro[q].t) - off, a: seg.outro[q].a });
+                                    outroRange = { from: oStart, to: pts.length - 1, src: seg.outSource };
+                                }
+                            }
+                            if (pts.length < 2)
+                                return;
+
+                            // Fill under the envelope
+                            ctx.fillStyle = root.cssColor(lane.baseColor, 0.55);
+                            ctx.beginPath();
+                            ctx.moveTo(pts[0].x, bottom);
+                            for (var j = 0; j < pts.length; ++j)
+                                ctx.lineTo(pts[j].x, yOf(pts[j].a));
+                            ctx.lineTo(pts[pts.length - 1].x, bottom);
+                            ctx.closePath();
+                            ctx.fill();
+
+                            // Envelope line, in the base colour
+                            ctx.lineWidth = 1.5;
+                            ctx.strokeStyle = root.cssColor(lane.baseColor, 1);
+                            ctx.beginPath();
+                            ctx.moveTo(pts[0].x, yOf(pts[0].a));
+                            for (var m = 1; m < pts.length; ++m)
+                                ctx.lineTo(pts[m].x, yOf(pts[m].a));
+                            ctx.stroke();
+
+                            // Fade-in / fade-out ramps coloured by what drives them
+                            ctx.lineWidth = 2.5;
+                            function strokeRange(r) {
+                                if (!r || r.src === "carried" || r.to <= r.from)
+                                    return;
+                                ctx.strokeStyle = root.sourceColor(r.src, lane.baseColor);
+                                var dashed = r.src === "slideFade" && ctx.setLineDash;
+                                if (dashed)
+                                    ctx.setLineDash([4, 3]);
+                                ctx.beginPath();
+                                ctx.moveTo(pts[r.from].x, yOf(pts[r.from].a));
+                                for (var k = r.from + 1; k <= r.to; ++k)
+                                    ctx.lineTo(pts[k].x, yOf(pts[k].a));
+                                ctx.stroke();
+                                if (dashed)
+                                    ctx.setLineDash([]);
+                            }
+                            for (var r = 0; r < introRanges.length; ++r)
+                                strokeRange(introRanges[r]);
+                            strokeRange(outroRange);
+
+                            // Effects as blocks along the bottom, keyframes as diamonds
+                            ctx.font = "8px sans-serif";
+                            for (var e = 0; e < segs.length; ++e) {
+                                var sg = segs[e];
+                                var leaves = sg.outro.length > 0;
+                                for (var f = 0; f < sg.effects.length; ++f) {
+                                    var eff = sg.effects[f];
+                                    // Exits of a layer that continues do not play.
+                                    if (eff.phase === 1 && !leaves)
+                                        continue;
+                                    var ex0 = eff.phase === 0 ? root.introX(sg.slide, eff.startMs) : root.outroX(sg.slide, eff.startMs);
+                                    var ex1 = eff.phase === 0 ? root.introX(sg.slide, eff.endMs) : root.outroX(sg.slide, eff.endMs);
+                                    ex0 -= off;
+                                    ex1 -= off;
+                                    if (ex1 < 0 || ex0 > w)
+                                        continue;
+                                    ctx.fillStyle = eff.move ? root.colorMove : root.colorEffects;
+                                    ctx.fillRect(ex0, h - 7, Math.max(2, ex1 - ex0), 5);
+                                    if (ex1 - ex0 > 36) {
+                                        ctx.fillStyle = "#111";
+                                        ctx.fillText(eff.name, ex0 + 2, h - 2.5);
+                                    }
+                                }
+                                ctx.fillStyle = root.colorKeyframes;
+                                for (var g = 0; g < sg.keyframes.length; ++g) {
+                                    var kf = sg.keyframes[g];
+                                    if (kf.outro && !leaves)
+                                        continue;
+                                    var kx = (kf.outro ? root.outroX(sg.slide, kf.t) : root.introX(sg.slide, kf.t)) - off;
+                                    var ky = yOf(kf.a);
+                                    ctx.beginPath();
+                                    ctx.moveTo(kx, ky - 4);
+                                    ctx.lineTo(kx + 4, ky);
+                                    ctx.lineTo(kx, ky + 4);
+                                    ctx.lineTo(kx - 4, ky);
+                                    ctx.closePath();
+                                    ctx.fill();
+                                }
+                            }
+                        }
+
+                        MouseArea {
+                            anchors.fill: parent
+                            hoverEnabled: true
+                            onDoubleClicked: (mouse) => {
+                                var s = root.slideAtX(mouse.x + root.hScroll);
+                                root.openSlideTimeline(s >= 0 ? s : lane.ownerSlide);
+                            }
+                            onPositionChanged: (mouse) => {
+                                var cx = mouse.x + root.hScroll;
+                                var title = lane.model.title;
+                                if (lane.isMaster) {
+                                    root.hoverText = qsTr("%1: master layer, shown over all slides").arg(title);
+                                    return;
+                                }
+                                var segs = lane.segments;
+                                var s = root.slideAtX(cx);
+                                for (var i = 0; segs && i < segs.length; ++i) {
+                                    var seg = segs[i];
+                                    // The outro of the last slide reaches into the next slide's intro.
+                                    var outroEnd = seg.outro.length > 0
+                                            ? root.outroX(seg.slide, seg.outro[seg.outro.length - 1].t) : -1;
+                                    if (seg.slide === s || (cx >= root.slideStartX[seg.slide + 1] && cx <= outroEnd)) {
+                                        var text = qsTr("%1 – slide %2: ").arg(title).arg(seg.slide + 1);
+                                        text += seg.inSource === "carried" ? qsTr("already visible")
+                                                                          : qsTr("fades in by %1").arg(root.sourceText(seg.inSource));
+                                        if (seg.outro.length > 0)
+                                            text += qsTr(", fades out by %1").arg(root.sourceText(seg.outSource));
+                                        else
+                                            text += qsTr(", stays visible into slide %1").arg(seg.slide + 2);
+                                        if (seg.effects.length > 0)
+                                            text += qsTr(" · %n effect(s)", "", seg.effects.length);
+                                        if (seg.keyframes.length > 0)
+                                            text += qsTr(" · %n keyframe(s)", "", seg.keyframes.length);
+                                        root.hoverText = text;
+                                        return;
+                                    }
+                                }
+                                root.hoverText = title;
+                            }
+                            onExited: root.hoverText = ""
+                            onWheel: (wheel) => { wheel.accepted = root.handleWheel(wheel, wheel.x); }
+                        }
+                    }
+                }
+            }
+
+            // Playhead over ruler and lanes
+            Rectangle {
+                visible: root.playheadX >= 0 && x >= root.headerWidth && x <= root.headerWidth + root.viewportWidth()
+                x: root.headerWidth + root.playheadX - root.hScroll
+                y: 0
+                width: 2
+                height: body.height - hbar.height
+                color: root.colorPlayhead
+                z: 5
+            }
+
+            ScrollBar {
+                id: hbar
+                x: root.headerWidth
+                anchors.bottom: parent.bottom
+                width: root.viewportWidth()
+                orientation: Qt.Horizontal
+                policy: ScrollBar.AlwaysOn
+                size: root.totalWidth > 0 ? Math.min(1, root.viewportWidth() / root.totalWidth) : 1
+                // Set from hScroll (onHScrollChanged) so dragging does not break a binding.
+                onPositionChanged: {
+                    if (pressed)
+                        root.hScroll = position * root.totalWidth;
+                }
+            }
+
+        }
+
+        // -------------------------------------------------------------------
+        // Status line
+        // -------------------------------------------------------------------
+        Rectangle {
+            Layout.fillWidth: true
+            Layout.preferredHeight: 22
+            color: Qt.rgba(0.09, 0.09, 0.09, 1)
+            Label {
+                anchors.fill: parent
+                anchors.leftMargin: 8
+                verticalAlignment: Text.AlignVCenter
+                elide: Text.ElideRight
+                text: root.hoverText !== "" ? root.hoverText
+                                            : qsTr("Hover a lane for details. Double-click a slide to open its timeline.")
+                color: "#aaa"
+                font.pointSize: 8
+            }
+        }
+    }
+}

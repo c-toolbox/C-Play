@@ -8,7 +8,7 @@ set(CPLAY_VERSION_MAJOR 2)
 set(CPLAY_VERSION_MINOR 4)
 set(CPLAY_VERSION_PATCH 2)
 set(CPLAY_VERSION_PR_NAME "Beta")
-set(CPLAY_VERSION_PR_VERS 1)
+set(CPLAY_VERSION_PR_VERS 2)
 
 qt_add_executable(${TARGET_NAME})
 set_compile_options(${TARGET_NAME})
@@ -124,6 +124,8 @@ set(SOURCE_FILES
     renderthread.h
     screensmodel.cpp
     screensmodel.h
+    presentationtimelinemodel.cpp
+    presentationtimelinemodel.h
     slidesmodel.cpp
     slidesmodel.h
     slidesqtitem.cpp
@@ -497,6 +499,7 @@ set(QML_SRC_FILES
     qml/qt6/Slides.qml
     qml/qt6/SlidesItemCompact.qml
     qml/qt6/SlidesVisibilityView.qml
+    qml/qt6/PresentationTimeline.qml
     qml/qt6/SlideTimeline.qml
     qml/qt6/LayerEffectsPane.qml
     qml/qt6/BackgroundImage.qml

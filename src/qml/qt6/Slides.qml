@@ -423,7 +423,6 @@ Rectangle {
                     checkable: true
                     checked: slidesVisView.visible
                     icon.name: "table"
-                    text: qsTr("Visibility")
 
                     onClicked: {
                         WindowHelpers.toggleWindowFromButton(visibilityViewButton, slidesVisView);
@@ -431,6 +430,21 @@ Rectangle {
 
                     ToolTip {
                         text: qsTr("Slide Visibility Table View")
+                    }
+                }
+                Button {
+                    id: presentationTimelineButton
+
+                    checkable: true
+                    checked: presentationTimelineView.visible
+                    icon.name: "chronometer"
+
+                    onClicked: {
+                        WindowHelpers.toggleWindowFromButton(presentationTimelineButton, presentationTimelineView);
+                    }
+
+                    ToolTip {
+                        text: qsTr("Presentation timeline: all slides and layers over time")
                     }
                 }
                 Item {

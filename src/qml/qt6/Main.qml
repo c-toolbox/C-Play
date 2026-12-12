@@ -1138,6 +1138,10 @@ Kirigami.ApplicationWindow {
         id: slidesVisView
 
     }
+    PresentationTimeline {
+        id: presentationTimelineView
+        visible: false
+    }
     Layers {
         id: layers
 
