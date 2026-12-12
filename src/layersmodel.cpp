@@ -1632,6 +1632,17 @@ void LayersModel::setSlideSkipped(bool value) {
         setLayersNeedsSave(true);
 }
 
+void LayersModel::setAutoAdvanceMs(int ms) {
+    ms = std::max(0, ms);
+    if (m_autoAdvanceMs == ms)
+        return;
+    m_autoAdvanceMs = ms;
+    Q_EMIT autoAdvanceMsChanged();
+    if (!m_decodingLayers)
+        setLayersNeedsSave(true);
+    Q_EMIT timelineChanged();
+}
+
 int LayersModel::slideVolume() const {
     return m_slideVolume;
 }
@@ -2511,6 +2522,7 @@ void LayersModel::decodeFromJSON(QJsonObject &obj, const QStringList &forRelativ
     // Applied once the layers are loaded, so a skipped master zeroes the loaded opacities.
     const bool skipped = obj.value(QStringLiteral("skipped")).toBool(false);
     setSlideSkipped(false);
+    setAutoAdvanceMs(obj.value(QStringLiteral("autoAdvanceMs")).toInt(0));
     // Set before the layers are added, which then pick it up.
     setSlideVolume(obj.value(QStringLiteral("slideVolume")).toInt(100));
     m_slideVolumeFadeUpTo = 100;
@@ -3031,6 +3043,8 @@ void LayersModel::encodeToJSON(QJsonObject &obj, const QStringList &forRelativeP
     obj.insert(QStringLiteral("visibility"), QJsonValue(getLayersVisibility()));
     if (m_slideSkipped)
         obj.insert(QStringLiteral("skipped"), QJsonValue(true));
+    if (m_autoAdvanceMs > 0)
+        obj.insert(QStringLiteral("autoAdvanceMs"), QJsonValue(m_autoAdvanceMs));
     if (m_slideVolume != 100)
         obj.insert(QStringLiteral("slideVolume"), QJsonValue(m_slideVolume.load()));
 

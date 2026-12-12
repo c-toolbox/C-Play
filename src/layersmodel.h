@@ -288,6 +288,16 @@ public:
     bool slideSkipped() const;
     void setSlideSkipped(bool value);
 
+    // Hold (ms) after the slide's intro and on-click steps, then the next slide is triggered
+    // on its own (SlidesModel). 0: the slide stays until it is cued by hand.
+    Q_PROPERTY(int autoAdvanceMs
+        READ autoAdvanceMs
+        WRITE setAutoAdvanceMs
+        NOTIFY autoAdvanceMsChanged)
+
+    int autoAdvanceMs() const { return m_autoAdvanceMs; }
+    void setAutoAdvanceMs(int ms);
+
     // Scales the volume of the slide's own layers, 0-100, together with the master volume.
     Q_PROPERTY(int slideVolume
         READ slideVolume
@@ -641,6 +651,7 @@ Q_SIGNALS:
     void layersVisibilityChanged();
     void layersEnabledChanged(bool);
     void slideSkippedChanged();
+    void autoAdvanceMsChanged();
     void slideVolumeChanged();
     void layerHierarchyChanged(int ownIdx);
     void layersNeedsSaveChanged(bool);
@@ -774,6 +785,7 @@ private:
     bool m_layersEnabled = true;
     // Read by the render thread.
     std::atomic_bool m_slideSkipped{false};
+    int m_autoAdvanceMs = 0;
     std::atomic_int m_slideVolume{100};
     // Opacity of the master layers before the master was skipped.
     std::vector<std::pair<std::weak_ptr<BaseLayer>, float>> m_skippedAlphas;

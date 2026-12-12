@@ -17,15 +17,18 @@ import "Components/WindowHelpers.js" as WindowHelpers
 
 // The whole presentation as a multi-layer timeline.
 // Time runs left to right through the slides. Each slide is its intro (to scale), a hold
-// of fixed width (the slide stays until it is left) and its outro, which plays while the
-// next slide's intro starts, so the outro of a slide overlaps the start of the next one.
+// of fixed width (the slide stays until it is left; to scale for a slide that advances on
+// its own after a hold time) and its outro, which plays while the next slide's intro
+// starts, so the outro of a slide overlaps the start of the next one.
 // On-click steps in an intro add a small break, since the time after them starts at a click.
 // One lane per layer shows its visibility: fading in where it enters, kept through the
 // slides it stays visible in, fading out in the outro of the last one.
 // Editing: drag the ends of a fade (or its middle) to time it, drag a keyframe, drag the
 // grip at the end of a lane's hold to keep the layer visible over more or fewer slides.
-// Right-click a fade for its easing, trigger and reset. Edits are committed on release
-// and each one can be undone (Ctrl+Z).
+// Right-click a fade for its easing, trigger and reset. Drag the grip at the start of a
+// lane to give the layer to another slide. Right-click a lane's header for the media in/out
+// points and moving the layer; a slide header for its auto-advance hold, whose end can be
+// dragged in the ruler. Edits are committed on release and each one can be undone (Ctrl+Z).
 // Playback: click a slide header to select it, double-click to trigger it (as in the slide
 // list), right-click for more. Drag in the ruler under the live slide's header to scrub its
 // intro; Play from marker continues from there. Previous/Next step like the presenter keys.
@@ -80,6 +83,10 @@ Window {
     // Scrub marker in the live slide's intro: slide -1 when there is none.
     property int scrubSlide: -1
     property int scrubMs: 0
+    // Hold being dragged in the ruler: { slide, ms }, null when none.
+    property var holdDrag: null
+    // Ms before the live slide advances on its own, -1 when it does not.
+    property int autoLeftMs: -1
     readonly property real scrubX: scrubSlide >= 0 && scrubSlide < slideInfo.length && slideStartX.length > scrubSlide + 1
                                    ? introX(scrubSlide, scrubMs) : -1
 
@@ -91,13 +98,27 @@ Window {
         return info ? info.introMs * pxPerMs + info.steps.length * stepPx : 0;
     }
 
+    // A slide that advances on its own shows its hold to scale, the others a fixed break.
+    function holdWidth(s) {
+        var info = slideInfo[s];
+        return info && info.autoAdvanceMs > 0 ? Math.max(12, info.autoAdvanceMs * pxPerMs) : holdPx;
+    }
+
+    // Playhead in slide s's hold: it runs through the hold while the slide counts down.
+    function holdPlayX(s) {
+        var info = slideInfo[s];
+        if (info.autoAdvanceMs > 0 && autoLeftMs >= 0)
+            return holdStartX(s) + (info.autoAdvanceMs - autoLeftMs) * pxPerMs;
+        return holdStartX(s) + holdWidth(s) / 2;
+    }
+
     function relayout() {
         slideInfo = tlModel ? tlModel.slides : [];
         var xs = [];
         var x = 0;
         for (var s = 0; s < slideInfo.length; ++s) {
             xs.push(x);
-            x += introWidth(s) + holdPx;
+            x += introWidth(s) + holdWidth(s);
         }
         xs.push(x);
         slideStartX = xs;
@@ -186,8 +207,8 @@ Window {
         var fixedPx = endPad;
         var totalMs = 0;
         for (var s = 0; s < slideInfo.length; ++s) {
-            fixedPx += holdPx + slideInfo[s].steps.length * stepPx;
-            totalMs += slideInfo[s].introMs;
+            fixedPx += (slideInfo[s].autoAdvanceMs > 0 ? 0 : holdPx) + slideInfo[s].steps.length * stepPx;
+            totalMs += slideInfo[s].introMs + slideInfo[s].autoAdvanceMs;
         }
         if (slideInfo.length > 0)
             totalMs += slideInfo[slideInfo.length - 1].outroMs;
@@ -234,6 +255,7 @@ Window {
     // Where the live slide is: within its intro, its hold or (when it is left) its outro.
     function updatePlayhead() {
         var t = app.slides.triggeredSlideIdx;
+        autoLeftMs = visible ? app.slides.autoAdvanceRemainingMs() : -1;
         if (!visible || t < 0 || t >= slideInfo.length || slideStartX.length <= t + 1) {
             playheadX = -1;
             return;
@@ -249,10 +271,10 @@ Window {
             else if (pos <= 0)
                 x = slideStartX[t];
             else
-                x = holdStartX(t) + holdPx / 2;
+                x = holdPlayX(t);
         } else {
             var vis = app.slides.triggeredSlideVisibility;
-            x = vis >= 100 ? holdStartX(t) + holdPx / 2 : introX(t, vis / 100 * info.introMs);
+            x = vis >= 100 ? holdPlayX(t) : introX(t, vis / 100 * info.introMs);
         }
         // Follow only while the playhead moves, so the view can be scrolled away from a slide on hold.
         var moved = x !== playheadX;
@@ -311,6 +333,8 @@ Window {
             changed = tlModel.moveKeyframe(h.slide, h.row, h.kfIdx, d.t, d.a, h.outro);
         else if (h.type === "span" && d.last !== h.last)
             changed = tlModel.setSpan(h.owner, h.ownerRow, d.last);
+        else if (h.type === "owner" && d.to !== h.owner)
+            changed = tlModel.moveToSlide(h.owner, h.ownerRow, d.to);
         if (changed)
             tlModel.rebuild();
     }
@@ -437,6 +461,25 @@ Window {
             text: qsTr("Select slide")
             onTriggered: app.slides.selectedSlideIdx = slideMenu.slide
         }
+        Menu {
+            id: autoAdvanceMenu
+            title: qsTr("Advance automatically")
+            readonly property int current: slideMenu.slide >= 0 && slideMenu.slide < root.slideInfo.length
+                                           ? root.slideInfo[slideMenu.slide].autoAdvanceMs : 0
+            Instantiator {
+                model: [0, 1000, 2000, 3000, 5000, 10000, 15000, 30000, 60000]
+                delegate: MenuItem {
+                    required property int index
+                    required property var modelData
+                    text: modelData === 0 ? qsTr("Off (cue by hand)") : qsTr("After %1").arg(root.msText(modelData))
+                    checkable: true
+                    checked: autoAdvanceMenu.current === modelData
+                    onTriggered: if (root.tlModel.setAutoAdvance(slideMenu.slide, modelData)) root.tlModel.rebuild()
+                }
+                onObjectAdded: (index, object) => autoAdvanceMenu.insertItem(index, object)
+                onObjectRemoved: (index, object) => autoAdvanceMenu.removeItem(object)
+            }
+        }
         MenuSeparator {}
         MenuItem {
             text: qsTr("Open slide timeline\u2026")
@@ -525,6 +568,138 @@ Window {
         }
     }
 
+    // Context menu of a lane: { owner, ownerRow, title, master, media }
+    Menu {
+        id: laneMenu
+        property var target: null
+
+        MenuItem {
+            enabled: false
+            text: laneMenu.target ? laneMenu.target.title : ""
+        }
+        MenuSeparator {}
+        MenuItem {
+            text: qsTr("Media in/out points\u2026")
+            enabled: laneMenu.target !== null && laneMenu.target.media !== undefined && laneMenu.target.media.available === true
+            onTriggered: mediaDialog.openFor(laneMenu.target.owner, laneMenu.target.ownerRow, laneMenu.target.title)
+        }
+        Menu {
+            id: moveMenu
+            title: qsTr("Move to slide")
+            enabled: laneMenu.target !== null && !laneMenu.target.master
+            Instantiator {
+                model: root.slideInfo.length
+                delegate: MenuItem {
+                    required property int index
+                    text: (index + 1) + ". " + (index < root.slideInfo.length ? root.slideInfo[index].name : "")
+                    enabled: laneMenu.target !== null && index !== laneMenu.target.owner
+                    checkable: true
+                    checked: laneMenu.target !== null && index === laneMenu.target.owner
+                    onTriggered: if (root.tlModel.moveToSlide(laneMenu.target.owner, laneMenu.target.ownerRow, index)) root.tlModel.rebuild()
+                }
+                onObjectAdded: (index, object) => moveMenu.insertItem(index, object)
+                onObjectRemoved: (index, object) => moveMenu.removeItem(object)
+            }
+        }
+        MenuSeparator {}
+        MenuItem {
+            text: qsTr("Open slide timeline\u2026")
+            icon.name: "chronometer"
+            enabled: laneMenu.target !== null && !laneMenu.target.master
+            onTriggered: root.openSlideTimeline(laneMenu.target.owner)
+        }
+    }
+
+    // Media in/out points (the section) of a video layer.
+    Dialog {
+        id: mediaDialog
+        property int owner: -1
+        property int ownerRow: -1
+        property string layerTitle: ""
+        property var info: ({})
+        readonly property real inValue: parseFloat(inField.text.replace(",", "."))
+        readonly property real outValue: parseFloat(outField.text.replace(",", "."))
+        readonly property bool valid: !enabledCheck.checked
+                                      || (!isNaN(inValue) && !isNaN(outValue) && outValue > inValue)
+
+        title: qsTr("Media in/out points")
+        modal: true
+        anchors.centerIn: Overlay.overlay
+        standardButtons: Dialog.Ok | Dialog.Cancel
+
+        function secondsText(v) { return (Math.round(v * 100) / 100).toString(); }
+
+        function openFor(owner, row, title) {
+            mediaDialog.owner = owner;
+            ownerRow = row;
+            layerTitle = title;
+            info = root.tlModel.mediaSection(owner, row);
+            enabledCheck.checked = info.enabled === true;
+            inField.text = secondsText(info.start || 0);
+            outField.text = secondsText(info.end || 0);
+            open();
+        }
+
+        function currentPosition() {
+            var m = root.tlModel.mediaSection(owner, ownerRow);
+            return m.position || 0;
+        }
+
+        onOpened: standardButton(Dialog.Ok).enabled = Qt.binding(() => mediaDialog.valid)
+        onAccepted: {
+            var start = isNaN(inValue) ? 0 : inValue;
+            var end = isNaN(outValue) ? start : outValue;
+            if (root.tlModel.setMediaSection(owner, ownerRow, enabledCheck.checked, start, end))
+                root.tlModel.rebuild();
+        }
+
+        ColumnLayout {
+            spacing: 8
+            Label {
+                text: mediaDialog.layerTitle
+                font.bold: true
+            }
+            CheckBox {
+                id: enabledCheck
+                text: qsTr("Play only a section of the media")
+            }
+            GridLayout {
+                columns: 3
+                enabled: enabledCheck.checked
+                Label { text: qsTr("In (s)") }
+                TextField {
+                    id: inField
+                    Layout.preferredWidth: 110
+                    validator: RegularExpressionValidator { regularExpression: /[0-9]*([.,][0-9]*)?/ }
+                }
+                Button {
+                    text: qsTr("Current position")
+                    onClicked: inField.text = mediaDialog.secondsText(mediaDialog.currentPosition())
+                }
+                Label { text: qsTr("Out (s)") }
+                TextField {
+                    id: outField
+                    Layout.preferredWidth: 110
+                    validator: RegularExpressionValidator { regularExpression: /[0-9]*([.,][0-9]*)?/ }
+                }
+                Button {
+                    text: qsTr("Current position")
+                    onClicked: outField.text = mediaDialog.secondsText(mediaDialog.currentPosition())
+                }
+            }
+            Label {
+                Layout.maximumWidth: 360
+                wrapMode: Text.WordWrap
+                color: mediaDialog.valid ? "#aaa" : "#ff8080"
+                text: !mediaDialog.valid ? qsTr("Out must be after in.")
+                      : (mediaDialog.info.duration > 0 ? qsTr("Media length: %1 s.").arg(mediaDialog.secondsText(mediaDialog.info.duration))
+                                                       : qsTr("Media length unknown (not playing on this computer)."))
+                        + " " + (mediaDialog.info.loop ? qsTr("Plays from in and loops back at out.")
+                                                       : qsTr("Plays from in and pauses at out."))
+            }
+        }
+    }
+
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
@@ -590,6 +765,13 @@ Window {
                 ToolTip.visible: hovered
                 ToolTip.text: qsTr("Next step or slide")
             }
+            CheckBox {
+                text: qsTr("Auto-advance")
+                checked: app.slides.autoAdvanceEnabled
+                onToggled: app.slides.autoAdvanceEnabled = checked
+                ToolTip.visible: hovered
+                ToolTip.text: qsTr("Slides with a hold time advance on their own (right-click a slide header to set it)")
+            }
             ToolButton {
                 icon.name: "media-playback-start"
                 enabled: root.scrubSlide >= 0 && root.scrubSlide === app.slides.triggeredSlideIdx
@@ -610,7 +792,8 @@ Window {
                         return qsTr("No live slide");
                     var steps = app.slides.remainingAnimationSteps;
                     return qsTr("Live: %1. %2").arg(t + 1).arg(root.slideInfo[t].name)
-                            + (steps > 0 ? qsTr(" \u00B7 %n click(s) left", "", steps) : "");
+                            + (steps > 0 ? qsTr(" \u00B7 %n click(s) left", "", steps) : "")
+                            + (root.autoLeftMs >= 0 ? qsTr(" \u00B7 next in %1 s").arg((root.autoLeftMs / 1000).toFixed(1)) : "");
                 }
             }
 
@@ -702,6 +885,7 @@ Window {
                         ctx.rect(x0 + 2, 0, Math.max(0, x1 - x0 - 4), 20);
                         ctx.clip();
                         var label = (s + 1) + ". " + info.name + (info.hasTimeline ? "  ⏱" : "")
+                                + (info.autoAdvanceMs > 0 ? "  \u21A6 " + root.msText(info.autoAdvanceMs) : "")
                                 + (info.skipped ? "  " + qsTr("(skipped)") : "");
                         ctx.fillText(label, x0 + 5, 14);
                         ctx.restore();
@@ -711,16 +895,29 @@ Window {
                             ctx.strokeRect(x0 + 0.5, 0.5, x1 - x0 - 1, 19);
                         }
 
-                        // Hold: zig-zag break
                         var hx = root.holdStartX(s) - off;
-                        ctx.strokeStyle = "#777";
-                        ctx.lineWidth = 1;
-                        ctx.beginPath();
-                        var zy = 30;
-                        ctx.moveTo(hx, zy);
-                        for (var z = 0; z <= root.holdPx; z += 7)
-                            ctx.lineTo(hx + z, zy + ((z / 7) % 2 === 0 ? -4 : 4));
-                        ctx.stroke();
+                        if (info.autoAdvanceMs > 0) {
+                            // Hold to scale, then the slide advances on its own; its end can be dragged.
+                            var holdMs = root.holdDrag && root.holdDrag.slide === s ? root.holdDrag.ms : info.autoAdvanceMs;
+                            var hw = Math.max(12, holdMs * root.pxPerMs);
+                            ctx.fillStyle = app.slides.autoAdvanceEnabled ? "#3c6a46" : "#4a4a4a";
+                            ctx.fillRect(hx, 25, hw, 8);
+                            ctx.fillStyle = "#e8e8e8";
+                            ctx.fillRect(hx + hw - 3, 22, 3, 14);
+                            ctx.font = "9px sans-serif";
+                            ctx.fillText("\u21A6 " + root.msText(holdMs), hx + 3, 32);
+                            ctx.font = "11px sans-serif";
+                        } else {
+                            // Hold: zig-zag break
+                            ctx.strokeStyle = "#777";
+                            ctx.lineWidth = 1;
+                            ctx.beginPath();
+                            var zy = 30;
+                            ctx.moveTo(hx, zy);
+                            for (var z = 0; z <= root.holdPx; z += 7)
+                                ctx.lineTo(hx + z, zy + ((z / 7) % 2 === 0 ? -4 : 4));
+                            ctx.stroke();
+                        }
 
                         // Time ticks over the intro
                         var stepMs = 100;
@@ -785,10 +982,25 @@ Window {
                     // Slide being scrubbed by this press, -1 when the press does not scrub.
                     property int scrubbing: -1
 
+                    // Slide whose auto-advance hold ends at content x (within a few pixels), -1 for none.
+                    function holdEndAt(cx) {
+                        for (var s = 0; s < root.slideInfo.length; ++s) {
+                            if (root.slideInfo[s].autoAdvanceMs > 0 && Math.abs(cx - root.slideStartX[s + 1]) <= 5)
+                                return s;
+                        }
+                        return -1;
+                    }
+
                     onPressed: (mouse) => {
                         var cx = mouse.x + root.hScroll;
-                        var s = root.slideAtX(cx);
                         scrubbing = -1;
+                        root.holdDrag = null;
+                        var he = mouse.y >= 20 && mouse.button === Qt.LeftButton ? holdEndAt(cx) : -1;
+                        if (he >= 0) {
+                            root.holdDrag = { slide: he, ms: root.slideInfo[he].autoAdvanceMs };
+                            return;
+                        }
+                        var s = root.slideAtX(cx);
                         if (s < 0)
                             return;
                         if (mouse.button === Qt.RightButton) {
@@ -809,14 +1021,35 @@ Window {
                                     : qsTr("Trigger slide %1 (double-click its header) to scrub it").arg(s + 1);
                         }
                     }
-                    onReleased: scrubbing = -1
-                    onCanceled: scrubbing = -1
+                    onReleased: {
+                        scrubbing = -1;
+                        var hd = root.holdDrag;
+                        root.holdDrag = null;
+                        if (hd && hd.ms !== root.slideInfo[hd.slide].autoAdvanceMs && root.tlModel.setAutoAdvance(hd.slide, hd.ms))
+                            root.tlModel.rebuild();
+                        else if (hd)
+                            root.paintRevision++;
+                    }
+                    onCanceled: {
+                        scrubbing = -1;
+                        root.holdDrag = null;
+                        root.paintRevision++;
+                    }
                     onDoubleClicked: (mouse) => {
                         if (mouse.button === Qt.LeftButton && mouse.y < 20)
                             root.triggerSlide(root.slideAtX(mouse.x + root.hScroll));
                     }
                     onPositionChanged: (mouse) => {
                         var cx = mouse.x + root.hScroll;
+                        if (root.holdDrag && pressed) {
+                            var hs = root.holdDrag.slide;
+                            var ms = Math.max(100, Math.round((cx - root.holdStartX(hs)) / root.pxPerMs / 100) * 100);
+                            root.holdDrag = { slide: hs, ms: ms };
+                            root.hoverText = qsTr("Slide %1 advances %2 after its intro").arg(hs + 1).arg(root.msText(ms));
+                            root.paintRevision++;
+                            return;
+                        }
+                        cursorShape = mouse.y >= 20 && holdEndAt(cx) >= 0 ? Qt.SizeHorCursor : Qt.ArrowCursor;
                         if (scrubbing >= 0 && pressed) {
                             if (root.canScrub(scrubbing))
                                 root.scrubTo(scrubbing, Math.max(root.slideStartX[scrubbing], Math.min(cx, root.holdStartX(scrubbing))));
@@ -828,6 +1061,10 @@ Window {
                             return;
                         }
                         var info = root.slideInfo[s];
+                        if (mouse.y >= 20 && holdEndAt(cx) >= 0) {
+                            root.hoverText = qsTr("Drag to change how long slide %1 holds before it advances").arg(holdEndAt(cx) + 1);
+                            return;
+                        }
                         var hint = mouse.y < 20 ? qsTr("Click to select, double-click to trigger, right-click for more.")
                                  : (root.canScrub(s) ? qsTr("Drag to scrub the live slide.")
                                                      : qsTr("Scrubbing needs the slide to be live and not playing."));
@@ -896,6 +1133,11 @@ Window {
                         if (lane.ownerSlide >= 0 && cx >= gx - 14 && cx <= gx - 3)
                             return { type: "span", owner: lane.ownerSlide, ownerRow: lane.model.ownerRow,
                                      last: lane.model.lastSlide };
+                        // The owner grip at the top of the start of the owner slide.
+                        var ox = root.slideStartX[lane.ownerSlide];
+                        if (lane.ownerSlide >= 0 && cx >= ox + 3 && cx <= ox + 14 && my <= laneCanvas.height / 2)
+                            return { type: "owner", owner: lane.ownerSlide, ownerRow: lane.model.ownerRow,
+                                     last: lane.model.lastSlide, to: lane.ownerSlide };
                         // Fade ends and bodies
                         for (var j = 0; j < segs.length; ++j) {
                             var sg = segs[j];
@@ -930,16 +1172,29 @@ Window {
                             return qsTr("Keyframe at %1, %2% \u2013 drag to move it").arg(root.msText(h.t)).arg(Math.round(h.a * 100));
                         if (h.type === "span")
                             return qsTr("Visible up to slide %1 \u2013 drag to keep it over more or fewer slides").arg(h.last + 1);
+                        if (h.type === "owner")
+                            return qsTr("Owned by slide %1 \u2013 drag to give the layer to another slide (it is loaded anew there)").arg(h.owner + 1);
                         var what = h.phase === 0 ? qsTr("Fade-in") : qsTr("Fade-out");
                         var by = h.kind === 2 ? qsTr("keyframes") : h.kind === 1 ? qsTr("effect") : qsTr("slide fade");
                         return qsTr("%1 by %2, %3\u2013%4 \u2013 drag the ends or the middle, right-click for more")
                             .arg(what).arg(by).arg(root.msText(h.startMs)).arg(root.msText(h.endMs));
                     }
 
+                    function openMenu() {
+                        laneMenu.target = { owner: lane.ownerSlide, ownerRow: lane.model.ownerRow, title: lane.model.title,
+                                            master: lane.isMaster, media: lane.model.media };
+                        laneMenu.popup();
+                    }
+
                     // Lane header
                     Rectangle {
                         width: root.headerWidth
                         height: parent.height
+                        MouseArea {
+                            anchors.fill: parent
+                            acceptedButtons: Qt.RightButton
+                            onClicked: lane.openMenu()
+                        }
                         color: lane.index === root.tlModel.masterLaneCount ? Qt.rgba(0.2, 0.2, 0.2, 1)
                                                                             : Qt.rgba(0.17, 0.17, 0.17, 1)
                         Rectangle {
@@ -968,6 +1223,9 @@ Window {
                                                          .arg(lane.model.firstSlide + 1).arg(lane.model.lastSlide + 1)
                                                        : qsTr("%1 · slide %2").arg(lane.model.layerType)
                                                          .arg(lane.model.firstSlide + 1))
+                                      + (lane.model.media && lane.model.media.enabled
+                                         ? qsTr(" · in/out %1–%2 s").arg(lane.model.media.start.toFixed(1)).arg(lane.model.media.end.toFixed(1))
+                                         : "")
                                 elide: Text.ElideRight
                                 color: "#8a8a8a"
                                 font.pointSize: 7
@@ -1023,6 +1281,9 @@ Window {
                                 ctx.fillStyle = "rgba(255,255,255,0.45)";
                                 ctx.fillRect(gx - 10, 6, 2, h - 16);
                                 ctx.fillRect(gx - 6, 6, 2, h - 16);
+                                var ox = root.slideStartX[lane.ownerSlide] - off;
+                                ctx.fillRect(ox + 5, 4, 2, h / 2 - 6);
+                                ctx.fillRect(ox + 9, 4, 2, h / 2 - 6);
                             }
                         }
 
@@ -1065,6 +1326,14 @@ Window {
                                 ctx.strokeRect(x0, 2, x1 - x0, h - 4);
                                 ctx.fillStyle = "#ffffff";
                                 ctx.fillText(qsTr("up to slide %1").arg(d.last + 1), x1 + 4, 10);
+                            } else if (hit.type === "owner") {
+                                var ox0 = root.slideStartX[d.to] - off;
+                                var ox1 = root.slideStartX[Math.max(d.to, hit.last) + 1] - off;
+                                ctx.fillStyle = "rgba(255,255,255,0.15)";
+                                ctx.fillRect(ox0, 2, ox1 - ox0, h - 4);
+                                ctx.strokeRect(ox0, 2, ox1 - ox0, h - 4);
+                                ctx.fillStyle = "#ffffff";
+                                ctx.fillText(qsTr("owned by slide %1").arg(d.to + 1), ox0 + 4, 10);
                             }
                         }
 
@@ -1079,7 +1348,7 @@ Window {
                                 ctx.fillStyle = s % 2 === 0 ? "#1d1d1d" : "#222222";
                                 ctx.fillRect(x0, 0, x1 - x0, h);
                                 ctx.fillStyle = "rgba(0,0,0,0.25)";
-                                ctx.fillRect(root.holdStartX(s) - off, 0, root.holdPx, h);
+                                ctx.fillRect(root.holdStartX(s) - off, 0, root.holdWidth(s), h);
                                 ctx.strokeStyle = "#333";
                                 ctx.beginPath();
                                 ctx.moveTo(x0 + 0.5, 0);
@@ -1262,6 +1531,8 @@ Window {
                                     if (hit && hit.type === "ramp") {
                                         rampMenu.target = hit;
                                         rampMenu.popup();
+                                    } else {
+                                        lane.openMenu();
                                     }
                                     return;
                                 }
@@ -1270,7 +1541,7 @@ Window {
                                 var cx = mouse.x + root.hScroll;
                                 root.drag = {
                                     lane: lane.index, hit: hit,
-                                    start: hit.startMs, end: hit.endMs, t: hit.t, a: hit.a, last: hit.last,
+                                    start: hit.startMs, end: hit.endMs, t: hit.t, a: hit.a, last: hit.last, to: hit.to,
                                     pressMs: hit.type === "ramp" ? root.timeAtX(hit.slide, hit.phase, cx) : 0
                                 };
                                 root.dragRevision++;
@@ -1318,6 +1589,14 @@ Window {
                                             s = cx >= root.slideStartX[n] ? n - 1 : h.owner;
                                         d.last = Math.max(h.owner, Math.min(n - 1, s));
                                         root.hoverText = qsTr("Visible in slides %1\u2013%2").arg(h.owner + 1).arg(d.last + 1);
+                                    } else if (h.type === "owner") {
+                                        var on = root.slideInfo.length;
+                                        var os = root.slideAtX(cx);
+                                        if (os < 0)
+                                            os = cx >= root.slideStartX[on] ? on - 1 : 0;
+                                        d.to = os;
+                                        root.hoverText = os === h.owner ? qsTr("Owned by slide %1").arg(os + 1)
+                                                : qsTr("Give the layer to slide %1, visible up to slide %2").arg(os + 1).arg(Math.max(os, h.last) + 1);
                                     }
                                     root.dragRevision++;
                                     return;

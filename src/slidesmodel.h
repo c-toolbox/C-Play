@@ -349,8 +349,24 @@ public:
     // follows if no page used it (then the step goes on). False when no layer takes it.
     Q_INVOKABLE bool offerStepToWebLayers(bool forward);
 
+    // Slides with an auto-advance hold (LayersModel::autoAdvanceMs) trigger the next slide on
+    // their own while this is on (not saved; for rehearsing with it off).
+    Q_PROPERTY(bool autoAdvanceEnabled
+        READ autoAdvanceEnabled
+        WRITE setAutoAdvanceEnabled
+        NOTIFY autoAdvanceEnabledChanged)
+    bool autoAdvanceEnabled() const { return m_autoAdvanceEnabled; }
+    void setAutoAdvanceEnabled(bool value);
+    // Ms left of the triggered slide's hold before it advances: -1 when it does not advance,
+    // its whole hold while its intro or an on-click step is still to come.
+    Q_INVOKABLE int autoAdvanceRemainingMs() const;
+
 private:
+    friend class PresentationTimelineModel;
     void setNeedSync();
+    // Starts or stops watching the triggered slide for its auto-advance.
+    void updateAutoAdvance();
+    void onAutoAdvanceTick();
     // A page called window.cplay.next()/previous() (master, GUI thread).
     void onWebPageSlideStep(quint64 webLayerId, bool forward);
     void updateRecentLoadedPresentations(QString path);
@@ -382,6 +398,7 @@ Q_SIGNALS:
     void triggeredSlideVisibilityChanged();
     void triggeredSlideChanged();
     void remainingAnimationStepsChanged();
+    void autoAdvanceEnabledChanged();
     void visibilityModelChanged();
     void needsSyncChanged();
     void slidesNameChanged();
@@ -420,6 +437,14 @@ private:
     // remainingAnimationSteps(), notified only when it changes (timeline ticks recompute it).
     int m_remainingAnimationSteps = 0;
     void updateRemainingAnimationSteps();
+    // Auto-advance of the triggered slide: the slide watched (-1: none), a clock started when
+    // it was triggered, when its intro ends on that clock, and when its hold started (-1: not yet).
+    bool m_autoAdvanceEnabled = true;
+    QTimer *m_autoAdvanceTimer = nullptr;
+    int m_autoAdvanceSlide = -1;
+    QElapsedTimer m_autoAdvanceClock;
+    qint64 m_autoAdvanceIntroEnd = 0;
+    qint64 m_autoAdvanceHoldStart = -1;
     // The newest offerStepToWebLayers(); older offers that answer late are ignored.
     quint64 m_webStepOfferId = 0;
     // Last value passed to checkMasterLayersRunBasedOnMediaVisibility, -1 until then.

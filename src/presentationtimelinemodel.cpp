@@ -65,6 +65,8 @@ QVariant PresentationTimelineModel::data(const QModelIndex &index, int role) con
         return lane.master;
     case SegmentsRole:
         return lane.segments;
+    case MediaRole:
+        return lane.media;
     default:
         break;
     }
@@ -81,6 +83,7 @@ QHash<int, QByteArray> PresentationTimelineModel::roleNames() const {
     roles[LastSlideRole] = "lastSlide";
     roles[MasterRole] = "master";
     roles[SegmentsRole] = "segments";
+    roles[MediaRole] = "media";
     return roles;
 }
 
@@ -140,6 +143,7 @@ void PresentationTimelineModel::rebuild() {
             info[QStringLiteral("hasTimeline")] = slide && slide->getHasTimeline();
             info[QStringLiteral("animated")] = slide && slide->hasTimelineKeyframes();
             info[QStringLiteral("skipped")] = slide && slide->slideSkipped();
+            info[QStringLiteral("autoAdvanceMs")] = slide ? slide->autoAdvanceMs() : 0;
             QVariantList steps;
             if (slide && slide->hasTimelineKeyframes()) {
                 const int introMs = slide->viewIntroMs();
@@ -166,6 +170,7 @@ void PresentationTimelineModel::rebuild() {
                 lane.firstSlide = 0;
                 lane.lastSlide = std::max(0, slideCount - 1);
                 lane.master = true;
+                lane.media = mediaOf(l.first.get());
                 lanes.append(lane);
                 ++masterLanes;
             }
@@ -187,6 +192,7 @@ void PresentationTimelineModel::rebuild() {
                 lane.ownerRow = ownerSlide->rowOfLayer(layer);
                 lane.firstSlide = owner;
                 lane.lastSlide = std::clamp(owner + std::max(0, layer->keepVisibilityForNumSlides()), owner, slideCount - 1);
+                lane.media = mediaOf(l.first.get());
                 for (int s = lane.firstSlide; s <= lane.lastSlide; ++s) {
                     const LayersModel *slide = slides.at(s).get();
                     if (!slide)
@@ -226,14 +232,24 @@ LayersModel *PresentationTimelineModel::slideAt(int slideIdx) const {
     return m_slides->slide(slideIdx);
 }
 
+LayersModel *PresentationTimelineModel::ownerAt(int ownerSlide) const {
+    if (ownerSlide == -1)
+        return m_slides ? m_slides->masterSlide() : nullptr;
+    return slideAt(ownerSlide);
+}
+
 void PresentationTimelineModel::pushUndo(LayersModel *slide, const std::shared_ptr<BaseLayer> &layer, bool span) {
     UndoStep step;
+    step.kind = span ? UndoStep::Span : UndoStep::Track;
     step.slide = slide;
     step.layer = layer;
-    step.span = span;
     step.keepVisibility = layer->keepVisibilityForNumSlides();
     if (!span)
         step.track = slide->snapshotTrack(layer.get());
+    pushStep(step);
+}
+
+void PresentationTimelineModel::pushStep(const UndoStep &step) {
     m_undo.append(step);
     while (m_undo.size() > 100)
         m_undo.removeFirst();
@@ -328,6 +344,178 @@ bool PresentationTimelineModel::setSpan(int ownerSlide, int ownerRow, int lastSl
     return false;
 }
 
+bool PresentationTimelineModel::setAutoAdvance(int slideIdx, int ms) {
+    LayersModel *slide = slideAt(slideIdx);
+    ms = std::max(0, ms);
+    if (!slide || slide->autoAdvanceMs() == ms)
+        return false;
+    UndoStep step;
+    step.kind = UndoStep::AutoAdvance;
+    step.slide = slide;
+    step.autoAdvanceMs = slide->autoAdvanceMs();
+    pushStep(step);
+    slide->setAutoAdvanceMs(ms);
+    return true;
+}
+
+QVariantMap PresentationTimelineModel::mediaOf(BaseLayer *layer) {
+    QVariantMap m;
+    // Only layers that play media have an end-of-file mode.
+    const bool available = layer && layer->eofMode() >= 0;
+    m[QStringLiteral("available")] = available;
+    if (!available)
+        return m;
+    m[QStringLiteral("enabled")] = layer->loopTimeEnabled();
+    m[QStringLiteral("start")] = layer->loopTimeA();
+    m[QStringLiteral("end")] = layer->loopTimeB();
+    // 0: pause at the end, otherwise loop.
+    m[QStringLiteral("loop")] = layer->eofMode() != 0;
+    return m;
+}
+
+QVariantMap PresentationTimelineModel::mediaSection(int ownerSlide, int ownerRow) const {
+    LayersModel *slide = ownerAt(ownerSlide);
+    const std::shared_ptr<BaseLayer> layer = slide ? slide->rowLayerShared(ownerRow) : nullptr;
+    QVariantMap m = mediaOf(layer.get());
+    if (layer && m.value(QStringLiteral("available")).toBool()) {
+        // Known once the media is loaded on this machine (0 otherwise).
+        m[QStringLiteral("duration")] = std::max(0.0, layer->duration());
+        m[QStringLiteral("position")] = std::max(0.0, layer->position());
+    }
+    return m;
+}
+
+bool PresentationTimelineModel::setMediaSection(int ownerSlide, int ownerRow, bool enabled, double start, double end) {
+    LayersModel *slide = ownerAt(ownerSlide);
+    const std::shared_ptr<BaseLayer> layer = slide ? slide->rowLayerShared(ownerRow) : nullptr;
+    if (!layer || layer->eofMode() < 0)
+        return false;
+    start = std::max(0.0, start);
+    end = std::max(start, end);
+    if (layer->loopTimeEnabled() == enabled && qFuzzyCompare(1.0 + layer->loopTimeA(), 1.0 + start)
+        && qFuzzyCompare(1.0 + layer->loopTimeB(), 1.0 + end))
+        return false;
+    UndoStep step;
+    step.kind = UndoStep::Media;
+    step.slide = slide;
+    step.layer = layer;
+    step.mediaEnabled = layer->loopTimeEnabled();
+    step.mediaStart = layer->loopTimeA();
+    step.mediaEnd = layer->loopTimeB();
+    pushStep(step);
+    layer->setLoopTime(start, end, enabled);
+    slide->setLayersNeedsSave(true);
+    scheduleRebuild();
+    return true;
+}
+
+std::shared_ptr<BaseLayer> PresentationTimelineModel::moveLayerOwner(LayersModel *from, const std::shared_ptr<BaseLayer> &layer,
+                                                                    int toSlide, int keep, QVector<SlideTrack> tracks) {
+    if (!m_slides || !from || !layer)
+        return nullptr;
+    const QList<QSharedPointer<LayersModel>> slides = m_slides->snapshotSlides();
+    const int count = static_cast<int>(slides.size());
+    int fromIdx = -1;
+    for (int i = 0; i < count; ++i) {
+        if (slides[i].get() == from)
+            fromIdx = i;
+    }
+    if (fromIdx < 0 || toSlide < 0 || toSlide >= count || !slides[toSlide] || toSlide == fromIdx)
+        return nullptr;
+    LayersModel *to = slides[toSlide].get();
+    const int ownerRow = from->rowOfLayer(layer.get());
+    if (ownerRow < 0)
+        return nullptr;
+
+    // Each slide keeps its row and animation of the layer.
+    if (tracks.isEmpty()) {
+        for (const auto &s : slides) {
+            const int row = s ? s->rowOfLayer(layer.get()) : -1;
+            if (row >= 0)
+                tracks.append({QPointer<LayersModel>(s.get()), row, s->snapshotTrack(layer.get())});
+        }
+    }
+    int targetRow = 0;
+    for (const SlideTrack &t : std::as_const(tracks)) {
+        if (t.slide == to)
+            targetRow = t.row;
+    }
+
+    const Layers before = to->getLayers();
+    RemovedLayer removed = from->takeLayer(ownerRow);
+    if (removed.data.isEmpty())
+        return nullptr;
+    const RemovedLayer original = removed;
+    removed.row = targetRow;
+    if (!to->restoreLayer(removed)) {
+        from->restoreLayer(original);
+        return nullptr;
+    }
+    std::shared_ptr<BaseLayer> moved;
+    for (const auto &l : to->getLayers()) {
+        bool known = false;
+        for (const auto &b : before)
+            known = known || b.first == l.first;
+        if (!known && l.first)
+            moved = l.first;
+    }
+    if (!moved)
+        return nullptr;
+    moved->setKeepVisibilityForNumSlides(std::max(0, keep));
+    to->setLayersNeedsSave(true);
+    m_slides->rebuildReferences();
+
+    for (const SlideTrack &t : std::as_const(tracks)) {
+        if (!t.slide)
+            continue;
+        LayersModel::TrackSnapshot snapshot = t.track;
+        // Only the layer's track: the slide keeps its current timing.
+        const LayersModel::TrackSnapshot now = t.slide->snapshotTrack(nullptr);
+        snapshot.duration = now.duration;
+        snapshot.outroStart = now.outroStart;
+        t.slide->restoreTrack(moved.get(), snapshot);
+        const int row = t.slide->rowOfLayer(moved.get());
+        if (row >= 0 && t.row >= 0 && t.row < t.slide->rowCount() && row != t.row)
+            t.slide->moveLayer(row, t.row);
+    }
+    Q_EMIT m_slides->visibilityModel()->keepVisibilityChanged(moved.get());
+    m_slides->setSlidesNeedsSave(true);
+    Q_EMIT m_slides->slideModelChanged();
+    return moved;
+}
+
+bool PresentationTimelineModel::moveToSlide(int ownerSlide, int ownerRow, int toSlide) {
+    LayersModel *from = slideAt(ownerSlide);
+    const std::shared_ptr<BaseLayer> layer = from ? from->rowLayerShared(ownerRow) : nullptr;
+    if (!layer || !m_slides || toSlide == ownerSlide || toSlide < 0 || toSlide >= m_slides->numberOfSlides())
+        return false;
+    // Only own layers change owner (a reference in that row belongs to an earlier slide).
+    bool own = false;
+    for (const auto &l : from->getLayers())
+        own = own || l.first == layer;
+    if (!own)
+        return false;
+
+    const int keep = layer->keepVisibilityForNumSlides();
+    const int last = ownerSlide + std::max(0, keep);
+    UndoStep step;
+    step.kind = UndoStep::Move;
+    step.slide = from;
+    step.keepVisibility = keep;
+    const QList<QSharedPointer<LayersModel>> slides = m_slides->snapshotSlides();
+    for (const auto &s : slides) {
+        const int row = s ? s->rowOfLayer(layer.get()) : -1;
+        if (row >= 0)
+            step.tracks.append({QPointer<LayersModel>(s.get()), row, s->snapshotTrack(layer.get())});
+    }
+    const std::shared_ptr<BaseLayer> moved = moveLayerOwner(from, layer, toSlide, std::max(0, last - toSlide), {});
+    if (!moved)
+        return false;
+    step.layer = moved;
+    pushStep(step);
+    return true;
+}
+
 QStringList PresentationTimelineModel::easingNames() const {
     return m_slides && m_slides->masterSlide() ? m_slides->masterSlide()->easingNames() : QStringList();
 }
@@ -336,14 +524,44 @@ bool PresentationTimelineModel::undo() {
     while (!m_undo.isEmpty()) {
         const UndoStep step = m_undo.takeLast();
         const std::shared_ptr<BaseLayer> layer = step.layer.lock();
-        if (!step.slide || !layer)
+        if (!step.slide || (!layer && step.kind != UndoStep::AutoAdvance))
             continue;
         bool done = false;
-        if (step.span)
+        switch (step.kind) {
+        case UndoStep::Span:
             done = m_slides && m_slides->visibilityModel()
                 && m_slides->visibilityModel()->setKeepVisibility(layer.get(), step.keepVisibility);
-        else
+            break;
+        case UndoStep::Track:
             done = step.slide->restoreTrack(layer.get(), step.track);
+            break;
+        case UndoStep::AutoAdvance:
+            step.slide->setAutoAdvanceMs(step.autoAdvanceMs);
+            done = true;
+            break;
+        case UndoStep::Media:
+            layer->setLoopTime(step.mediaStart, step.mediaEnd, step.mediaEnabled);
+            step.slide->setLayersNeedsSave(true);
+            scheduleRebuild();
+            done = true;
+            break;
+        case UndoStep::Move: {
+            // Back to the old owner, with the span and every slide's track and row from before.
+            LayersModel *owner = nullptr;
+            const QList<QSharedPointer<LayersModel>> slides = m_slides ? m_slides->snapshotSlides() : QList<QSharedPointer<LayersModel>>();
+            int oldIdx = -1;
+            for (int i = 0; i < slides.size(); ++i) {
+                if (slides[i].get() == step.slide)
+                    oldIdx = i;
+                for (const auto &l : slides[i] ? slides[i]->getLayers() : Layers()) {
+                    if (l.first == layer)
+                        owner = slides[i].get();
+                }
+            }
+            done = owner && oldIdx >= 0 && moveLayerOwner(owner, layer, oldIdx, step.keepVisibility, step.tracks);
+            break;
+        }
+        }
         if (done) {
             Q_EMIT canUndoChanged();
             return true;

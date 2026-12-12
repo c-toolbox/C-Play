@@ -48,7 +48,9 @@ public:
         LastSlideRole,
         MasterRole,
         // One map per slide in FirstSlide..LastSlide: timelineViewOfLayer() plus "slide".
-        SegmentsRole
+        SegmentsRole,
+        // The media section (in/out points) of a video layer: see mediaSection().
+        MediaRole
     };
 
     int rowCount(const QModelIndex &parent = QModelIndex()) const override;
@@ -61,7 +63,7 @@ public:
     void setActive(bool value);
 
     // One map per slide: name, introMs, outroMs, hasTimeline, animated, skipped,
-    // steps (on-click step starts within the intro, ms).
+    // steps (on-click step starts within the intro, ms), autoAdvanceMs (0: cued by hand).
     Q_PROPERTY(QVariantList slides READ slides NOTIFY slidesChanged)
     QVariantList slides() const { return m_slideInfo; }
 
@@ -81,6 +83,17 @@ public:
     // Keeps the layer in ownerRow of ownerSlide visible up to and including lastSlide.
     Q_INVOKABLE bool setSpan(int ownerSlide, int ownerRow, int lastSlide);
     Q_INVOKABLE QStringList easingNames() const;
+    // Hold of a slide before it advances on its own, 0 to cue it by hand.
+    Q_INVOKABLE bool setAutoAdvance(int slideIdx, int ms);
+    // { available, enabled, start, end, duration, position } (seconds) of the layer in ownerRow
+    // of ownerSlide (-1: the master): its media section, played from start and looped
+    // (or paused) at end. available is false for layers that do not play media.
+    Q_INVOKABLE QVariantMap mediaSection(int ownerSlide, int ownerRow) const;
+    Q_INVOKABLE bool setMediaSection(int ownerSlide, int ownerRow, bool enabled, double start, double end);
+    // Gives the layer in ownerRow of ownerSlide to toSlide, keeping it visible up to the same
+    // last slide (at least toSlide). Each slide showing it keeps its animation of the layer.
+    // The layer is loaded anew in toSlide.
+    Q_INVOKABLE bool moveToSlide(int ownerSlide, int ownerRow, int toSlide);
 
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY canUndoChanged)
     bool canUndo() const { return !m_undo.isEmpty(); }
@@ -105,23 +118,47 @@ private:
         int lastSlide = 0;
         bool master = false;
         QVariantList segments;
+        QVariantMap media;
     };
 
     void reconnectSlides();
     LayersModel *slideAt(int slideIdx) const;
+    // slideAt(), or the master slide for -1.
+    LayersModel *ownerAt(int ownerSlide) const;
+    static QVariantMap mediaOf(BaseLayer *layer);
+
+    // A slide's row and animation of a layer, carried over when the layer changes owner.
+    struct SlideTrack {
+        QPointer<LayersModel> slide;
+        int row = -1;
+        LayersModel::TrackSnapshot track;
+    };
+    // Moves the layer to toSlide with keep-visibility keep and the tracks of the slides in
+    // tracks (empty: those of every slide showing it now). Returns the layer in toSlide.
+    std::shared_ptr<BaseLayer> moveLayerOwner(LayersModel *from, const std::shared_ptr<BaseLayer> &layer,
+                                             int toSlide, int keep, QVector<SlideTrack> tracks);
     // Stores how the layer is in the slide before an edit, as one undo step.
     void pushUndo(LayersModel *slide, const std::shared_ptr<BaseLayer> &layer, bool span);
     void clearUndo();
 
     struct UndoStep {
+        enum Kind { Track, Span, AutoAdvance, Media, Move };
+        Kind kind = Track;
         QPointer<LayersModel> slide;
         std::weak_ptr<BaseLayer> layer;
-        // A keep-visibility change instead of a track edit.
-        bool span = false;
+        // Span (keep-visibility) and Move (the span before the move).
         int keepVisibility = 0;
         LayersModel::TrackSnapshot track;
+        int autoAdvanceMs = 0;
+        bool mediaEnabled = false;
+        double mediaStart = 0.0;
+        double mediaEnd = 0.0;
+        // Move: slide is the old owner, layer the moved layer in its new owner; the rows
+        // and tracks every slide had before.
+        QVector<SlideTrack> tracks;
     };
     QList<UndoStep> m_undo;
+    void pushStep(const UndoStep &step);
 
     SlidesModel *m_slides;
     QTimer *m_rebuildTimer;

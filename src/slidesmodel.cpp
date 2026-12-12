@@ -432,6 +432,11 @@ SlidesModel::SlidesModel(QObject *parent)
     connect(this, &SlidesModel::slideModelChanged, this, &SlidesModel::rebuildReferences);
     connect(this, &SlidesModel::slideModelChanged, m_visibilityModel, &SlideVisibilityModel::resetTable);
     connect(this, &SlidesModel::triggeredSlideChanged, this, &SlidesModel::updateRemainingAnimationSteps);
+    m_autoAdvanceTimer = new QTimer(this);
+    m_autoAdvanceTimer->setInterval(50);
+    connect(m_autoAdvanceTimer, &QTimer::timeout, this, &SlidesModel::onAutoAdvanceTick);
+    connect(this, &SlidesModel::triggeredSlideChanged, this, &SlidesModel::updateAutoAdvance);
+    connect(this, &SlidesModel::slideModelChanged, this, &SlidesModel::updateAutoAdvance);
     connect(this, &SlidesModel::selectedSlideChanged, this, &SlidesModel::updateRemainingAnimationSteps);
     connect(this, &SlidesModel::slideModelChanged, this, &SlidesModel::updateRemainingAnimationSteps);
     connect(m_visibilityModel, &SlideVisibilityModel::keepVisibilityChanged, this, [this](BaseLayer *layer) {
@@ -1020,6 +1025,7 @@ int SlidesModel::addSlide() {
         connect(m_slides[m_slides.size() - 1].get(), &LayersModel::layersNeedsSaveChanged, this, &SlidesModel::setLayersNeedsSave);
         connect(m_slides[m_slides.size() - 1].get(), &LayersModel::timelineChanged, this, &SlidesModel::scheduleMovePoseUpdate);
         connect(m_slides[m_slides.size() - 1].get(), &LayersModel::layerVisibilitySpanChanged, this, &SlidesModel::updateReferenceOutroFades);
+        connect(m_slides[m_slides.size() - 1].get(), &LayersModel::autoAdvanceMsChanged, this, &SlidesModel::updateAutoAdvance);
 
         LayersModel *lm = m_slides[m_slides.size() - 1].get();
         // A step started or ended, the timeline moved (also jumps and seeks), or the steps or
@@ -2149,6 +2155,80 @@ void SlidesModel::updateRemainingAnimationSteps() {
         return;
     m_remainingAnimationSteps = steps;
     Q_EMIT remainingAnimationStepsChanged();
+}
+
+void SlidesModel::setAutoAdvanceEnabled(bool value) {
+    if (m_autoAdvanceEnabled == value)
+        return;
+    m_autoAdvanceEnabled = value;
+    // Turned on again: the hold starts over.
+    m_autoAdvanceHoldStart = -1;
+    updateAutoAdvance();
+    Q_EMIT autoAdvanceEnabledChanged();
+}
+
+void SlidesModel::updateAutoAdvance() {
+    if (!m_autoAdvanceTimer)
+        return;
+    const int idx = m_triggeredSlideIdx;
+    LayersModel *s = idx >= 0 && idx < m_slides.size() ? m_slides[idx].get() : nullptr;
+    if (!m_autoAdvanceEnabled || !s || s->autoAdvanceMs() <= 0) {
+        m_autoAdvanceTimer->stop();
+        if (!s || idx != m_autoAdvanceSlide)
+            m_autoAdvanceSlide = -1;
+        return;
+    }
+    if (idx != m_autoAdvanceSlide) {
+        // Newly triggered: wait for its intro (the slide fade or its animation) first.
+        m_autoAdvanceSlide = idx;
+        m_autoAdvanceClock.restart();
+        m_autoAdvanceIntroEnd = s->viewIntroMs();
+        m_autoAdvanceHoldStart = -1;
+    }
+    if (!m_autoAdvanceTimer->isActive())
+        m_autoAdvanceTimer->start();
+}
+
+void SlidesModel::onAutoAdvanceTick() {
+    const int idx = m_triggeredSlideIdx;
+    LayersModel *s = idx >= 0 && idx < m_slides.size() ? m_slides[idx].get() : nullptr;
+    if (!s || idx != m_autoAdvanceSlide || !m_autoAdvanceEnabled || s->autoAdvanceMs() <= 0) {
+        updateAutoAdvance();
+        return;
+    }
+    const qint64 now = m_autoAdvanceClock.elapsed();
+    // The hold runs once the intro is over, no on-click step waits and the slide is shown.
+    const bool waiting = now < m_autoAdvanceIntroEnd || s->hasPendingAnimationStep()
+        || s->timelineRunning() || s->outroRunning() || s->getLayersVisibility() <= 0;
+    if (waiting) {
+        m_autoAdvanceHoldStart = -1;
+        return;
+    }
+    if (m_autoAdvanceHoldStart < 0)
+        m_autoAdvanceHoldStart = now;
+    if (now - m_autoAdvanceHoldStart < s->autoAdvanceMs())
+        return;
+
+    // As "next slide": the next slide that is not skipped, selected too when the live slide was.
+    m_autoAdvanceTimer->stop();
+    const int next = nextNotSkippedSlideIdx(idx);
+    if (next < 0)
+        return;
+    setSlideFadeTime(PresentationSettings::fadeDurationToNextSlide());
+    if (m_selectedSlideIdx == idx)
+        setSelectedSlideIdx(next);
+    setTriggeredSlideIdx(next);
+}
+
+int SlidesModel::autoAdvanceRemainingMs() const {
+    const int idx = m_triggeredSlideIdx;
+    const LayersModel *s = idx >= 0 && idx < m_slides.size() ? m_slides[idx].get() : nullptr;
+    if (!s || !m_autoAdvanceEnabled || s->autoAdvanceMs() <= 0 || idx != m_autoAdvanceSlide
+        || !m_autoAdvanceTimer || !m_autoAdvanceTimer->isActive())
+        return -1;
+    if (m_autoAdvanceHoldStart < 0)
+        return s->autoAdvanceMs();
+    return static_cast<int>(std::max<qint64>(0, s->autoAdvanceMs() - (m_autoAdvanceClock.elapsed() - m_autoAdvanceHoldStart)));
 }
 
 bool SlidesModel::offerStepToWebLayers(bool forward) {
