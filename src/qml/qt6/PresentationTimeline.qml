@@ -26,6 +26,9 @@ import "Components/WindowHelpers.js" as WindowHelpers
 // grip at the end of a lane's hold to keep the layer visible over more or fewer slides.
 // Right-click a fade for its easing, trigger and reset. Edits are committed on release
 // and each one can be undone (Ctrl+Z).
+// Playback: click a slide header to select it, double-click to trigger it (as in the slide
+// list), right-click for more. Drag in the ruler under the live slide's header to scrub its
+// intro; Play from marker continues from there. Previous/Next step like the presenter keys.
 Window {
     id: root
 
@@ -54,6 +57,7 @@ Window {
     readonly property color colorKeyframes: "#40d0ff"
     readonly property color colorMove: "#7cd67c"
     readonly property color colorPlayhead: "#ff4060"
+    readonly property color colorScrub: "#ffd060"
 
     // -----------------------------------------------------------------------
     // State
@@ -73,6 +77,11 @@ Window {
     // The edit being dragged: { lane, hit, start, end, t, a, last, pressMs }, null when none.
     property var drag: null
     property int dragRevision: 0
+    // Scrub marker in the live slide's intro: slide -1 when there is none.
+    property int scrubSlide: -1
+    property int scrubMs: 0
+    readonly property real scrubX: scrubSlide >= 0 && scrubSlide < slideInfo.length && slideStartX.length > scrubSlide + 1
+                                   ? introX(scrubSlide, scrubMs) : -1
 
     // -----------------------------------------------------------------------
     // Layout helpers
@@ -306,6 +315,37 @@ Window {
             tlModel.rebuild();
     }
 
+    // As double-clicking the slide in the slide list.
+    function triggerSlide(s) {
+        if (s < 0 || s >= slideInfo.length)
+            return;
+        app.slides.selectedSlideIdx = s;
+        app.slides.slideFadeTime = PresentationSettings.fadeDurationToNextSlide;
+        app.slides.triggeredSlideIdx = s;
+    }
+
+    // Scrubbing shows the live slide's intro at a time; other slides would show layers that
+    // are not on air, so they are triggered first.
+    function canScrub(s) {
+        return s >= 0 && s === app.slides.triggeredSlideIdx && s < slideInfo.length
+                && slideInfo[s].animated && !app.slides.timelineRunning(s) && !app.slides.outroRunning(s);
+    }
+
+    function scrubTo(s, x) {
+        var t = Math.min(slideInfo[s].introMs, timeAtX(s, 0, x));
+        scrubSlide = s;
+        scrubMs = t;
+        app.slides.slide(s).applyTimelineAt(t);
+        hoverText = qsTr("Slide %1 at %2").arg(s + 1).arg(msText(t));
+    }
+
+    function playFromScrub() {
+        if (scrubSlide < 0 || scrubSlide !== app.slides.triggeredSlideIdx)
+            return;
+        app.slides.startTimelineFrom(scrubSlide, scrubMs);
+        scrubSlide = -1;
+    }
+
     function openSlideTimeline(s) {
         if (s < 0 || s >= slideInfo.length)
             return;
@@ -337,7 +377,13 @@ Window {
     }
     Connections {
         target: app.slides
-        function onTriggeredSlideChanged() { root.paintRevision++; }
+        function onTriggeredSlideChanged() {
+            // A marker in a slide that is no longer live cannot be played from.
+            if (root.scrubSlide !== app.slides.triggeredSlideIdx)
+                root.scrubSlide = -1;
+            root.paintRevision++;
+        }
+        function onSelectedSlideChanged() { root.paintRevision++; }
     }
 
     // The live slide's position: polled while shown, it moves with timers in C++ and QML.
@@ -370,6 +416,37 @@ Window {
         sequences: [StandardKey.Undo]
         enabled: root.tlModel && root.tlModel.canUndo
         onActivated: if (root.tlModel.undo()) root.tlModel.rebuild()
+    }
+
+    // Context menu of a slide header.
+    Menu {
+        id: slideMenu
+        property int slide: -1
+        MenuItem {
+            enabled: false
+            text: slideMenu.slide >= 0 && slideMenu.slide < root.slideInfo.length
+                  ? (slideMenu.slide + 1) + ". " + root.slideInfo[slideMenu.slide].name : ""
+        }
+        MenuSeparator {}
+        MenuItem {
+            text: slideMenu.slide === app.slides.triggeredSlideIdx ? qsTr("Fade out slide") : qsTr("Trigger slide")
+            icon.name: "media-playback-start"
+            onTriggered: root.triggerSlide(slideMenu.slide)
+        }
+        MenuItem {
+            text: qsTr("Select slide")
+            onTriggered: app.slides.selectedSlideIdx = slideMenu.slide
+        }
+        MenuSeparator {}
+        MenuItem {
+            text: qsTr("Open slide timeline\u2026")
+            icon.name: "chronometer"
+            onTriggered: root.openSlideTimeline(slideMenu.slide)
+        }
+        MenuItem {
+            text: qsTr("Animation effects\u2026")
+            onTriggered: root.openEffects(slideMenu.slide, -1, 0)
+        }
     }
 
     // Context menu of a fade: { slide, row, phase, kind, easing, trigger }
@@ -497,6 +574,46 @@ Window {
                 ToolTip.text: qsTr("Refresh")
             }
 
+            ToolSeparator {}
+
+            ToolButton {
+                icon.name: "go-previous"
+                enabled: actions.slidePreviousAction.enabled
+                onClicked: actions.slidePreviousAction.trigger()
+                ToolTip.visible: hovered
+                ToolTip.text: qsTr("Previous step or slide")
+            }
+            ToolButton {
+                icon.name: "go-next"
+                enabled: actions.slideNextAction.enabled
+                onClicked: actions.slideNextAction.trigger()
+                ToolTip.visible: hovered
+                ToolTip.text: qsTr("Next step or slide")
+            }
+            ToolButton {
+                icon.name: "media-playback-start"
+                enabled: root.scrubSlide >= 0 && root.scrubSlide === app.slides.triggeredSlideIdx
+                onClicked: root.playFromScrub()
+                ToolTip.visible: hovered
+                ToolTip.text: qsTr("Play the live slide from the scrub marker")
+            }
+            Label {
+                id: liveLabel
+                Layout.maximumWidth: 260
+                elide: Text.ElideRight
+                font.pointSize: 8
+                color: "#ccc"
+                text: {
+                    var _r = root.paintRevision;
+                    var t = app.slides.triggeredSlideIdx;
+                    if (t < 0 || t >= root.slideInfo.length)
+                        return qsTr("No live slide");
+                    var steps = app.slides.remainingAnimationSteps;
+                    return qsTr("Live: %1. %2").arg(t + 1).arg(root.slideInfo[t].name)
+                            + (steps > 0 ? qsTr(" \u00B7 %n click(s) left", "", steps) : "");
+                }
+            }
+
             Item { Layout.fillWidth: true }
 
             Repeater {
@@ -568,6 +685,7 @@ Window {
                     var off = root.hScroll;
                     var n = root.slideInfo.length;
                     var live = app.slides.triggeredSlideIdx;
+                    var selected = app.slides.selectedSlideIdx;
                     ctx.font = "11px sans-serif";
                     for (var s = 0; s < n; ++s) {
                         var info = root.slideInfo[s];
@@ -587,6 +705,11 @@ Window {
                                 + (info.skipped ? "  " + qsTr("(skipped)") : "");
                         ctx.fillText(label, x0 + 5, 14);
                         ctx.restore();
+                        if (s === selected) {
+                            ctx.strokeStyle = "#5a9bd8";
+                            ctx.lineWidth = 1;
+                            ctx.strokeRect(x0 + 0.5, 0.5, x1 - x0 - 1, 19);
+                        }
 
                         // Hold: zig-zag break
                         var hx = root.holdStartX(s) - off;
@@ -640,22 +763,78 @@ Window {
                     ctx.moveTo(0, height - 0.5);
                     ctx.lineTo(width, height - 0.5);
                     ctx.stroke();
+                    // Scrub marker
+                    if (root.scrubX >= 0) {
+                        var mx = root.scrubX - off;
+                        ctx.fillStyle = root.colorScrub;
+                        ctx.beginPath();
+                        ctx.moveTo(mx - 5, 21);
+                        ctx.lineTo(mx + 5, 21);
+                        ctx.lineTo(mx, 28);
+                        ctx.closePath();
+                        ctx.fill();
+                    }
                 }
 
                 MouseArea {
+                    id: rulerMouse
                     anchors.fill: parent
                     hoverEnabled: true
-                    onDoubleClicked: (mouse) => root.openSlideTimeline(root.slideAtX(mouse.x + root.hScroll))
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    preventStealing: true
+                    // Slide being scrubbed by this press, -1 when the press does not scrub.
+                    property int scrubbing: -1
+
+                    onPressed: (mouse) => {
+                        var cx = mouse.x + root.hScroll;
+                        var s = root.slideAtX(cx);
+                        scrubbing = -1;
+                        if (s < 0)
+                            return;
+                        if (mouse.button === Qt.RightButton) {
+                            slideMenu.slide = s;
+                            slideMenu.popup();
+                            return;
+                        }
+                        if (mouse.y < 20) {
+                            app.slides.selectedSlideIdx = s;
+                            return;
+                        }
+                        if (root.canScrub(s)) {
+                            scrubbing = s;
+                            root.scrubTo(s, cx);
+                        } else {
+                            root.hoverText = s === app.slides.triggeredSlideIdx
+                                    ? qsTr("Slide %1 is playing or has nothing to scrub").arg(s + 1)
+                                    : qsTr("Trigger slide %1 (double-click its header) to scrub it").arg(s + 1);
+                        }
+                    }
+                    onReleased: scrubbing = -1
+                    onCanceled: scrubbing = -1
+                    onDoubleClicked: (mouse) => {
+                        if (mouse.button === Qt.LeftButton && mouse.y < 20)
+                            root.triggerSlide(root.slideAtX(mouse.x + root.hScroll));
+                    }
                     onPositionChanged: (mouse) => {
-                        var s = root.slideAtX(mouse.x + root.hScroll);
+                        var cx = mouse.x + root.hScroll;
+                        if (scrubbing >= 0 && pressed) {
+                            if (root.canScrub(scrubbing))
+                                root.scrubTo(scrubbing, Math.max(root.slideStartX[scrubbing], Math.min(cx, root.holdStartX(scrubbing))));
+                            return;
+                        }
+                        var s = root.slideAtX(cx);
                         if (s < 0) {
                             root.hoverText = "";
                             return;
                         }
                         var info = root.slideInfo[s];
-                        root.hoverText = qsTr("Slide %1 – %2: intro %3, outro %4%5. Double-click to open its timeline.")
+                        var hint = mouse.y < 20 ? qsTr("Click to select, double-click to trigger, right-click for more.")
+                                 : (root.canScrub(s) ? qsTr("Drag to scrub the live slide.")
+                                                     : qsTr("Scrubbing needs the slide to be live and not playing."));
+                        root.hoverText = qsTr("Slide %1 \u2013 %2: intro %3, outro %4%5. %6")
                             .arg(s + 1).arg(info.name).arg(root.msText(info.introMs)).arg(root.msText(info.outroMs))
-                            .arg(info.steps.length > 0 ? qsTr(", %n on-click step(s)", "", info.steps.length) : "");
+                            .arg(info.steps.length > 0 ? qsTr(", %n on-click step(s)", "", info.steps.length) : "")
+                            .arg(hint);
                     }
                     onExited: root.hoverText = ""
                     onWheel: (wheel) => { wheel.accepted = root.handleWheel(wheel, wheel.x); }
@@ -1159,6 +1338,18 @@ Window {
                         }
                     }
                 }
+            }
+
+            // Scrub marker over the lanes
+            Rectangle {
+                visible: root.scrubX >= 0 && x >= root.headerWidth && x <= root.headerWidth + root.viewportWidth()
+                x: root.headerWidth + root.scrubX - root.hScroll
+                y: root.rulerHeight - 12
+                width: 1
+                height: body.height - hbar.height - y
+                color: root.colorScrub
+                opacity: 0.8
+                z: 5
             }
 
             // Playhead over ruler and lanes
