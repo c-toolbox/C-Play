@@ -61,6 +61,9 @@ public:
 
     Q_INVOKABLE void cellClicked(int column, int row);
     Q_INVOKABLE void resetTable();
+    // Keeps the layer visible for k slides after its own, as clicking that cell does.
+    // False when the layer is not listed.
+    bool setKeepVisibility(BaseLayer *layer, int k);
 
 Q_SIGNALS:
     // A layer's keep-visibility span was changed from the table.

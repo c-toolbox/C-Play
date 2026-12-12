@@ -590,6 +590,49 @@ public:
     // Empty when the slide does not contain the layer.
     QVariantMap timelineViewOfLayer(const BaseLayer *layer, bool leavesHere) const;
 
+    // ---- Presentation timeline editing ----------------------------------------
+
+    // What shapes a layer's fade-in (phase 0, ms in the intro) or fade-out (phase 1, ms in
+    // the outro) in this slide, as the presentation timeline edits it.
+    struct FadeRamp {
+        enum Kind { SlideFade = 0, Effect = 1, Keyframes = 2 };
+        int kind = SlideFade;
+        int startMs = 0;
+        int endMs = 0;
+        // Effect: the layer's first visibility effect of the phase.
+        int effectIdx = -1;
+        int trigger = -1;
+        // Keyframes: the two keyframes the ramp runs between.
+        int kfStart = -1;
+        int kfEnd = -1;
+        int easing = 0;
+    };
+    // False when the layer has no fade there: it is already visible as the slide starts
+    // (phase 0), or a keyframe curve without a rising/falling step. Phase 1 assumes the
+    // layer is left in this slide (it is the last slide showing it).
+    bool fadeRamp(const BaseLayer *layer, int phase, FadeRamp &ramp) const;
+    // Moves the ramp to startMs..endMs: shifts its two keyframes, sets the effect's delay
+    // and duration, or turns the slide fade into a linear Fade effect.
+    bool setFadeRamp(const BaseLayer *layer, int phase, int startMs, int endMs);
+    bool setFadeEasing(const BaseLayer *layer, int phase, int easing);
+    // On-click / with previous / after previous of an entrance effect ramp.
+    bool setFadeTrigger(const BaseLayer *layer, int phase, int trigger);
+    // Removes the effect shaping the ramp (back to the slide fade). False for keyframes.
+    bool resetFade(const BaseLayer *layer, int phase);
+    // Moves keyframe kfIdx to localMs within the intro, or the outro when inOutro.
+    bool moveKeyframe(const BaseLayer *layer, int kfIdx, int localMs, float alpha, bool inOutro);
+
+    // The layer's track and the slide timing, for undoing timeline edits.
+    struct TrackSnapshot {
+        bool hadTrack = false;
+        LayerTimeline track;
+        int duration = 0;
+        int outroStart = -1;
+    };
+    TrackSnapshot snapshotTrack(const BaseLayer *layer) const;
+    // False when the slide no longer contains the layer.
+    bool restoreTrack(const BaseLayer *layer, const TrackSnapshot &snapshot);
+
     // -----------------------------------------------------------------------
 
 Q_SIGNALS:

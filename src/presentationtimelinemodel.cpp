@@ -25,6 +25,8 @@ PresentationTimelineModel::PresentationTimelineModel(SlidesModel *slides, QObjec
     if (m_slides) {
         connect(m_slides, &SlidesModel::slideModelChanged, this, &PresentationTimelineModel::scheduleRebuild);
         connect(m_slides, &SlidesModel::presentationHasLoaded, this, &PresentationTimelineModel::scheduleRebuild);
+        // Steps of another presentation cannot be undone here.
+        connect(m_slides, &SlidesModel::presentationHasLoaded, this, &PresentationTimelineModel::clearUndo);
         if (m_slides->visibilityModel())
             connect(m_slides->visibilityModel(), &SlideVisibilityModel::keepVisibilityChanged,
                     this, &PresentationTimelineModel::scheduleRebuild);
@@ -200,10 +202,153 @@ void PresentationTimelineModel::rebuild() {
         }
     }
 
-    beginResetModel();
-    m_lanes = lanes;
-    m_masterLaneCount = masterLanes;
-    endResetModel();
+    // Same lanes (an edit, a retiming): update in place so the view keeps its scroll position.
+    if (lanes.size() == m_lanes.size() && !lanes.isEmpty()) {
+        m_lanes = lanes;
+        m_masterLaneCount = masterLanes;
+        Q_EMIT dataChanged(index(0), index(static_cast<int>(m_lanes.size()) - 1));
+    }
+    else {
+        beginResetModel();
+        m_lanes = lanes;
+        m_masterLaneCount = masterLanes;
+        endResetModel();
+    }
     m_slideInfo = slideInfo;
     Q_EMIT slidesChanged();
+}
+
+// ---- Editing ---------------------------------------------------------------------
+
+LayersModel *PresentationTimelineModel::slideAt(int slideIdx) const {
+    if (!m_slides || slideIdx < 0 || slideIdx >= m_slides->numberOfSlides())
+        return nullptr;
+    return m_slides->slide(slideIdx);
+}
+
+void PresentationTimelineModel::pushUndo(LayersModel *slide, const std::shared_ptr<BaseLayer> &layer, bool span) {
+    UndoStep step;
+    step.slide = slide;
+    step.layer = layer;
+    step.span = span;
+    step.keepVisibility = layer->keepVisibilityForNumSlides();
+    if (!span)
+        step.track = slide->snapshotTrack(layer.get());
+    m_undo.append(step);
+    while (m_undo.size() > 100)
+        m_undo.removeFirst();
+    Q_EMIT canUndoChanged();
+}
+
+void PresentationTimelineModel::clearUndo() {
+    if (m_undo.isEmpty())
+        return;
+    m_undo.clear();
+    Q_EMIT canUndoChanged();
+}
+
+bool PresentationTimelineModel::setFade(int slideIdx, int row, int phase, int startMs, int endMs) {
+    LayersModel *slide = slideAt(slideIdx);
+    const std::shared_ptr<BaseLayer> layer = slide ? slide->rowLayerShared(row) : nullptr;
+    if (!layer)
+        return false;
+    pushUndo(slide, layer, false);
+    if (slide->setFadeRamp(layer.get(), phase, startMs, endMs))
+        return true;
+    m_undo.removeLast();
+    Q_EMIT canUndoChanged();
+    return false;
+}
+
+bool PresentationTimelineModel::setFadeEasing(int slideIdx, int row, int phase, int easing) {
+    LayersModel *slide = slideAt(slideIdx);
+    const std::shared_ptr<BaseLayer> layer = slide ? slide->rowLayerShared(row) : nullptr;
+    if (!layer)
+        return false;
+    pushUndo(slide, layer, false);
+    if (slide->setFadeEasing(layer.get(), phase, easing))
+        return true;
+    m_undo.removeLast();
+    Q_EMIT canUndoChanged();
+    return false;
+}
+
+bool PresentationTimelineModel::setFadeTrigger(int slideIdx, int row, int phase, int trigger) {
+    LayersModel *slide = slideAt(slideIdx);
+    const std::shared_ptr<BaseLayer> layer = slide ? slide->rowLayerShared(row) : nullptr;
+    if (!layer)
+        return false;
+    pushUndo(slide, layer, false);
+    if (slide->setFadeTrigger(layer.get(), phase, trigger))
+        return true;
+    m_undo.removeLast();
+    Q_EMIT canUndoChanged();
+    return false;
+}
+
+bool PresentationTimelineModel::resetFade(int slideIdx, int row, int phase) {
+    LayersModel *slide = slideAt(slideIdx);
+    const std::shared_ptr<BaseLayer> layer = slide ? slide->rowLayerShared(row) : nullptr;
+    if (!layer)
+        return false;
+    pushUndo(slide, layer, false);
+    if (slide->resetFade(layer.get(), phase))
+        return true;
+    m_undo.removeLast();
+    Q_EMIT canUndoChanged();
+    return false;
+}
+
+bool PresentationTimelineModel::moveKeyframe(int slideIdx, int row, int kfIdx, int localMs, double alpha, bool inOutro) {
+    LayersModel *slide = slideAt(slideIdx);
+    const std::shared_ptr<BaseLayer> layer = slide ? slide->rowLayerShared(row) : nullptr;
+    if (!layer)
+        return false;
+    pushUndo(slide, layer, false);
+    if (slide->moveKeyframe(layer.get(), kfIdx, localMs, static_cast<float>(alpha), inOutro))
+        return true;
+    m_undo.removeLast();
+    Q_EMIT canUndoChanged();
+    return false;
+}
+
+bool PresentationTimelineModel::setSpan(int ownerSlide, int ownerRow, int lastSlide) {
+    LayersModel *slide = slideAt(ownerSlide);
+    const std::shared_ptr<BaseLayer> layer = slide ? slide->rowLayerShared(ownerRow) : nullptr;
+    if (!layer || !m_slides || !m_slides->visibilityModel())
+        return false;
+    const int k = std::max(0, lastSlide - ownerSlide);
+    if (k == layer->keepVisibilityForNumSlides())
+        return false;
+    pushUndo(slide, layer, true);
+    if (m_slides->visibilityModel()->setKeepVisibility(layer.get(), k))
+        return true;
+    m_undo.removeLast();
+    Q_EMIT canUndoChanged();
+    return false;
+}
+
+QStringList PresentationTimelineModel::easingNames() const {
+    return m_slides && m_slides->masterSlide() ? m_slides->masterSlide()->easingNames() : QStringList();
+}
+
+bool PresentationTimelineModel::undo() {
+    while (!m_undo.isEmpty()) {
+        const UndoStep step = m_undo.takeLast();
+        const std::shared_ptr<BaseLayer> layer = step.layer.lock();
+        if (!step.slide || !layer)
+            continue;
+        bool done = false;
+        if (step.span)
+            done = m_slides && m_slides->visibilityModel()
+                && m_slides->visibilityModel()->setKeepVisibility(layer.get(), step.keepVisibility);
+        else
+            done = step.slide->restoreTrack(layer.get(), step.track);
+        if (done) {
+            Q_EMIT canUndoChanged();
+            return true;
+        }
+    }
+    Q_EMIT canUndoChanged();
+    return false;
 }

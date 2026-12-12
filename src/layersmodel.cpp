@@ -5537,8 +5537,10 @@ QVariantMap LayersModel::timelineViewOfLayer(const BaseLayer *layer, bool leaves
 
     QVariantList keyframes;
     if (hasKfs) {
-        for (const LayerKeyframe &kf : track->keyframes) {
+        for (int i = 0; i < track->keyframes.size(); ++i) {
+            const LayerKeyframe &kf = track->keyframes[i];
             QVariantMap k;
+            k[QStringLiteral("idx")] = i;
             const bool inOutro = hasOutro() && kf.timeMs >= m_timelineOutroStart;
             k[QStringLiteral("t")] = inOutro ? kf.timeMs - m_timelineOutroStart : kf.timeMs;
             k[QStringLiteral("a")] = static_cast<double>(kf.alpha);
@@ -5576,7 +5578,260 @@ QVariantMap LayersModel::timelineViewOfLayer(const BaseLayer *layer, bool leaves
     result[QStringLiteral("outSource")] = outSource;
     result[QStringLiteral("keyframes")] = keyframes;
     result[QStringLiteral("effects")] = effects;
+
+    // The ramps the presentation timeline can edit.
+    auto rampToMap = [](const FadeRamp &r) {
+        QVariantMap m;
+        m[QStringLiteral("kind")] = r.kind;
+        m[QStringLiteral("startMs")] = r.startMs;
+        m[QStringLiteral("endMs")] = r.endMs;
+        m[QStringLiteral("easing")] = r.easing;
+        m[QStringLiteral("trigger")] = r.trigger;
+        return m;
+    };
+    FadeRamp ramp;
+    if (fadeRamp(layer, 0, ramp))
+        result[QStringLiteral("inRamp")] = rampToMap(ramp);
+    if (leavesHere && fadeRamp(layer, 1, ramp))
+        result[QStringLiteral("outRamp")] = rampToMap(ramp);
     return result;
+}
+
+bool LayersModel::fadeRamp(const BaseLayer *layer, int phase, FadeRamp &ramp) const {
+    using namespace cplay::anim;
+    ramp = FadeRamp();
+    const int row = layer ? rowOfLayer(layer) : -1;
+    if (row < 0 || phase < 0 || phase > 1)
+        return false;
+    const bool animated = hasTimelineKeyframes();
+    const bool isRef = ownIndexOfRow(row) < 0;
+    const LayerTimeline *track = timelineAt(row);
+    const bool hasKfs = animated && track && !activeKeyframes(*track).isEmpty();
+
+    auto slideFade = [&](int endMs) {
+        ramp.kind = FadeRamp::SlideFade;
+        ramp.startMs = 0;
+        ramp.endMs = std::max(1, endMs);
+        ramp.easing = static_cast<int>(Easing::Linear);
+        return true;
+    };
+    auto firstEffect = [&]() {
+        if (!track || !hasVisibilityEffects(*track, phase == 0 ? EffectPhase::Intro : EffectPhase::Outro))
+            return false;
+        const auto &schedule = phase == 0 ? m_introSchedule : m_outroSchedule;
+        bool found = false;
+        for (const ScheduledEffect &s : schedule) {
+            if (s.layer != layer || s.effectIdx < 0 || s.effectIdx >= track->effects.size()
+                || effectPresetIsMove(track->effects[s.effectIdx].preset))
+                continue;
+            if (!found || s.startMs < ramp.startMs) {
+                ramp.kind = FadeRamp::Effect;
+                ramp.startMs = s.startMs;
+                ramp.endMs = s.endMs;
+                ramp.effectIdx = s.effectIdx;
+                ramp.easing = track->effects[s.effectIdx].easing;
+                ramp.trigger = track->effects[s.effectIdx].trigger;
+                found = true;
+            }
+        }
+        return found;
+    };
+    // The first rising (intro) or falling (outro) step between two keyframes of that part.
+    auto keyframeStep = [&]() {
+        const auto &kfs = track->keyframes;
+        const int introEnd = hasOutro() ? m_timelineOutroStart : m_timelineDuration + 1;
+        for (int i = 1; i < kfs.size(); ++i) {
+            const LayerKeyframe &a = kfs[i - 1];
+            const LayerKeyframe &b = kfs[i];
+            const bool inPart = phase == 0 ? b.timeMs < introEnd
+                                           : hasOutro() && a.timeMs >= m_timelineOutroStart;
+            if (!inPart)
+                continue;
+            const bool step = phase == 0 ? b.alpha > a.alpha + 1e-3f : b.alpha < a.alpha - 1e-3f;
+            if (!step)
+                continue;
+            const int base = phase == 0 ? 0 : m_timelineOutroStart;
+            ramp.kind = FadeRamp::Keyframes;
+            ramp.kfStart = i - 1;
+            ramp.kfEnd = i;
+            ramp.startMs = a.timeMs - base;
+            ramp.endMs = b.timeMs - base;
+            ramp.easing = a.easing;
+            return true;
+        }
+        return false;
+    };
+
+    // Same branches as timelineViewOfLayer().
+    if (phase == 0) {
+        if (!animated)
+            return !isRef && slideFade(viewIntroMs());
+        if (isRef && !hasTrackForLayer(layer))
+            return false;
+        if (hasKfs)
+            return keyframeStep();
+        if (firstEffect())
+            return true;
+        if (isRef)
+            return false;
+        return slideFade(plainFadeInMs());
+    }
+    if (!animated || !hasOutro())
+        return slideFade(viewOutroMs());
+    if (hasKfs)
+        return keyframeStep();
+    if (firstEffect())
+        return true;
+    return slideFade(plainFadeOutMs());
+}
+
+bool LayersModel::setFadeRamp(const BaseLayer *layer, int phase, int startMs, int endMs) {
+    using namespace cplay::anim;
+    FadeRamp ramp;
+    if (!fadeRamp(layer, phase, ramp))
+        return false;
+    const int row = rowOfLayer(layer);
+    startMs = std::max(0, startMs);
+    endMs = std::max(startMs + 1, endMs);
+
+    if (ramp.kind == FadeRamp::Keyframes) {
+        LayerTimeline *track = timelineAt(row);
+        if (!track)
+            return false;
+        auto &kfs = track->keyframes;
+        const int base = phase == 0 ? 0 : m_timelineOutroStart;
+        // Keep the two keyframes between their neighbours (and in their part of the timeline).
+        int lo = ramp.kfStart > 0 ? kfs[ramp.kfStart - 1].timeMs + 1 : base;
+        int hi = ramp.kfEnd + 1 < kfs.size() ? kfs[ramp.kfEnd + 1].timeMs - 1 : m_timelineDuration;
+        if (phase == 0 && hasOutro())
+            hi = std::min(hi, m_timelineOutroStart - 1);
+        lo = std::max(lo, base);
+        if (hi - lo < 1)
+            return false;
+        const int s = std::clamp(base + startMs, lo, hi - 1);
+        const int e = std::clamp(base + endMs, s + 1, hi);
+        kfs[ramp.kfStart].timeMs = s;
+        kfs[ramp.kfEnd].timeMs = e;
+        setLayersNeedsSave(true);
+        Q_EMIT timelineChanged();
+        return true;
+    }
+
+    int effectIdx = ramp.effectIdx;
+    if (ramp.kind == FadeRamp::SlideFade) {
+        effectIdx = addEffect(row, phase, static_cast<int>(EffectPreset::Fade));
+        if (effectIdx < 0)
+            return false;
+        QVariantMap linear;
+        linear[QStringLiteral("easing")] = static_cast<int>(Easing::Linear);
+        updateEffect(row, effectIdx, linear);
+        if (!fadeRamp(layer, phase, ramp) || ramp.kind != FadeRamp::Effect)
+            return false;
+        effectIdx = ramp.effectIdx;
+    }
+    const LayerTimeline *track = timelineAt(row);
+    if (!track || effectIdx < 0 || effectIdx >= track->effects.size())
+        return false;
+    // The scheduled start is where its trigger places it plus its delay.
+    const int base = ramp.startMs - track->effects[effectIdx].delayMs;
+    const int delay = std::max(0, startMs - base);
+    QVariantMap values;
+    values[QStringLiteral("delayMs")] = delay;
+    values[QStringLiteral("durationMs")] = std::max(1, endMs - (base + delay));
+    updateEffect(row, effectIdx, values);
+    return true;
+}
+
+bool LayersModel::setFadeEasing(const BaseLayer *layer, int phase, int easing) {
+    FadeRamp ramp;
+    if (!fadeRamp(layer, phase, ramp))
+        return false;
+    if (ramp.kind == FadeRamp::SlideFade) {
+        if (!setFadeRamp(layer, phase, ramp.startMs, ramp.endMs) || !fadeRamp(layer, phase, ramp))
+            return false;
+    }
+    const int row = rowOfLayer(layer);
+    if (ramp.kind == FadeRamp::Keyframes) {
+        setKeyframeEasing(row, ramp.kfStart, easing);
+        return true;
+    }
+    if (ramp.kind != FadeRamp::Effect)
+        return false;
+    QVariantMap values;
+    values[QStringLiteral("easing")] = easing;
+    updateEffect(row, ramp.effectIdx, values);
+    return true;
+}
+
+bool LayersModel::setFadeTrigger(const BaseLayer *layer, int phase, int trigger) {
+    FadeRamp ramp;
+    if (phase != 0 || !fadeRamp(layer, phase, ramp))
+        return false;
+    if (ramp.kind == FadeRamp::SlideFade) {
+        if (!setFadeRamp(layer, phase, ramp.startMs, ramp.endMs) || !fadeRamp(layer, phase, ramp))
+            return false;
+    }
+    if (ramp.kind != FadeRamp::Effect)
+        return false;
+    QVariantMap values;
+    values[QStringLiteral("trigger")] = trigger;
+    updateEffect(rowOfLayer(layer), ramp.effectIdx, values);
+    return true;
+}
+
+bool LayersModel::resetFade(const BaseLayer *layer, int phase) {
+    FadeRamp ramp;
+    if (!fadeRamp(layer, phase, ramp) || ramp.kind != FadeRamp::Effect)
+        return false;
+    removeEffect(rowOfLayer(layer), ramp.effectIdx);
+    return true;
+}
+
+bool LayersModel::moveKeyframe(const BaseLayer *layer, int kfIdx, int localMs, float alpha, bool inOutro) {
+    const int row = layer ? rowOfLayer(layer) : -1;
+    const LayerTimeline *track = row >= 0 ? timelineAt(row) : nullptr;
+    if (!track || !m_hasTimeline || kfIdx < 0 || kfIdx >= track->keyframes.size())
+        return false;
+    const int base = inOutro && hasOutro() ? m_timelineOutroStart : 0;
+    int timeMs = base + std::max(0, localMs);
+    // A keyframe stays in its part of the timeline.
+    if (hasOutro())
+        timeMs = inOutro ? std::max(timeMs, m_timelineOutroStart) : std::min(timeMs, m_timelineOutroStart - 1);
+    updateKeyframe(row, kfIdx, timeMs, alpha);
+    return true;
+}
+
+LayersModel::TrackSnapshot LayersModel::snapshotTrack(const BaseLayer *layer) const {
+    TrackSnapshot snapshot;
+    snapshot.duration = m_timelineDuration;
+    snapshot.outroStart = m_timelineOutroStart;
+    auto it = layer ? m_layerTimelines.find(layer) : m_layerTimelines.end();
+    if (it != m_layerTimelines.end()) {
+        snapshot.hadTrack = true;
+        snapshot.track = it->second;
+    }
+    return snapshot;
+}
+
+bool LayersModel::restoreTrack(const BaseLayer *layer, const TrackSnapshot &snapshot) {
+    const int row = layer ? rowOfLayer(layer) : -1;
+    if (row < 0)
+        return false;
+    if (snapshot.hadTrack)
+        m_layerTimelines[layer] = snapshot.track;
+    else
+        m_layerTimelines.erase(layer);
+    // Slides without a timeline fit their timing to the effects on the schedule rebuild.
+    if (m_hasTimeline) {
+        m_timelineDuration = snapshot.duration;
+        m_timelineOutroStart = snapshot.outroStart;
+    }
+    rebuildEffectSchedule();
+    if (BaseLayer *l = rowLayer(row))
+        l->clearAnimState();
+    setLayersNeedsSave(true);
+    Q_EMIT timelineChanged();
+    return true;
 }
 
 void LayersModel::ensureTimerRunning() {

@@ -169,6 +169,20 @@ void SlideVisibilityModel::cellClicked(int column, int row) {
     }
 }
 
+bool SlideVisibilityModel::setKeepVisibility(BaseLayer *layer, int k) {
+    if (!m_slideList || !layer)
+        return false;
+    for (int row = 0; row < static_cast<int>(m_visibilityLayers.size()); ++row) {
+        if (m_visibilityLayers[row] != layer || row >= static_cast<int>(m_layerOwnerSlide.size()))
+            continue;
+        const int column = std::clamp(m_layerOwnerSlide[row] + std::max(0, k), 0,
+                                      static_cast<int>(m_slideList->size()) - 1);
+        cellClicked(column, row);
+        return true;
+    }
+    return false;
+}
+
 void SlideVisibilityModel::resetTable() {
     beginResetModel();
 

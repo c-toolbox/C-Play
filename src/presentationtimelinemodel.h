@@ -8,10 +8,14 @@
 #ifndef PRESENTATIONTIMELINEMODEL_H
 #define PRESENTATIONTIMELINEMODEL_H
 
+#include "layersmodel.h"
+
 #include <QAbstractListModel>
 #include <QMetaObject>
+#include <QPointer>
 #include <QVariantList>
 #include <QtQml/qqmlregistration.h>
+#include <memory>
 
 class QTimer;
 class SlidesModel;
@@ -20,7 +24,9 @@ class SlidesModel;
 // first, then the layers of each slide in slide order. A lane holds one segment per slide
 // showing the layer (its owner and the slides it is kept visible in), each with the
 // layer's visibility over that slide's intro and, in the last slide, its outro
-// (see LayersModel::timelineViewOfLayer). Read-only; rebuilt while active.
+// (see LayersModel::timelineViewOfLayer). Rebuilt while active.
+// Edits take a slide index and the layer's row in that slide (a segment's "row"); each one
+// is a single undo step.
 class PresentationTimelineModel : public QAbstractListModel
 {
     Q_OBJECT
@@ -64,6 +70,22 @@ public:
 
     Q_INVOKABLE void rebuild();
 
+    // ---- Editing ---------------------------------------------------------------
+    // phase 0: fade-in in the slide's intro, 1: fade-out in its outro (ms in that part).
+    Q_INVOKABLE bool setFade(int slideIdx, int row, int phase, int startMs, int endMs);
+    Q_INVOKABLE bool setFadeEasing(int slideIdx, int row, int phase, int easing);
+    Q_INVOKABLE bool setFadeTrigger(int slideIdx, int row, int phase, int trigger);
+    // Back to the slide fade (removes the effect shaping the fade).
+    Q_INVOKABLE bool resetFade(int slideIdx, int row, int phase);
+    Q_INVOKABLE bool moveKeyframe(int slideIdx, int row, int kfIdx, int localMs, double alpha, bool inOutro);
+    // Keeps the layer in ownerRow of ownerSlide visible up to and including lastSlide.
+    Q_INVOKABLE bool setSpan(int ownerSlide, int ownerRow, int lastSlide);
+    Q_INVOKABLE QStringList easingNames() const;
+
+    Q_PROPERTY(bool canUndo READ canUndo NOTIFY canUndoChanged)
+    bool canUndo() const { return !m_undo.isEmpty(); }
+    Q_INVOKABLE bool undo();
+
 public Q_SLOTS:
     // Coalesces bursts of changes into one rebuild.
     void scheduleRebuild();
@@ -71,6 +93,7 @@ public Q_SLOTS:
 Q_SIGNALS:
     void activeChanged();
     void slidesChanged();
+    void canUndoChanged();
 
 private:
     struct Lane {
@@ -85,6 +108,20 @@ private:
     };
 
     void reconnectSlides();
+    LayersModel *slideAt(int slideIdx) const;
+    // Stores how the layer is in the slide before an edit, as one undo step.
+    void pushUndo(LayersModel *slide, const std::shared_ptr<BaseLayer> &layer, bool span);
+    void clearUndo();
+
+    struct UndoStep {
+        QPointer<LayersModel> slide;
+        std::weak_ptr<BaseLayer> layer;
+        // A keep-visibility change instead of a track edit.
+        bool span = false;
+        int keepVisibility = 0;
+        LayersModel::TrackSnapshot track;
+    };
+    QList<UndoStep> m_undo;
 
     SlidesModel *m_slides;
     QTimer *m_rebuildTimer;

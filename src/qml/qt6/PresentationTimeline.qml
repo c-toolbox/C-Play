@@ -6,6 +6,7 @@
  */
 
 import QtQuick
+import QtQml.Models
 import QtQuick.Controls
 import QtQuick.Layouts
 
@@ -14,13 +15,17 @@ import org.ctoolbox.cplay
 
 import "Components/WindowHelpers.js" as WindowHelpers
 
-// The whole presentation as a multi-layer timeline (read-only).
+// The whole presentation as a multi-layer timeline.
 // Time runs left to right through the slides. Each slide is its intro (to scale), a hold
 // of fixed width (the slide stays until it is left) and its outro, which plays while the
 // next slide's intro starts, so the outro of a slide overlaps the start of the next one.
 // On-click steps in an intro add a small break, since the time after them starts at a click.
 // One lane per layer shows its visibility: fading in where it enters, kept through the
 // slides it stays visible in, fading out in the outro of the last one.
+// Editing: drag the ends of a fade (or its middle) to time it, drag a keyframe, drag the
+// grip at the end of a lane's hold to keep the layer visible over more or fewer slides.
+// Right-click a fade for its easing, trigger and reset. Edits are committed on release
+// and each one can be undone (Ctrl+Z).
 Window {
     id: root
 
@@ -65,6 +70,9 @@ Window {
     // Playhead position in content pixels, -1 when nothing is triggered.
     property real playheadX: -1
     property string hoverText: ""
+    // The edit being dragged: { lane, hit, start, end, t, a, last, pressMs }, null when none.
+    property var drag: null
+    property int dragRevision: 0
 
     // -----------------------------------------------------------------------
     // Layout helpers
@@ -111,6 +119,30 @@ Window {
     // Content x of time t (ms) in slide s's outro, which starts where the next slide starts.
     function outroX(s, t) {
         return slideStartX[s + 1] + t * pxPerMs;
+    }
+
+    // Intro time (ms) at content x in slide s; inside a step break, the step's time.
+    function introTimeAtX(s, x) {
+        var info = slideInfo[s];
+        if (!info)
+            return 0;
+        var local = x - slideStartX[s];
+        var breaks = 0;
+        for (var i = 0; i < info.steps.length; ++i) {
+            var bx = info.steps[i] * pxPerMs + i * stepPx;
+            if (local <= bx)
+                break;
+            if (local <= bx + stepPx)
+                return info.steps[i];
+            breaks++;
+        }
+        return Math.max(0, (local - breaks * stepPx) / pxPerMs);
+    }
+
+    // Time (ms, rounded to 10 ms) at content x in slide s's intro (phase 0) or outro (phase 1).
+    function timeAtX(s, phase, x) {
+        var t = phase === 0 ? introTimeAtX(s, x) : (x - slideStartX[s + 1]) / pxPerMs;
+        return Math.max(0, Math.round(t / 10) * 10);
     }
 
     // Slide whose intro or hold contains content x, -1 if none.
@@ -244,6 +276,36 @@ Window {
         return true;
     }
 
+    function openEffects(slideIdx, row, phase) {
+        effectsLoader.active = false;
+        effectsLoader.slideIdx = slideIdx;
+        effectsLoader.layerRow = row;
+        effectsLoader.active = true;
+        if (effectsLoader.item) {
+            effectsLoader.item.tab = phase;
+            WindowHelpers.showWindow(effectsLoader.item);
+        }
+    }
+
+    // Commits the dragged edit and shows the result at once.
+    function commitDrag() {
+        var d = drag;
+        drag = null;
+        dragRevision++;
+        if (!d || !tlModel)
+            return;
+        var h = d.hit;
+        var changed = false;
+        if (h.type === "ramp" && (d.start !== h.startMs || d.end !== h.endMs))
+            changed = tlModel.setFade(h.slide, h.row, h.phase, d.start, d.end);
+        else if (h.type === "kf" && (d.t !== h.t || Math.abs(d.a - h.a) > 0.001))
+            changed = tlModel.moveKeyframe(h.slide, h.row, h.kfIdx, d.t, d.a, h.outro);
+        else if (h.type === "span" && d.last !== h.last)
+            changed = tlModel.setSpan(h.owner, h.ownerRow, d.last);
+        if (changed)
+            tlModel.rebuild();
+    }
+
     function openSlideTimeline(s) {
         if (s < 0 || s >= slideInfo.length)
             return;
@@ -291,6 +353,101 @@ Window {
         slideIndex: -1
     }
 
+    // Effects of one layer, opened from a fade's context menu.
+    Loader {
+        id: effectsLoader
+        property int slideIdx: -1
+        property int layerRow: -1
+        active: false
+        sourceComponent: LayerEffectsPane {
+            slideIndex: effectsLoader.slideIdx
+            layerFilter: effectsLoader.layerRow
+            slideTimeline: slideTimelineWin
+        }
+    }
+
+    Shortcut {
+        sequences: [StandardKey.Undo]
+        enabled: root.tlModel && root.tlModel.canUndo
+        onActivated: if (root.tlModel.undo()) root.tlModel.rebuild()
+    }
+
+    // Context menu of a fade: { slide, row, phase, kind, easing, trigger }
+    Menu {
+        id: rampMenu
+        property var target: null
+        readonly property bool isEffect: target !== null && target.kind === 1
+        readonly property bool isIntro: target !== null && target.phase === 0
+
+        function apply(ok) {
+            if (ok)
+                root.tlModel.rebuild();
+        }
+
+        MenuItem {
+            enabled: false
+            text: rampMenu.target === null ? ""
+                  : (rampMenu.target.phase === 0 ? qsTr("Fade-in") : qsTr("Fade-out"))
+                    + " \u2013 " + (rampMenu.target.kind === 2 ? qsTr("keyframes")
+                                    : rampMenu.target.kind === 1 ? qsTr("effect") : qsTr("slide fade"))
+        }
+        MenuSeparator {}
+        Menu {
+            id: easingMenu
+            title: qsTr("Easing")
+            Instantiator {
+                model: root.tlModel ? root.tlModel.easingNames() : []
+                delegate: MenuItem {
+                    required property int index
+                    required property var modelData
+                    text: modelData
+                    checkable: true
+                    checked: rampMenu.target !== null && rampMenu.target.kind !== 0 && rampMenu.target.easing === index
+                    onTriggered: rampMenu.apply(root.tlModel.setFadeEasing(rampMenu.target.slide, rampMenu.target.row,
+                                                                           rampMenu.target.phase, index))
+                }
+                onObjectAdded: (index, object) => easingMenu.insertItem(index, object)
+                onObjectRemoved: (index, object) => easingMenu.removeItem(object)
+            }
+        }
+        Menu {
+            id: triggerMenu
+            title: qsTr("Start")
+            enabled: rampMenu.isIntro && (rampMenu.target.kind !== 2)
+            MenuItem {
+                text: qsTr("On click")
+                checkable: true
+                checked: rampMenu.isEffect && rampMenu.target.trigger === 0
+                onTriggered: rampMenu.apply(root.tlModel.setFadeTrigger(rampMenu.target.slide, rampMenu.target.row,
+                                                                        rampMenu.target.phase, 0))
+            }
+            MenuItem {
+                text: qsTr("With previous")
+                checkable: true
+                checked: rampMenu.isEffect && rampMenu.target.trigger === 1
+                onTriggered: rampMenu.apply(root.tlModel.setFadeTrigger(rampMenu.target.slide, rampMenu.target.row,
+                                                                        rampMenu.target.phase, 1))
+            }
+            MenuItem {
+                text: qsTr("After previous")
+                checkable: true
+                checked: rampMenu.isEffect && rampMenu.target.trigger === 2
+                onTriggered: rampMenu.apply(root.tlModel.setFadeTrigger(rampMenu.target.slide, rampMenu.target.row,
+                                                                        rampMenu.target.phase, 2))
+            }
+        }
+        MenuItem {
+            text: qsTr("Reset to slide fade")
+            enabled: rampMenu.isEffect
+            onTriggered: rampMenu.apply(root.tlModel.resetFade(rampMenu.target.slide, rampMenu.target.row, rampMenu.target.phase))
+        }
+        MenuSeparator {}
+        MenuItem {
+            text: qsTr("Edit effects of this layer\u2026")
+            onTriggered: root.openEffects(rampMenu.target.slide, rampMenu.target.row, rampMenu.target.phase)
+        }
+    }
+
     ColumnLayout {
         anchors.fill: parent
         spacing: 0
@@ -325,6 +482,13 @@ Window {
                 id: followCheck
                 text: qsTr("Follow live slide")
                 checked: true
+            }
+            ToolButton {
+                icon.name: "edit-undo"
+                enabled: root.tlModel && root.tlModel.canUndo
+                onClicked: if (root.tlModel.undo()) root.tlModel.rebuild()
+                ToolTip.visible: hovered
+                ToolTip.text: qsTr("Undo the last timeline edit (Ctrl+Z)")
             }
             ToolButton {
                 icon.name: "view-refresh"
@@ -521,6 +685,77 @@ Window {
                     readonly property bool isMaster: model.master
                     readonly property int ownerSlide: model.ownerSlide
                     readonly property color baseColor: root.laneColor(ownerSlide)
+                    readonly property bool dragged: root.drag !== null && root.drag.lane === index
+
+                    // Vertical placement of the envelope inside the lane canvas.
+                    function yOf(a) { return (laneCanvas.height - 9) - a * (laneCanvas.height - 13); }
+                    function alphaAt(y) { return Math.max(0, Math.min(1, ((laneCanvas.height - 9) - y) / (laneCanvas.height - 13))); }
+
+                    // What an edit at (mx, my) in the lane canvas grabs, null for nothing.
+                    function hitTest(mx, my) {
+                        if (isMaster || !segments)
+                            return null;
+                        var cx = mx + root.hScroll;
+                        var segs = segments;
+                        // Keyframes first: they sit on the ends of keyframe fades.
+                        for (var i = 0; i < segs.length; ++i) {
+                            var seg = segs[i];
+                            var leaves = seg.outro.length > 0;
+                            for (var k = 0; k < seg.keyframes.length; ++k) {
+                                var kf = seg.keyframes[k];
+                                if (kf.outro && !leaves)
+                                    continue;
+                                var kx = kf.outro ? root.outroX(seg.slide, kf.t) : root.introX(seg.slide, kf.t);
+                                if (Math.abs(cx - kx) <= 6 && Math.abs(my - yOf(kf.a)) <= 6)
+                                    return { type: "kf", slide: seg.slide, row: seg.row, kfIdx: kf.idx,
+                                             outro: kf.outro, t: kf.t, a: kf.a };
+                            }
+                        }
+                        // The span grip at the end of the last slide's hold.
+                        var last = segs[segs.length - 1];
+                        var gx = root.slideStartX[last.slide + 1];
+                        if (lane.ownerSlide >= 0 && cx >= gx - 14 && cx <= gx - 3)
+                            return { type: "span", owner: lane.ownerSlide, ownerRow: lane.model.ownerRow,
+                                     last: lane.model.lastSlide };
+                        // Fade ends and bodies
+                        for (var j = 0; j < segs.length; ++j) {
+                            var sg = segs[j];
+                            var ramps = [];
+                            if (sg.inRamp !== undefined)
+                                ramps.push({ phase: 0, r: sg.inRamp });
+                            if (sg.outRamp !== undefined)
+                                ramps.push({ phase: 1, r: sg.outRamp });
+                            for (var q = 0; q < ramps.length; ++q) {
+                                var r = ramps[q].r;
+                                var ph = ramps[q].phase;
+                                var sx = ph === 0 ? root.introX(sg.slide, r.startMs) : root.outroX(sg.slide, r.startMs);
+                                var ex = ph === 0 ? root.introX(sg.slide, r.endMs) : root.outroX(sg.slide, r.endMs);
+                                var part = "";
+                                if (Math.abs(cx - ex) <= 5)
+                                    part = "end";
+                                else if (Math.abs(cx - sx) <= 5)
+                                    part = "start";
+                                else if (cx > sx && cx < ex)
+                                    part = "move";
+                                if (part !== "")
+                                    return { type: "ramp", part: part, slide: sg.slide, row: sg.row, phase: ph,
+                                             kind: r.kind, startMs: r.startMs, endMs: r.endMs,
+                                             easing: r.easing, trigger: r.trigger };
+                            }
+                        }
+                        return null;
+                    }
+
+                    function hitText(h) {
+                        if (h.type === "kf")
+                            return qsTr("Keyframe at %1, %2% \u2013 drag to move it").arg(root.msText(h.t)).arg(Math.round(h.a * 100));
+                        if (h.type === "span")
+                            return qsTr("Visible up to slide %1 \u2013 drag to keep it over more or fewer slides").arg(h.last + 1);
+                        var what = h.phase === 0 ? qsTr("Fade-in") : qsTr("Fade-out");
+                        var by = h.kind === 2 ? qsTr("keyframes") : h.kind === 1 ? qsTr("effect") : qsTr("slide fade");
+                        return qsTr("%1 by %2, %3\u2013%4 \u2013 drag the ends or the middle, right-click for more")
+                            .arg(what).arg(by).arg(root.msText(h.startMs)).arg(root.msText(h.endMs));
+                    }
 
                     // Lane header
                     Rectangle {
@@ -568,7 +803,9 @@ Window {
                         height: parent.height
 
                         property int revision: root.paintRevision
+                        property int dragRevision: lane.dragged ? root.dragRevision : -1
                         onRevisionChanged: requestPaint()
+                        onDragRevisionChanged: requestPaint()
                         onWidthChanged: requestPaint()
 
                         onPaint: {
@@ -580,6 +817,79 @@ Window {
                             var n = root.slideInfo.length;
                             if (n === 0 || root.slideStartX.length < n + 1)
                                 return;
+                            paintLane(ctx, off, w, h, n);
+                            if (!lane.isMaster && lane.segments && lane.segments.length > 0)
+                                paintHandles(ctx, off, h);
+                            if (lane.dragged)
+                                paintDrag(ctx, off, h);
+                        }
+
+                        // Small grips on the editable fade ends and at the end of the last hold.
+                        function paintHandles(ctx, off, h) {
+                            var segs = lane.segments;
+                            ctx.fillStyle = "rgba(255,255,255,0.75)";
+                            for (var i = 0; i < segs.length; ++i) {
+                                var sg = segs[i];
+                                if (sg.inRamp !== undefined) {
+                                    ctx.fillRect(root.introX(sg.slide, sg.inRamp.startMs) - off - 1, lane.yOf(0) - 3, 3, 6);
+                                    ctx.fillRect(root.introX(sg.slide, sg.inRamp.endMs) - off - 1, lane.yOf(1) - 3, 3, 6);
+                                }
+                                if (sg.outRamp !== undefined) {
+                                    ctx.fillRect(root.outroX(sg.slide, sg.outRamp.startMs) - off - 1, lane.yOf(1) - 3, 3, 6);
+                                    ctx.fillRect(root.outroX(sg.slide, sg.outRamp.endMs) - off - 1, lane.yOf(0) - 3, 3, 6);
+                                }
+                            }
+                            if (lane.ownerSlide >= 0) {
+                                var gx = root.slideStartX[segs[segs.length - 1].slide + 1] - off;
+                                ctx.fillStyle = "rgba(255,255,255,0.45)";
+                                ctx.fillRect(gx - 10, 6, 2, h - 16);
+                                ctx.fillRect(gx - 6, 6, 2, h - 16);
+                            }
+                        }
+
+                        // The edit being dragged, drawn over the lane until it is committed.
+                        function paintDrag(ctx, off, h) {
+                            var d = root.drag;
+                            var hit = d.hit;
+                            ctx.strokeStyle = "#ffffff";
+                            ctx.fillStyle = "#ffffff";
+                            ctx.lineWidth = 2;
+                            ctx.font = "9px sans-serif";
+                            if (hit.type === "ramp") {
+                                var xs = (hit.phase === 0 ? root.introX(hit.slide, d.start) : root.outroX(hit.slide, d.start)) - off;
+                                var xe = (hit.phase === 0 ? root.introX(hit.slide, d.end) : root.outroX(hit.slide, d.end)) - off;
+                                var a0 = hit.phase === 0 ? 0 : 1;
+                                ctx.beginPath();
+                                ctx.moveTo(xs, lane.yOf(a0));
+                                ctx.lineTo(xe, lane.yOf(1 - a0));
+                                ctx.stroke();
+                                ctx.fillStyle = "rgba(255,255,255,0.12)";
+                                ctx.fillRect(xs, 0, Math.max(1, xe - xs), h);
+                                ctx.fillStyle = "#ffffff";
+                                ctx.fillText(root.msText(d.start) + " \u2013 " + root.msText(d.end), xe + 4, 10);
+                            } else if (hit.type === "kf") {
+                                var kx = (hit.outro ? root.outroX(hit.slide, d.t) : root.introX(hit.slide, d.t)) - off;
+                                var ky = lane.yOf(d.a);
+                                ctx.beginPath();
+                                ctx.moveTo(kx, ky - 5);
+                                ctx.lineTo(kx + 5, ky);
+                                ctx.lineTo(kx, ky + 5);
+                                ctx.lineTo(kx - 5, ky);
+                                ctx.closePath();
+                                ctx.fill();
+                                ctx.fillText(root.msText(d.t) + ", " + Math.round(d.a * 100) + "%", kx + 7, 10);
+                            } else if (hit.type === "span") {
+                                var x0 = root.slideStartX[hit.owner] - off;
+                                var x1 = root.slideStartX[d.last + 1] - off;
+                                ctx.fillStyle = "rgba(255,255,255,0.15)";
+                                ctx.fillRect(x0, 2, x1 - x0, h - 4);
+                                ctx.strokeRect(x0, 2, x1 - x0, h - 4);
+                                ctx.fillStyle = "#ffffff";
+                                ctx.fillText(qsTr("up to slide %1").arg(d.last + 1), x1 + 4, 10);
+                            }
+                        }
+
+                        function paintLane(ctx, off, w, h, n) {
 
                             // Background: alternating slides, holds slightly darker
                             for (var s = 0; s < n; ++s) {
@@ -606,7 +916,7 @@ Window {
                             var top = 4;
                             var bottom = h - 9;
                             var bh = bottom - top;
-                            function yOf(a) { return bottom - a * bh; }
+                            function yOf(a) { return lane.yOf(a); }
 
                             if (lane.isMaster) {
                                 // Master layers are shown over every slide (media visibility aside).
@@ -727,14 +1037,15 @@ Window {
                         }
 
                         MouseArea {
+                            id: laneMouse
                             anchors.fill: parent
                             hoverEnabled: true
-                            onDoubleClicked: (mouse) => {
-                                var s = root.slideAtX(mouse.x + root.hScroll);
-                                root.openSlideTimeline(s >= 0 ? s : lane.ownerSlide);
-                            }
-                            onPositionChanged: (mouse) => {
-                                var cx = mouse.x + root.hScroll;
+                            acceptedButtons: Qt.LeftButton | Qt.RightButton
+                            // Keep the lanes from scrolling while an edit is dragged.
+                            preventStealing: true
+
+                            function describeAt(mx) {
+                                var cx = mx + root.hScroll;
                                 var title = lane.model.title;
                                 if (lane.isMaster) {
                                     root.hoverText = qsTr("%1: master layer, shown over all slides").arg(title);
@@ -764,6 +1075,84 @@ Window {
                                     }
                                 }
                                 root.hoverText = title;
+                            }
+
+                            onPressed: (mouse) => {
+                                var hit = lane.hitTest(mouse.x, mouse.y);
+                                if (mouse.button === Qt.RightButton) {
+                                    if (hit && hit.type === "ramp") {
+                                        rampMenu.target = hit;
+                                        rampMenu.popup();
+                                    }
+                                    return;
+                                }
+                                if (!hit)
+                                    return;
+                                var cx = mouse.x + root.hScroll;
+                                root.drag = {
+                                    lane: lane.index, hit: hit,
+                                    start: hit.startMs, end: hit.endMs, t: hit.t, a: hit.a, last: hit.last,
+                                    pressMs: hit.type === "ramp" ? root.timeAtX(hit.slide, hit.phase, cx) : 0
+                                };
+                                root.dragRevision++;
+                            }
+                            onReleased: (mouse) => {
+                                if (lane.dragged)
+                                    root.commitDrag();
+                            }
+                            onCanceled: {
+                                root.drag = null;
+                                root.dragRevision++;
+                            }
+                            onDoubleClicked: (mouse) => {
+                                if (lane.hitTest(mouse.x, mouse.y))
+                                    return;
+                                var s = root.slideAtX(mouse.x + root.hScroll);
+                                root.openSlideTimeline(s >= 0 ? s : lane.ownerSlide);
+                            }
+                            onPositionChanged: (mouse) => {
+                                var cx = mouse.x + root.hScroll;
+                                if (lane.dragged) {
+                                    var d = root.drag;
+                                    var h = d.hit;
+                                    if (h.type === "ramp") {
+                                        var t = root.timeAtX(h.slide, h.phase, cx);
+                                        if (h.part === "start") {
+                                            d.start = Math.min(t, d.end - 10);
+                                        } else if (h.part === "end") {
+                                            d.end = Math.max(t, d.start + 10);
+                                        } else {
+                                            var len = h.endMs - h.startMs;
+                                            d.start = Math.max(0, h.startMs + t - d.pressMs);
+                                            d.end = d.start + len;
+                                        }
+                                        root.hoverText = qsTr("%1: %2 \u2013 %3").arg(h.phase === 0 ? qsTr("Fade-in") : qsTr("Fade-out"))
+                                            .arg(root.msText(d.start)).arg(root.msText(d.end));
+                                    } else if (h.type === "kf") {
+                                        d.t = root.timeAtX(h.slide, h.outro ? 1 : 0, cx);
+                                        d.a = lane.alphaAt(mouse.y);
+                                        root.hoverText = qsTr("Keyframe: %1, %2%").arg(root.msText(d.t)).arg(Math.round(d.a * 100));
+                                    } else if (h.type === "span") {
+                                        var n = root.slideInfo.length;
+                                        var s = root.slideAtX(cx);
+                                        if (s < 0)
+                                            s = cx >= root.slideStartX[n] ? n - 1 : h.owner;
+                                        d.last = Math.max(h.owner, Math.min(n - 1, s));
+                                        root.hoverText = qsTr("Visible in slides %1\u2013%2").arg(h.owner + 1).arg(d.last + 1);
+                                    }
+                                    root.dragRevision++;
+                                    return;
+                                }
+                                var hit = lane.hitTest(mouse.x, mouse.y);
+                                if (hit) {
+                                    cursorShape = hit.type === "kf" ? Qt.SizeAllCursor
+                                                : (hit.type === "ramp" && hit.part === "move") ? Qt.OpenHandCursor
+                                                : Qt.SizeHorCursor;
+                                    root.hoverText = lane.hitText(hit);
+                                } else {
+                                    cursorShape = Qt.ArrowCursor;
+                                    describeAt(mouse.x);
+                                }
                             }
                             onExited: root.hoverText = ""
                             onWheel: (wheel) => { wheel.accepted = root.handleWheel(wheel, wheel.x); }
