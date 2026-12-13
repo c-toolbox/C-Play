@@ -13,7 +13,6 @@ import QtQuick.Dialogs
 import org.kde.kirigami as Kirigami
 import org.ctoolbox.cplay
 
-import "Components/PopupHelpers.js" as PopupHelpers
 import "Components/WindowHelpers.js" as WindowHelpers
 
 Rectangle {
@@ -371,9 +370,6 @@ Rectangle {
                         id: clearSlidesDialog
                         standardButtons: Dialog.Ok | Dialog.Cancel
 
-                        onOpened: PopupHelpers.handlePopupOpen()
-                        onClosed: PopupHelpers.handlePopupClose()
-
                         Label {
                             text: "Confirm clearing of all slides and start new presentation."
                         }
@@ -486,9 +482,6 @@ Rectangle {
                     Dialog {
                         id: removeSlideDialog
                         standardButtons: Dialog.Ok | Dialog.Cancel
-
-                        onOpened: PopupHelpers.handlePopupOpen()
-                        onClosed: PopupHelpers.handlePopupClose()
 
                         Label {
                             readonly property string undoHint: actions.undoRemoveAction.shortcut

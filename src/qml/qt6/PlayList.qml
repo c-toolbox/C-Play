@@ -14,7 +14,6 @@ import Qt5Compat.GraphicalEffects
 import org.kde.kirigami as Kirigami
 import org.ctoolbox.cplay
 
-import "Components/PopupHelpers.js" as PopupHelpers
 import "Components/WindowHelpers.js" as WindowHelpers
 
 Rectangle {
@@ -284,9 +283,6 @@ Rectangle {
                     id: clearPlaylistDialog
                     standardButtons: Dialog.Ok | Dialog.Cancel
 
-                    onOpened: PopupHelpers.handlePopupOpen()
-                    onClosed: PopupHelpers.handlePopupClose()
-
                     Label {
                         text: "Confirm clearing of all items and start a new playlist."
                     }
@@ -375,9 +371,6 @@ Rectangle {
                 }
                 Menu {
                     id: eofMenu
-
-                    onOpened: PopupHelpers.handlePopupOpen()
-                    onClosed: PopupHelpers.handlePopupClose()
 
                     y: parent.height
 

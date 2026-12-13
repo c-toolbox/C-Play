@@ -839,17 +839,6 @@ void LayersRendererQtItem::setMpvObject(MpvObject* mpv) {
     Q_EMIT mpvObjectChanged();
 }
 
-bool LayersRendererQtItem::isUiPopupOpen() const {
-    return m_uiPopupOpen;
-}
-
-void LayersRendererQtItem::setUiPopupOpen(bool open) {
-    if (m_uiPopupOpen == open)
-        return;
-    m_uiPopupOpen = open;
-    Q_EMIT uiPopupOpenChanged();
-}
-
 namespace {
 // Build the camera's view/projection matrices from raw camera state. Shared by the render
 // path (updateCameraMatrices) and CPU-side picking (rayFromScreenPoint) so both always use
@@ -2057,8 +2046,8 @@ void LayersRendererQtItem::sync() {
     if (!m_renderer) {
         m_renderer = new LayersRendererQtOpenGLObject(this);
         connect(window(), &QQuickWindow::beforeRendering, m_renderer, &LayersRendererQtOpenGLObject::init, Qt::DirectConnection);
-        connect(window(), &QQuickWindow::beforeRenderPassRecording, m_renderer, &LayersRendererQtOpenGLObject::firstPass, Qt::DirectConnection);
-        connect(window(), &QQuickWindow::afterRenderPassRecording, m_renderer, &LayersRendererQtOpenGLObject::secondPass, Qt::DirectConnection);
+        // Drawn at the start of Qt's main render pass, so the UI items are drawn on top of the view.
+        connect(window(), &QQuickWindow::beforeRenderPassRecording, m_renderer, &LayersRendererQtOpenGLObject::paint, Qt::DirectConnection);
         connect(window(), &QQuickWindow::frameSwapped, m_renderer, &LayersRendererQtOpenGLObject::reportSwap, Qt::DirectConnection);
         connect(m_renderer, &LayersRendererQtOpenGLObject::snapshotReady, this, &LayersRendererQtItem::snapshotReady, Qt::QueuedConnection);
         m_renderer->setMirrorLink(m_mirrorLink);
@@ -2074,10 +2063,6 @@ void LayersRendererQtItem::sync() {
 #ifdef CLUX_SUPPORT
     m_renderer->setCluxPreviewVisible(m_cluxPreviewVisible);
     m_renderer->setCluxPreviewFrame(m_cluxPreviewFrame);
-#endif
-
-#if MPV_CLIENT_API_VERSION >= MPV_MAKE_VERSION(2, 3)
-    m_renderer->setDivideUpdateAndRender(!m_uiPopupOpen);
 #endif
 
     // Map item rect to physical pixels so paint() can set the correct viewport
@@ -2326,7 +2311,7 @@ void LayersRendererQtOpenGLObject::renderCluxPreview(float angle, const QMatrix4
     }
 
     // Draw on top of all content layers using the same dome transform as a zero-rotation dome
-    // layer. Depth testing is disabled for the whole pass (see firstPass), so draw order keeps this
+    // layer. Depth testing is disabled for the whole pass (see paint), so draw order keeps this
     // overlay on top; blending gives the alpha fade over the content below.
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, m_cluxDiskTexture);
@@ -4076,10 +4061,6 @@ void LayersRendererQtOpenGLObject::setItemVisible(bool visible) {
     m_itemVisible = visible;
 }
 
-void LayersRendererQtOpenGLObject::setDivideUpdateAndRender(bool divide) {
-    m_divideUpdateAndRender = divide;
-}
-
 void LayersRendererQtOpenGLObject::reportSwap() {
     if (m_shuttingDown || LayersRendererQtItem::isShuttingDown())
         return;
@@ -4246,7 +4227,7 @@ void LayersRendererQtOpenGLObject::renderView() {
     blitNdiTargetToScreen(static_cast<GLuint>(previousFbo));
 }
 
-void LayersRendererQtOpenGLObject::firstPass() {
+void LayersRendererQtOpenGLObject::paint() {
     // Also runs while hidden as long as the mirror target needs rendering or releasing.
     if (m_shuttingDown || LayersRendererQtItem::isShuttingDown() || !m_initialized
         || (!m_itemVisible && !mirrorRequested() && m_mirrorFbos[0] == 0 && !snapshotRequested())) {
@@ -4262,31 +4243,6 @@ void LayersRendererQtOpenGLObject::firstPass() {
         glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
         glClear(GL_COLOR_BUFFER_BIT);
     }
-
-    if (!m_divideUpdateAndRender) {
-        renderFrame();
-    }
-
-    m_window->endExternalCommands();
-
-#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
-    if (!m_divideUpdateAndRender) {
-        m_window->resetOpenGLState();
-    }
-#endif
-}
-
-void LayersRendererQtOpenGLObject::secondPass() {
-    if (m_shuttingDown || LayersRendererQtItem::isShuttingDown() || !m_initialized
-        || (!m_itemVisible && !mirrorRequested() && m_mirrorFbos[0] == 0 && !snapshotRequested())) {
-        return;
-    }
-
-    if (!m_divideUpdateAndRender) {
-        return;
-    }
-
-    m_window->beginExternalCommands();
 
     renderFrame();
 

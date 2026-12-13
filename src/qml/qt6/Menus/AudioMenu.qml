@@ -8,15 +8,11 @@ import QtQml.Models
 import QtQuick
 import QtQuick.Controls
 import org.ctoolbox.cplay
-import "../Components/PopupHelpers.js" as PopupHelpers
 
 Menu {
     id: root
 
     title: qsTr("&Audio")
-
-    onOpened: PopupHelpers.handlePopupOpen()
-    onClosed: PopupHelpers.handlePopupClose()
 
     Menu {
         id: audioMenu

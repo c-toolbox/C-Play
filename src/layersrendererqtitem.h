@@ -132,12 +132,10 @@ public:
     void reportSwap();
 
     Q_INVOKABLE void init();
-    Q_INVOKABLE void firstPass();
-    Q_INVOKABLE void secondPass();
+    Q_INVOKABLE void paint();
 
     void setViewportRect(const QRect& rect);
     void setItemVisible(bool visible);
-    void setDivideUpdateAndRender(bool divide);
     void shutdown();
 
 Q_SIGNALS:
@@ -158,7 +156,7 @@ private:
     // centered square inside the item rect, so the fulldome image keeps a 1:1 aspect ratio.
     QRect renderViewportRect() const;
 
-    // Shared body of firstPass/secondPass: renders the view (when visible) and the mirror output.
+    // Body of paint(): renders the view (when visible) and the mirror output.
     void renderFrame();
     // Renders the layers either straight to the framebuffer Qt has bound, or into the NDI
     // capture target followed by a blit.
@@ -294,7 +292,6 @@ private:
 
     QRect m_viewportRect;
     bool m_itemVisible = false;
-    bool m_divideUpdateAndRender = false;
     bool m_shuttingDown = false;
     bool m_renderAsFisheye = false;
     bool m_renderAsSphere = false;
@@ -362,7 +359,6 @@ class LayersRendererQtItem : public QQuickItem {
     Q_PROPERTY(QQuaternion sphereRotation READ sphereRotation WRITE setSphereRotation NOTIFY cameraChanged)
     Q_PROPERTY(float sphereDistance READ sphereDistance WRITE setSphereDistance NOTIFY cameraChanged)
     Q_PROPERTY(MpvObject* mpvObject READ mpvObject WRITE setMpvObject NOTIFY mpvObjectChanged)
-    Q_PROPERTY(bool uiPopupOpen READ isUiPopupOpen WRITE setUiPopupOpen NOTIFY uiPopupOpenChanged)
     Q_PROPERTY(int selectedPlaneLayerIndex READ selectedPlaneLayerIndex NOTIFY planeSelectionChanged)
     // When on, Ctrl/Alt/Shift+drag moves the main video (mpvObject) instead of the layer
     // selected in the Layers panel: its plane placement, or its dome/sphere orientation.
@@ -440,9 +436,6 @@ public:
     MpvObject* mpvObject() const;
     void setMpvObject(MpvObject* mpv);
 
-    bool isUiPopupOpen() const;
-    void setUiPopupOpen(bool open);
-
     int selectedPlaneLayerIndex() const;
 
     bool mainVideoDragTarget() const;
@@ -494,7 +487,6 @@ Q_SIGNALS:
     void cluxPreviewVisibleChanged();
 #endif
     void mpvObjectChanged();
-    void uiPopupOpenChanged();
     void planeSelectionChanged();
     void mainVideoDragTargetChanged();
     // The requested snapshot, a null image when it could not be rendered.
@@ -636,7 +628,6 @@ private:
     int m_snapshotWidth = 0;
 
     MpvObject* m_mpvObject = nullptr;
-    bool m_uiPopupOpen = false;
 
     static std::atomic_bool s_shuttingDown;
     static std::mutex s_layerAccessMutex;

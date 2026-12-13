@@ -7,7 +7,6 @@
 
 import QtQuick
 import QtQuick.Controls
-import "../Components/PopupHelpers.js" as PopupHelpers
 
 // How the master view is rendered. A submenu of ViewsMenu.qml, and opened by the master view
 // button in the header.
@@ -22,9 +21,6 @@ Menu {
     icon.color: window.mainViewMode === 0 ? "crimson" :
                 window.mainViewMode === 1 ? "lime" :
                 window.mainViewMode === 2 ? "lightblue" : "orange"
-
-    onOpened: PopupHelpers.handlePopupOpen()
-    onClosed: PopupHelpers.handlePopupClose()
 
     MenuItem {
         checkable: true

@@ -7,7 +7,6 @@
 import QtQml.Models
 import QtQuick
 import QtQuick.Controls
-import "../Components/PopupHelpers.js" as PopupHelpers
 import "../Components/WindowHelpers.js" as WindowHelpers
 
 Menu {
@@ -16,13 +15,8 @@ Menu {
     title: qsTr("&File")
 
     onOpened: {
-        PopupHelpers.handlePopupOpen();
         recentMediaFilesMenuInstantiator.model = mpv.recentMediaFiles;
         recentPlaylistsMenuInstantiator.model = mpv.recentPlaylists;
-    }
-
-    onClosed: {
-        PopupHelpers.handlePopupClose();
     }
 
     MenuItem {

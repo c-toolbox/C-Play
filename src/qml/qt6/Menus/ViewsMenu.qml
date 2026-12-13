@@ -7,7 +7,6 @@
 
 import QtQuick
 import QtQuick.Controls
-import "../Components/PopupHelpers.js" as PopupHelpers
 import org.ctoolbox.cplay
 
 // The master view, the node windows, and the web views served by the HTTP server (presenter view,
@@ -16,9 +15,6 @@ Menu {
     id: root
 
     title: qsTr("&Views")
-
-    onOpened: PopupHelpers.handlePopupOpen()
-    onClosed: PopupHelpers.handlePopupClose()
 
     MasterViewMenu {
     }

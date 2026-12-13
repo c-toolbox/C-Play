@@ -7,15 +7,11 @@
 import QtQml.Models
 import QtQuick
 import QtQuick.Controls
-import "../Components/PopupHelpers.js" as PopupHelpers
 
 Menu {
     id: root
 
     title: qsTr("&Subtitle")
-
-    onOpened: PopupHelpers.handlePopupOpen()
-    onClosed: PopupHelpers.handlePopupClose()
 
     Menu {
         id: subtitleMenu

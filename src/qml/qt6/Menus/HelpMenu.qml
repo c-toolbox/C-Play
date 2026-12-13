@@ -6,15 +6,11 @@
 
 import QtQuick
 import QtQuick.Controls
-import "../Components/PopupHelpers.js" as PopupHelpers
 
 Menu {
     id: root
 
     title: qsTr("&Help")
-
-    onOpened: PopupHelpers.handlePopupOpen()
-    onClosed: PopupHelpers.handlePopupClose()
 
     MenuItem {
         text: qsTr("Documentation")

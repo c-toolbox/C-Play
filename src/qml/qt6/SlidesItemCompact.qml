@@ -14,7 +14,6 @@ import Qt5Compat.GraphicalEffects
 import org.kde.kirigami as Kirigami
 import org.ctoolbox.cplay
 
-import "Components/PopupHelpers.js" as PopupHelpers
 import "Components/WindowHelpers.js" as WindowHelpers
 
 ItemDelegate {
@@ -108,9 +107,6 @@ ItemDelegate {
     Menu {
         id: pasteLayerMenu
 
-        onOpened: PopupHelpers.handlePopupOpen()
-        onClosed: PopupHelpers.handlePopupClose()
-        
         MenuItem { 
             action: actions.layerPasteAction 
             visible: actions.layerPasteAction.enabled

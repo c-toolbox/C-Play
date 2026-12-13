@@ -19,7 +19,6 @@ import org.ctoolbox.cplay
 
 import "Menus"
 import "Settings"
-import "Components/PopupHelpers.js" as PopupHelpers
 import "Components/WindowHelpers.js" as WindowHelpers
 
 Kirigami.ApplicationWindow {
@@ -164,7 +163,6 @@ Kirigami.ApplicationWindow {
     function movedRowsTarget(start, end, row) {
         return row > start ? row - (end - start + 1) : row;
     }
-    property bool uiPopupOpen: false  // True when any popup (Menu, ComboBox dropdown or Dialog) is open in this ApplicationWindow
 
     // How the central viewport renders its content:
     //   0 = render only the main video (standard flat playback view)
@@ -416,30 +414,18 @@ Kirigami.ApplicationWindow {
         }
 
         FileMenu {
-            onOpened: PopupHelpers.handlePopupOpen()
-            onClosed: PopupHelpers.handlePopupClose()
         }
         PlaybackMenu {
-            onOpened: PopupHelpers.handlePopupOpen()
-            onClosed: PopupHelpers.handlePopupClose()
         }
         AudioMenu {
-            onOpened: PopupHelpers.handlePopupOpen()
-            onClosed: PopupHelpers.handlePopupClose()
         }
         SubtitleMenu {
-            onOpened: PopupHelpers.handlePopupOpen()
-            onClosed: PopupHelpers.handlePopupClose()
         }
         ViewsMenu {
         }
         SettingsMenu {
-            onOpened: PopupHelpers.handlePopupOpen()
-            onClosed: PopupHelpers.handlePopupClose()
         }
         HelpMenu {
-            onOpened: PopupHelpers.handlePopupOpen()
-            onClosed: PopupHelpers.handlePopupClose()
         }
     }
 
@@ -1346,9 +1332,6 @@ Kirigami.ApplicationWindow {
             target: mpv
         }
 
-        onOpened: PopupHelpers.handlePopupOpen()
-        onClosed: PopupHelpers.handlePopupClose()
-
         // Fits the layout and its margins, also when the grid suggestion label is shown.
         contentHeight: openFileValuesLayout.implicitHeight + 2 * openFileValuesLayout.anchors.margins
 
@@ -1407,14 +1390,6 @@ Kirigami.ApplicationWindow {
                         value: 3
                     }
                 }
-
-                onActiveFocusChanged: {
-                    if (activeFocus) {
-                        PopupHelpers.handlePopupOpen();
-                    } else {
-                        PopupHelpers.handlePopupClose();  
-                    }
-                }
             }
             Label {
                 Layout.alignment: Qt.AlignRight
@@ -1453,14 +1428,6 @@ Kirigami.ApplicationWindow {
                 }
 
                 onActivated: openFileValuesDialog.gridChosenByUser = true
-
-                onActiveFocusChanged: {
-                    if (activeFocus) {
-                        PopupHelpers.handlePopupOpen();
-                    } else {
-                        PopupHelpers.handlePopupClose();  
-                    }
-                }
             }
             Label {
                 Layout.columnSpan: 2
@@ -1532,9 +1499,6 @@ Kirigami.ApplicationWindow {
         anchors.centerIn: parent
         standardButtons: Dialog.Ok
 
-        onOpened: PopupHelpers.handlePopupOpen()
-        onClosed: PopupHelpers.handlePopupClose()
-
         Label {
             id: jackStatusDialogLabel
 
@@ -1549,9 +1513,6 @@ Kirigami.ApplicationWindow {
         modal: true
         width: 520
         standardButtons: Dialog.Yes | Dialog.No
-
-        onOpened: PopupHelpers.handlePopupOpen()
-        onClosed: PopupHelpers.handlePopupClose()
 
         Label {
             text: qsTr("General logging, MPV performance statistics and/or node telemetry are currently enabled.\n\nDo you want to turn them off so they are not active on next start?")

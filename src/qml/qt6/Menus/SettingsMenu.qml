@@ -6,7 +6,6 @@
 
 import QtQuick
 import QtQuick.Controls
-import "../Components/PopupHelpers.js" as PopupHelpers
 import "../Components/WindowHelpers.js" as WindowHelpers
 import org.ctoolbox.cplay
 
@@ -14,9 +13,6 @@ Menu {
     id: root
 
     title: qsTr("&Settings")
-
-    onOpened: PopupHelpers.handlePopupOpen()
-    onClosed: PopupHelpers.handlePopupClose()
 
     Menu {
         title: "States"

@@ -12,7 +12,6 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.ctoolbox.cplay
 
-import "Components/PopupHelpers.js" as PopupHelpers
 import "Components/WindowHelpers.js" as WindowHelpers
 
 Rectangle {
@@ -519,9 +518,6 @@ Rectangle {
     Menu {
         id: pasteLayerMenu
 
-        onOpened: PopupHelpers.handlePopupOpen()
-        onClosed: PopupHelpers.handlePopupClose()
-
         MenuItem { 
             action: actions.layerPasteAction 
             visible: actions.layerPasteAction.enabled
@@ -619,9 +615,6 @@ Rectangle {
                     Dialog {
                         id: clearLayersDialog
                         standardButtons: Dialog.Ok | Dialog.Cancel
-
-                        onOpened: PopupHelpers.handlePopupOpen()
-                        onClosed: PopupHelpers.handlePopupClose()
 
                         Label {
                             text: "Confirm clearing of all items in layers list."

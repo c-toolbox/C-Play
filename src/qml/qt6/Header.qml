@@ -15,7 +15,6 @@ import org.kde.kirigami as Kirigami
 import org.ctoolbox.cplay
 
 import "Menus"
-import "Components/PopupHelpers.js" as PopupHelpers
 
 ToolBar {
     id: root
@@ -80,8 +79,6 @@ ToolBar {
                 id: audioMenu
 
                 y: parent.height
-                onOpened: PopupHelpers.handlePopupOpen()
-                onClosed: PopupHelpers.handlePopupClose()
 
                 Instantiator {
                     id: audioMenuInstantiator
@@ -212,8 +209,6 @@ ToolBar {
                 id: faiMenu
 
                 y: parent.height
-                onOpened: PopupHelpers.handlePopupOpen()
-                onClosed: PopupHelpers.handlePopupClose()
 
                 MenuSeparator {
                 }
@@ -395,8 +390,6 @@ ToolBar {
                 id: imageMenu
 
                 y: parent.height
-                onOpened: PopupHelpers.handlePopupOpen()
-                onClosed: PopupHelpers.handlePopupClose()
 
                 // Updates the menu button icon and tooltip from the foreground and background state
                 function updateImageButton() {
@@ -671,8 +664,6 @@ ToolBar {
                 id: eofMenu
 
                 y: parent.height
-                onOpened: PopupHelpers.handlePopupOpen()
-                onClosed: PopupHelpers.handlePopupClose()
 
                 MenuSeparator {
                 }
@@ -840,8 +831,6 @@ ToolBar {
                 id: stereoscopicMenu
 
                 y: parent.height
-                onOpened: PopupHelpers.handlePopupOpen()
-                onClosed: PopupHelpers.handlePopupClose()
 
                 MenuSeparator {
                 }
@@ -1000,8 +989,6 @@ ToolBar {
                 id: gridMenu
 
                 y: parent.height
-                onOpened: PopupHelpers.handlePopupOpen()
-                onClosed: PopupHelpers.handlePopupClose()
 
                 MenuSeparator {
                 }
@@ -1132,9 +1119,6 @@ ToolBar {
                 id: spinMenu
 
                 y: parent.height
-
-                onOpened: PopupHelpers.handlePopupOpen()
-                onClosed: PopupHelpers.handlePopupClose()
 
                 MenuSeparator {
                 }

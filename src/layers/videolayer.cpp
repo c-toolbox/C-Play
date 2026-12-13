@@ -13,6 +13,191 @@
 #include "qthelper.h"
 #include <sgct/opengl.h>
 #include <sgct/sgct.h>
+#include <cstdlib>
+#include <mutex>
+#include <string>
+
+namespace {
+
+// mpv expects the OpenGL state at the GL defaults when it renders, and sets little of it itself
+// (see "OpenGL state" in mpv/render_gl.h). On the master, layers render inside Qt's frame (3D
+// view, slides, layer views), so the state Qt and the 3D view leave set reaches mpv. Newer mpv
+// renders with more passes and with filter and dither textures by default (--dither-depth=auto,
+// --cscale=lanczos, --linear-downscaling, ...), which such state corrupts: seen with mpv 0.38
+// and newer, never on the nodes, which render outside Qt.
+// While alive, the state mpv relies on is at its defaults; the caller's state is restored after.
+// It only does so where needed (see needed()), as every query can stall a threaded GL driver.
+class MpvGlDefaultState {
+public:
+    explicit MpvGlDefaultState(bool isMaster) : m_active(needed(isMaster)) {
+        if (!m_active)
+            return;
+        std::string differs;
+        const auto note = [&differs](const std::string& entry) {
+            if (!differs.empty())
+                differs += ", ";
+            differs += entry;
+        };
+
+        for (Capability& c : m_caps) {
+            c.wasEnabled = glIsEnabled(c.cap) == GL_TRUE;
+            if (c.wasEnabled) {
+                note(c.name);
+                glDisable(c.cap);
+            }
+        }
+        for (PixelStore& p : m_pixelStore) {
+            glGetIntegerv(p.name, &p.value);
+            if (p.value != p.defaultValue) {
+                note(std::format("{}={}", p.label, p.value));
+                glPixelStorei(p.name, p.defaultValue);
+            }
+        }
+        glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &m_unpackBuffer);
+        if (m_unpackBuffer != 0) {
+            note(std::format("GL_PIXEL_UNPACK_BUFFER={}", m_unpackBuffer));
+            glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+        }
+        glGetIntegerv(GL_PIXEL_PACK_BUFFER_BINDING, &m_packBuffer);
+        if (m_packBuffer != 0) {
+            note(std::format("GL_PIXEL_PACK_BUFFER={}", m_packBuffer));
+            glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+        }
+        glGetBooleanv(GL_COLOR_WRITEMASK, m_colorMask);
+        if (!m_colorMask[0] || !m_colorMask[1] || !m_colorMask[2] || !m_colorMask[3]) {
+            note(std::format("GL_COLOR_WRITEMASK={}{}{}{}", int(m_colorMask[0]), int(m_colorMask[1]), int(m_colorMask[2]), int(m_colorMask[3])));
+            glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+        }
+        // Sampler objects override the parameters mpv sets on its textures.
+        glGetIntegerv(GL_ACTIVE_TEXTURE, &m_activeTexture);
+        for (GLuint unit = 0; unit < kSamplerUnits; ++unit) {
+            glActiveTexture(GL_TEXTURE0 + unit);
+            glGetIntegerv(GL_SAMPLER_BINDING, &m_samplers[unit]);
+            if (m_samplers[unit] != 0) {
+                note(std::format("GL_SAMPLER_BINDING[{}]={}", unit, m_samplers[unit]));
+                glBindSampler(unit, 0);
+            }
+        }
+        glActiveTexture(static_cast<GLenum>(m_activeTexture));
+
+        report(differs);
+    }
+
+    ~MpvGlDefaultState() {
+        if (!m_active)
+            return;
+        for (GLuint unit = 0; unit < kSamplerUnits; ++unit) {
+            if (m_samplers[unit] != 0)
+                glBindSampler(unit, static_cast<GLuint>(m_samplers[unit]));
+        }
+        glActiveTexture(static_cast<GLenum>(m_activeTexture));
+        glColorMask(m_colorMask[0], m_colorMask[1], m_colorMask[2], m_colorMask[3]);
+        glBindBuffer(GL_PIXEL_PACK_BUFFER, static_cast<GLuint>(m_packBuffer));
+        glBindBuffer(GL_PIXEL_UNPACK_BUFFER, static_cast<GLuint>(m_unpackBuffer));
+        for (const PixelStore& p : m_pixelStore) {
+            if (p.value != p.defaultValue)
+                glPixelStorei(p.name, p.value);
+        }
+        // mpv leaves GL_BLEND and GL_SCISSOR_TEST disabled, so set every capability back.
+        for (const Capability& c : m_caps) {
+            if (c.wasEnabled)
+                glEnable(c.cap);
+            else
+                glDisable(c.cap);
+        }
+    }
+
+    MpvGlDefaultState(const MpvGlDefaultState&) = delete;
+    MpvGlDefaultState& operator=(const MpvGlDefaultState&) = delete;
+
+private:
+    // On the master with mpv 0.38 (client API 2.3) and newer. CPLAY_MPV_GL_DEFAULTS=0 turns it
+    // off, and =1 on everywhere (nodes and older mpv too).
+    static bool needed(bool isMaster) {
+        static const int forced = [] {
+            const char* env = std::getenv("CPLAY_MPV_GL_DEFAULTS");
+            if (env && env[0] == '0')
+                return 0;
+            if (env && env[0] == '1')
+                return 1;
+            return -1;
+        }();
+        if (forced >= 0)
+            return forced == 1;
+        // The runtime library, not the headers C-Play was compiled against.
+        static const bool affectedMpv = mpv_client_api_version() >= MPV_MAKE_VERSION(2, 3);
+        return isMaster && affectedMpv;
+    }
+
+    // Logs the state that was not at its defaults whenever it changes.
+    static void report(const std::string& differs) {
+        static std::mutex mutex;
+        static std::string lastReported;
+        std::lock_guard<std::mutex> lock(mutex);
+        if (differs == lastReported)
+            return;
+        lastReported = differs;
+        if (differs.empty())
+            sgct::Log::Info("VideoLayer: OpenGL state at its defaults when rendering with mpv");
+        else
+            sgct::Log::Info(std::format("VideoLayer: OpenGL state not at its defaults when rendering with mpv (reset for mpv): {}", differs));
+    }
+
+    struct Capability {
+        GLenum cap;
+        const char* name;
+        bool wasEnabled = false;
+    };
+    struct PixelStore {
+        GLenum name;
+        const char* label;
+        GLint defaultValue;
+        GLint value = 0;
+    };
+
+    static constexpr GLuint kSamplerUnits = 8;
+
+    Capability m_caps[12] = {
+        {GL_BLEND, "GL_BLEND"},
+        {GL_COLOR_LOGIC_OP, "GL_COLOR_LOGIC_OP"},
+        {GL_CULL_FACE, "GL_CULL_FACE"},
+        {GL_DEPTH_TEST, "GL_DEPTH_TEST"},
+        {GL_FRAMEBUFFER_SRGB, "GL_FRAMEBUFFER_SRGB"},
+        {GL_POLYGON_OFFSET_FILL, "GL_POLYGON_OFFSET_FILL"},
+        {GL_RASTERIZER_DISCARD, "GL_RASTERIZER_DISCARD"},
+        {GL_SAMPLE_ALPHA_TO_COVERAGE, "GL_SAMPLE_ALPHA_TO_COVERAGE"},
+        {GL_SAMPLE_COVERAGE, "GL_SAMPLE_COVERAGE"},
+        {GL_SAMPLE_MASK, "GL_SAMPLE_MASK"},
+        {GL_SCISSOR_TEST, "GL_SCISSOR_TEST"},
+        {GL_STENCIL_TEST, "GL_STENCIL_TEST"},
+    };
+    PixelStore m_pixelStore[16] = {
+        {GL_UNPACK_SWAP_BYTES, "GL_UNPACK_SWAP_BYTES", GL_FALSE},
+        {GL_UNPACK_LSB_FIRST, "GL_UNPACK_LSB_FIRST", GL_FALSE},
+        {GL_UNPACK_ROW_LENGTH, "GL_UNPACK_ROW_LENGTH", 0},
+        {GL_UNPACK_IMAGE_HEIGHT, "GL_UNPACK_IMAGE_HEIGHT", 0},
+        {GL_UNPACK_SKIP_ROWS, "GL_UNPACK_SKIP_ROWS", 0},
+        {GL_UNPACK_SKIP_PIXELS, "GL_UNPACK_SKIP_PIXELS", 0},
+        {GL_UNPACK_SKIP_IMAGES, "GL_UNPACK_SKIP_IMAGES", 0},
+        {GL_UNPACK_ALIGNMENT, "GL_UNPACK_ALIGNMENT", 4},
+        {GL_PACK_SWAP_BYTES, "GL_PACK_SWAP_BYTES", GL_FALSE},
+        {GL_PACK_LSB_FIRST, "GL_PACK_LSB_FIRST", GL_FALSE},
+        {GL_PACK_ROW_LENGTH, "GL_PACK_ROW_LENGTH", 0},
+        {GL_PACK_IMAGE_HEIGHT, "GL_PACK_IMAGE_HEIGHT", 0},
+        {GL_PACK_SKIP_ROWS, "GL_PACK_SKIP_ROWS", 0},
+        {GL_PACK_SKIP_PIXELS, "GL_PACK_SKIP_PIXELS", 0},
+        {GL_PACK_SKIP_IMAGES, "GL_PACK_SKIP_IMAGES", 0},
+        {GL_PACK_ALIGNMENT, "GL_PACK_ALIGNMENT", 4},
+    };
+    GLint m_unpackBuffer = 0;
+    GLint m_packBuffer = 0;
+    GLboolean m_colorMask[4] = {GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE};
+    GLint m_activeTexture = GL_TEXTURE0;
+    GLint m_samplers[kSamplerUnits] = {};
+    const bool m_active;
+};
+
+} // namespace
 
 void on_mpv_render_update(void* ctx) {
     // mpv calls this from its own threads (e.g. the VO thread), where no OpenGL context is
@@ -67,7 +252,12 @@ void VideoLayer::initializeGL() {
 
     // This makes mpv use the currently set GL context. It will use the callback
     // (passed via params) to resolve GL builtin functions, as well as extensions.
-    if (mpv_render_context_create(&m_data.renderContext, m_data.handle, params) < 0) {
+    int created;
+    {
+        MpvGlDefaultState defaultState(isMaster());
+        created = mpv_render_context_create(&m_data.renderContext, m_data.handle, params);
+    }
+    if (created < 0) {
         sgct::Log::Error("failed to initialize mpv GL context");
         return;
     }
@@ -189,6 +379,7 @@ void VideoLayer::updateFrame() {
             {MPV_RENDER_PARAM_FLIP_Y, &flip_y},
             {MPV_RENDER_PARAM_INVALID, nullptr}};
         {
+            MpvGlDefaultState defaultState(isMaster());
             MpvGlSync::RenderScope fenceScope(m_mpvFences);
             mpv_render_context_render(m_data.renderContext, params);
         }
