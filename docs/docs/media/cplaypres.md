@@ -28,6 +28,7 @@ The slides panel toolbar (first and second row):
 | ![](/assets/icons/system-save-session-lime.svg) / ![](/assets/icons/system-save-session-orange.svg) | Save presentation (lime = saved, orange = unsaved changes) |
 | ![](/assets/icons/task-complete-lime.svg) / ![](/assets/icons/address-book-new-crimson.svg) | Pre-load layers toggle (lime = on, crimson = off) |
 | ![](/assets/icons/table.svg) | Slide visibility table view |
+| ![](/assets/icons/chronometer.svg) | [Presentation timeline](#-presentation-timeline-c-play-v242-and-newer): all slides and layers over time (C-Play v2.4.2 and newer) |
 | ![](/assets/icons/list-add.svg) | Add slide to bottom of list |
 | ![](/assets/icons/list-remove.svg) | Remove selected slide |
 | ![](/assets/icons/pan-up-symbolic.svg) | Move selected slide up |
@@ -87,7 +88,7 @@ Plane layers can also use [circular horizontal mapping](/settings/grid#circular-
 
 ### ![](/assets/icons/table.svg) Layer visibility across slides.
 
-In the slides menu there is a button named *"Visibility"* ![](/assets/icons/table.svg), which opens the window named *"Slide Visibility Table View"* when clicked. The window lets you control and review how layers behave across slides. This means that you can create layers that are visible across multiple slides, instead of only being shown during one specific slide. The meanings of the different cell colors are:
+In the slides toolbar there is a *Visibility* button ![](/assets/icons/table.svg), which opens the window named *"Slide Visibility Table View"* when clicked. The window lets you control and review how layers behave across slides. This means that you can create layers that are visible across multiple slides, instead of only being shown during one specific slide. The meanings of the different cell colors are:
 
 * A grey cell means layer not yet available.
 
@@ -280,4 +281,75 @@ The Slide Visibility Table shows animated cells in cyan, labelled *Timeline Intr
 #### Saving animations
 
 Easing, extra keyframe properties, entrance and exit effects, reference animations and the layer order of each slide are saved in the *.cplaypres* file together with the rest of the timeline. Animation values are applied on top of the layer's saved settings during playback, so the layer's settings are not changed.
+
+### ![](/assets/icons/chronometer.svg) Presentation timeline (C-Play v2.4.2 and newer)
+
+The presentation timeline shows the whole presentation in one window: the slides from left to right, and one lane per layer showing when the layer fades in, how long it stays and when it fades out. Use it to see how a show flows, to retime fades and effects without opening each slide, and to rehearse. Open it with the ![](/assets/icons/chronometer.svg) button in the [slides toolbar](#slides-toolbar).
+
+![Presentation timeline of the example dome presentation, with slide 5 live](/assets/ui/presentation_timeline.png)
+
+The picture shows the [example dome presentation](/media/example-presentation) with slide 5 live.
+
+#### Reading the timeline
+
+* **Slides.** Under each slide header, the ruler shows the slide's *intro* (to scale, in seconds) and then its *hold*, a zig-zag break for the time the slide stays on until it is left. The slide's *outro* plays while the next slide's intro starts, so the two overlap.
+* **On-click steps** are marked yellow in the ruler. Each step adds a small break in the intro, because the time after it starts at a click.
+* **Lanes.** Each layer has a lane, labelled with its type and the slides that show it (*slide 3*, *slides 2–3* or *Master*). The shape is the layer's visibility: it rises where the layer fades in, stays up through every slide the layer is kept visible in, and falls in the outro of the last of them. Master layers are bands over the whole presentation.
+* **Colors.** The fades are colored by what drives them, as the legend in the top right corner shows: grey for the regular slide fade, orange for entrance and exit effects, cyan for keyframes and green for *Move* effects. Effects are also shown as labelled bars along the bottom of the lane, and keyframes as dots on the line.
+* **Status line.** The line at the bottom of the window explains what is under the pointer, for example a fade, a keyframe or a slide's intro and outro times.
+
+Zoom in and out with the toolbar buttons or Ctrl + mouse wheel, and scroll in time with Shift + mouse wheel. **Fit** shows the whole presentation. With **Follow live slide**, the view scrolls along with the playhead.
+
+#### Editing in the timeline
+
+![Zoomed-in presentation timeline with the scrub marker in the live slide](/assets/ui/presentation_timeline_scrub.png)
+
+* **Fades.** Drag either end of a fade to change when it starts or ends, or drag its middle to move it.
+* **Keyframes.** Drag a keyframe dot to move it in time.
+* **Visible over more slides.** Drag the grip at the end of a lane's last hold to keep the layer visible over more or fewer slides.
+* **Undo.** Edits are made when you release the mouse button. Undo them one at a time with the undo button in the toolbar or Ctrl + Z.
+
+Right-click a fade for more:
+
+![Fade context menu with the Start submenu](/assets/ui/presentation_timeline_fade_menu.png)
+
+* **Easing** sets the curve of the fade.
+* **Start** sets the trigger: *On click*, *With previous* or *After previous*. See [Triggers and click steps](#triggers-and-click-steps).
+* **Reset to slide fade** (for a fade made by an effect) removes the effect, so the layer uses the regular slide fade again.
+* **Edit effects of this layer...** opens the [effects pane](#effects-pane-entrance-exit-and-post-process-effects).
+
+Double-click an empty spot in a lane to open that slide's own [slide timeline](#-timeline-c-play-v23-and-newer).
+
+#### Moving layers to another slide
+
+Right-click a lane header and choose **Move to slide** to give the layer to another slide, or drag the grip at the start of the lane. The layer is loaded anew in that slide and stays visible up to the same slide as before (or only in its new slide, when that comes later).
+
+![Lane context menu with Move to slide](/assets/ui/presentation_timeline_lane_menu.png)
+
+You can also drag layers from the layers list onto a slide in the slides list. Drag a layer by its handle (bottom left of the row); the slide under the pointer is highlighted, and the layer moves there when you release it and stays visible for as many slides as before. When the dragged layer is marked, all marked layers move. Layers shown from an earlier slide stay with that slide. Undo the move with Ctrl + Z.
+
+![Dragging the Label layer onto slide 3 in the slides list](/assets/ui/layers_drag_to_slide.png)
+
+#### Media in/out points
+
+For a video layer, right-click its lane header and choose **Media in/out points...** to play only a section of the video. Enter the *In* and *Out* times in seconds, or click **Current position** while the video plays. The dialog shows the length of the video while it plays on this computer. A looping video loops back to the *In* point at *Out*; otherwise it pauses at *Out*. The lane label shows the section, for example *in/out 12.0–72.0 s*.
+
+![Media in/out points dialog](/assets/ui/presentation_timeline_media.png)
+
+#### Advance automatically
+
+A slide can move on to the next slide by itself after its intro. Right-click the slide header, choose **Advance automatically** and pick a time, or *Off (cue by hand)*.
+
+![Slide header context menu with Advance automatically](/assets/ui/presentation_timeline_slide_menu.png)
+
+The hold of such a slide is drawn to scale as a green bar in the ruler, and the header shows the time. Drag the end of the bar to change it. Slides advance on their own only while **Auto-advance** in the toolbar is on; turn it off to rehearse by hand. The hold time is saved in the *.cplaypres* file.
+
+![Slide 1 set to advance after 5 seconds](/assets/ui/presentation_timeline_auto_advance.png)
+
+#### Playing and rehearsing
+
+* Click a slide header to select the slide, and double-click it to trigger it, as in the slides list. The slide's context menu also has **Trigger slide** (or **Fade out slide** for the live slide), **Select slide**, **Open slide timeline...** and **Animation effects...**.
+* The red playhead shows where the live slide is. The toolbar shows the live slide, the click steps left and, for a slide that advances on its own, the time until the next slide.
+* **Previous** and **Next** in the toolbar step through click steps and slides, like the presenter keys.
+* **Scrub.** When the live slide is not playing its intro, drag in the ruler under its header to show the intro at that time. A yellow scrub marker stays where you release it, and **Play from marker** (the play button in the toolbar) plays the intro on from there.
 
