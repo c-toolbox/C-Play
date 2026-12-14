@@ -81,6 +81,8 @@ private:
     void openDialog();
     void openDialog(bool useNativeDialog);
     void openNonNativeDialog();
+    void confirmSave(const QUrl& selected);
+    void acceptSelection(const QUrl& selected);
 
     QObject* m_parentWindow = nullptr;
     FileMode m_fileMode = OpenFile;
@@ -90,6 +92,9 @@ private:
     QStringList m_nameFilters;
     QString m_title;
     QUrl m_selectedFile;
+    // Selected once in place of m_currentFile, when the save dialog reopens after the user
+    // declined to overwrite the file they had chosen.
+    QUrl m_reselectFile;
     QFileDialog* m_dialog = nullptr;
     bool m_openingNativeDialog = false;
     QElapsedTimer m_openTimer;

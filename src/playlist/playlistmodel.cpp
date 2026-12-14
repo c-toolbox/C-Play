@@ -1243,6 +1243,8 @@ void PlayListModel::saveAsJSONPlaylist(const QString &path) {
 
         QFileInfo fileInfo(jsonFile);
         setPlayListName(fileInfo.baseName());
+        // The next save suggests this file.
+        setPlayListPath(fileInfo.absoluteFilePath());
     } else {
         qDebug() << QStringLiteral("Failed to open C-play file ") << fileToSave;
     }

@@ -387,7 +387,7 @@ Rectangle {
                     icon.name: "system-save-session"
 
                     onClicked: {
-                        saveCPlayPresentationDialog.currentFolder = app.slides.getSlidesPathAsURL();
+                        saveCPlayPresentationDialog.currentFile = app.slides.getSlidesPathAsURL();
                         openFileDialog(saveCPlayPresentationDialog);
                     }
 
