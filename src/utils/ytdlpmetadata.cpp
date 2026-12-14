@@ -892,7 +892,9 @@ void YtdlpMetadataModel::runFetch(const QString& ytdlpPath, const QString& url, 
         return;
 
     QProcess* proc = state->process;
-    QStringList args{QStringLiteral("--no-warnings"), QStringLiteral("-J"), QStringLiteral("--no-playlist")};
+    // UTF-8 output: on Windows yt-dlp otherwise writes its error messages in the ANSI code page.
+    QStringList args{QStringLiteral("--no-warnings"), QStringLiteral("--encoding"), QStringLiteral("utf-8"),
+                     QStringLiteral("-J"), QStringLiteral("--no-playlist")};
     // "--" protects the URL from being misread as an option.
     args << QStringLiteral("--") << url;
     proc->start(ytdlpPath, args);

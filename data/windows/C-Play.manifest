@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<!--
+  SPDX-FileCopyrightText: 2026 Erik Sunden <eriksunden85@gmail.com>
+  SPDX-License-Identifier: GPL-3.0-or-later
+
+  UTF-8 as the process code page (Windows 10 1903 and later). C-Play keeps paths and names as
+  UTF-8 in std::string; with this, the narrow-string Windows and C runtime calls in C-Play and
+  its libraries (SGCT among them) read them as UTF-8 too, instead of in the ANSI code page.
+
+  MSVC merges this with the manifest its linker writes. MinGW links it through manifest.rc in
+  place of its default manifest, so it also states what that one does: Windows 10 support and
+  no elevation.
+-->
+<assembly manifestVersion="1.0" xmlns="urn:schemas-microsoft-com:asm.v1">
+  <compatibility xmlns="urn:schemas-microsoft-com:compatibility.v1">
+    <application>
+      <supportedOS Id="{8e0f7a12-bfb3-4fe8-b9a5-48fd50a15a9a}"/>
+    </application>
+  </compatibility>
+  <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
+    <security>
+      <requestedPrivileges>
+        <requestedExecutionLevel level="asInvoker" uiAccess="false"/>
+      </requestedPrivileges>
+    </security>
+  </trustInfo>
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <activeCodePage xmlns="http://schemas.microsoft.com/SMI/2019/WindowsSettings">UTF-8</activeCodePage>
+    </windowsSettings>
+  </application>
+</assembly>

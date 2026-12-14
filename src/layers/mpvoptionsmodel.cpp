@@ -79,7 +79,7 @@ void MpvOptionsModel::updateOptionsList(const QString &suffix) {
     if (!suffix.isEmpty()) {
         const QString fileEnding = suffix + QStringLiteral(".json");
         const QDir rootDir(mpvConfRootPath());
-        const QFileInfoList files = rootDir.entryInfoList(QDir::Files | QDir::NoDotAndDotDot, QDir::Name);
+        const QFileInfoList files = rootDir.entryInfoList(QDir::Files | QDir::NoDotAndDotDot, QDir::Name | QDir::LocaleAware);
         for (const QFileInfo &fi : files) {
             const QString fileName = fi.fileName();
             if (!fileName.endsWith(fileEnding, Qt::CaseInsensitive))

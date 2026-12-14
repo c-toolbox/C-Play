@@ -6,6 +6,7 @@
  */
 
 #include "vkengineloader.h"
+#include "../utils/utf8path.h"
 
 #include <QFile>
 #include <QJsonArray>
@@ -159,7 +160,7 @@ void load() {
     HMODULE module = LoadLibraryExW(dll.c_str(), nullptr,
                                     LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
     if (!module) {
-        g_reason = std::format("could not load {} (error {})", dll.string(), GetLastError());
+        g_reason = std::format("could not load {} (error {})", pathToUtf8(dll), GetLastError());
         sgct::Log::Warning(std::format("Vulkan engine unavailable: {}", g_reason));
         return;
     }
@@ -414,7 +415,7 @@ bool shouldUseVulkanEngine(const std::string &path, std::string &codec) {
     std::error_code ec;
     // C-Play's paths are UTF-8.
     const std::filesystem::path p(std::u8string(reinterpret_cast<const char8_t *>(path.data()), path.size()));
-    std::string ext = lower(p.extension().string());
+    std::string ext = lower(pathToUtf8(p.extension()));
     if (!ext.empty() && ext.front() == '.')
         ext.erase(0, 1);
     if (!ext.empty() && std::find(c.extensions.begin(), c.extensions.end(), ext) != c.extensions.end())

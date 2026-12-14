@@ -16,6 +16,7 @@
 #endif
 #include "utils/autosave.h"
 #include "utils/pathutils.h"
+#include "utils/textencoding.h"
 #ifdef CAPTURE_SUPPORT
 #include <capture/capturelayer.h>
 #endif
@@ -1561,7 +1562,7 @@ void SlidesModel::loadFromJSONFile(const QString &path) {
     QByteArray fileContent = f.readAll();
     f.close();  
 
-    QJsonDocument doc = QJsonDocument::fromJson(fileContent);
+    QJsonDocument doc = QJsonDocument::fromJson(TextEncoding::toUtf8(fileContent));
     if (doc.isNull()) {
         qDebug() << QStringLiteral("Parsing C-play presentation failed: ") << fileToOpen;
         return;

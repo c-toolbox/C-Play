@@ -6,6 +6,7 @@
  */
 
 #include "nodeidentityconfig.h"
+#include "utf8path.h"
 #include <sgct/sgct.h>
 #include <filesystem>
 #include <fstream>
@@ -32,7 +33,7 @@ std::string NodeIdentityConfig::findDefaultFilePath() {
             namespace fs = std::filesystem;
             auto cur = fs::current_path();
             for (int i = 0; i < 6 && !cur.empty(); ++i) {
-                candidates.push_back((cur / relative).string());
+                candidates.push_back(pathToUtf8(cur / relative));
                 if (!cur.has_parent_path() || cur.parent_path() == cur)
                     break;
                 cur = cur.parent_path();
@@ -41,7 +42,7 @@ std::string NodeIdentityConfig::findDefaultFilePath() {
 
         for (const auto& c : candidates) {
             try {
-                if (std::filesystem::exists(c))
+                if (std::filesystem::exists(utf8Path(c)))
                     return c;
             } catch (...) {}
         }
@@ -67,7 +68,7 @@ std::string NodeIdentityConfig::findDefaultFilePath() {
 /*static*/
 bool NodeIdentityConfig::isLegacyPath(const std::string& path) {
     try {
-        const auto p = std::filesystem::path(path).lexically_normal();
+        const auto p = utf8Path(path).lexically_normal();
         return p.filename() == "nodes.json" && p.parent_path().filename() == "multivideo";
     } catch (...) {
         return false;
@@ -88,7 +89,7 @@ bool NodeIdentityConfig::loadFromFile(const std::string& filePath) {
 }
 
 bool NodeIdentityConfig::readFromFile(const std::string& filePath) {
-    std::ifstream file(filePath);
+    std::ifstream file(utf8Path(filePath));
     if (!file.is_open()) {
         sgct::Log::Warning(std::format("NodeIdentityConfig: cannot open file '{}'", filePath));
         m_loaded = false;

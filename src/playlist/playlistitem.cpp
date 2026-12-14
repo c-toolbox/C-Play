@@ -11,6 +11,7 @@
 #include "locationsettings.h"
 #include "layers/baselayer.h"
 #include "utils/pathutils.h"
+#include "utils/textencoding.h"
 #include <algorithm>
 
 #include <QDir>
@@ -881,7 +882,7 @@ void PlayListItem::loadMultiVideoComposition() {
         qDebug() << QStringLiteral("Failed to open multi-video composition ") << filePath();
         return;
     }
-    const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+    const QJsonDocument doc = QJsonDocument::fromJson(TextEncoding::toUtf8(f.readAll()));
     f.close();
     const QJsonObject master = doc.object().value(QStringLiteral("master")).toObject();
 
@@ -939,7 +940,7 @@ void PlayListItem::loadJSONPlayfile() {
     QByteArray fileContent = f.readAll();
     f.close();
 
-    QJsonDocument doc = QJsonDocument::fromJson(fileContent);
+    QJsonDocument doc = QJsonDocument::fromJson(TextEncoding::toUtf8(fileContent));
     if (doc.isNull()) {
         qDebug() << QStringLiteral("Parsing C-play file failed: ") << filePath();
         return;
@@ -1110,7 +1111,7 @@ void PlayListItem::loadUniviewFDV() {
         qDebug() << QStringLiteral("Failed to open FDV file ") << filePath();
         return;
     }
-    QString fileContent = QString::fromUtf8(f.readAll());
+    QString fileContent = TextEncoding::decode(f.readAll());
     f.close();
 
     QStringList fileEntries = fileContent.split(QRegularExpression(QStringLiteral("[\r\n]")), Qt::SkipEmptyParts);

@@ -6,6 +6,7 @@
  */
 
 #include "qroperationconfig.h"
+#include "utf8path.h"
 #include <sgct/sgct.h>
 #include <fstream>
 #include <sstream>
@@ -18,7 +19,7 @@ QROperationConfig::QROperationConfig() {
 }
 
 bool QROperationConfig::loadFromFile(const std::string& filePath) {
-    std::ifstream file(filePath);
+    std::ifstream file(utf8Path(filePath));
     if (!file.is_open()) {
         return false;
     }

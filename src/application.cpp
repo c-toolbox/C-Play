@@ -28,6 +28,7 @@
 #include <capture/nodecaptureinventory.h>
 #include "utils/autosave.h"
 #include "utils/pathutils.h"
+#include "utils/textencoding.h"
 #include "utils/ytdlpresolver.h"
 
 #ifdef JACK_SUPPORT
@@ -1163,7 +1164,7 @@ QString Application::getFileContent(const QString &file) {
     if (!f.open(QIODevice::ReadOnly)) {
         return QStringLiteral("");
     }
-    QString content = QString::fromUtf8(f.readAll());
+    QString content = TextEncoding::decode(f.readAll());
     f.close();
     return content;
 }
@@ -1215,7 +1216,7 @@ QString Application::mpvOptionsPath(const QString &name, const QString &suffix) 
 QStringList Application::mpvConfigurations() {
     QStringList folders;
     const QDir rootDir(mpvConfRootPath());
-    for (const QString &folder : rootDir.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
+    for (const QString &folder : rootDir.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name | QDir::LocaleAware)) {
         if (QFileInfo::exists(rootDir.filePath(folder + QStringLiteral("/all.json"))))
             folders << folder;
     }

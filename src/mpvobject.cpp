@@ -35,6 +35,7 @@
 #include "utils/mediasizeprobe.h"
 #include "utils/nodemediafolder.h"
 #include "utils/pathutils.h"
+#include "utils/textencoding.h"
 #include <algorithm>
 #include <cmath>
 #include <format>
@@ -1472,7 +1473,7 @@ void MpvObject::loadMultiVideo(const QString &jsonPath, bool updateLastPlayedFil
                                         path.toStdString()));
         return;
     }
-    const std::string jsonContent = f.readAll().toStdString();
+    const std::string jsonContent = TextEncoding::toUtf8(f.readAll()).toStdString();
     f.close();
 
     // Parse to find master.file and optional parameters for the master preview playback
@@ -1943,7 +1944,7 @@ void MpvObject::loadJSONPlayList(const QString &file, bool updateLastPlayedFile)
     QByteArray fileContent = f.readAll();
     f.close();
 
-    QJsonDocument doc = QJsonDocument::fromJson(fileContent);
+    QJsonDocument doc = QJsonDocument::fromJson(TextEncoding::toUtf8(fileContent));
     if (doc.isNull()) {
         qDebug() << QStringLiteral("Parsing C-play playlist failed: ") << fileToLoad;
         return;
@@ -2047,7 +2048,7 @@ void MpvObject::loadUniviewPlaylist(const QString &file, bool updateLastPlayedFi
     if (!f.open(QIODevice::ReadOnly)) {
         return;
     }
-    QString fileContent = QString::fromUtf8(f.readAll());
+    QString fileContent = TextEncoding::decode(f.readAll());
     f.close();
 
     QStringList playListEntries = fileContent.split(QRegularExpression(QStringLiteral("[\r\n]")), Qt::SkipEmptyParts);
@@ -2985,7 +2986,7 @@ QString MpvObject::getReadableExternalConfiguration(const QString &folder) {
             if (!f.open(QIODevice::ReadOnly)) {
                 returnStr.append(QStringLiteral("Configuration file could not be opened\n"));
             }
-            returnStr.append(QString::fromUtf8(f.readAll()) + QStringLiteral("\n"));
+            returnStr.append(TextEncoding::decode(f.readAll()) + QStringLiteral("\n"));
             f.close();
         } else {
             returnStr.append(QStringLiteral("Configuration file was not found\n"));

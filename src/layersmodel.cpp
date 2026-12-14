@@ -14,6 +14,7 @@
 #include "slidesmodel.h"
 #include "subtitlesettings.h"
 #include "utils/pathutils.h"
+#include "utils/textencoding.h"
 #include "utils/texturesubdivision.h"
 #include "utils/streampageresolver.h"
 #include "utils/ytdlpresolver.h"
@@ -956,7 +957,7 @@ int LayersModel::addLayer(QString title, int type, QString filepath, int stereoM
             // Read JSON content and store it for sync to nodes
             QFile f(filepath);
             if (f.open(QIODevice::ReadOnly | QIODevice::Text)) {
-                const std::string jsonContent = f.readAll().toStdString();
+                const std::string jsonContent = TextEncoding::toUtf8(f.readAll()).toStdString();
                 f.close();
                 static_cast<MultiVideoLayer*>(newLayer)->setCompositionJson(jsonContent);
             }

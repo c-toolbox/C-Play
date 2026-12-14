@@ -7,6 +7,7 @@
 
 #include "multivideocomposer.h"
 #include "nodeidentityconfig.h"
+#include "textencoding.h"
 
 #include <QDir>
 #include <QFile>
@@ -183,7 +184,7 @@ QVariantMap MultiVideoComposer::load(const QString &path) const {
         result.insert(QStringLiteral("error"), tr("Cannot open '%1'.").arg(path));
         return result;
     }
-    const ojson doc = ojson::parse(f.readAll().toStdString(), nullptr, false);
+    const ojson doc = ojson::parse(TextEncoding::toUtf8(f.readAll()).toStdString(), nullptr, false);
     if (doc.is_discarded() || !doc.is_object()) {
         result.insert(QStringLiteral("error"), tr("'%1' is not valid JSON.").arg(path));
         return result;
@@ -375,7 +376,7 @@ QVariantMap MultiVideoComposer::loadNodes() const {
         result.insert(QStringLiteral("error"), tr("Cannot open '%1'.").arg(path));
         return result;
     }
-    const ojson doc = ojson::parse(f.readAll().toStdString(), nullptr, false);
+    const ojson doc = ojson::parse(TextEncoding::toUtf8(f.readAll()).toStdString(), nullptr, false);
     if (doc.is_discarded() || !doc.is_object() || !doc.contains("nodes") || !doc["nodes"].is_array()) {
         result.insert(QStringLiteral("ok"), false);
         result.insert(QStringLiteral("error"), tr("'%1' is not valid: it needs a \"nodes\" array.").arg(path));
@@ -432,7 +433,7 @@ QStringList MultiVideoComposer::nodeIdsFromNodesFile() const {
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly | QIODevice::Text))
         return ids;
-    const ojson doc = ojson::parse(f.readAll().toStdString(), nullptr, false);
+    const ojson doc = ojson::parse(TextEncoding::toUtf8(f.readAll()).toStdString(), nullptr, false);
     if (doc.is_discarded() || !doc.contains("nodes") || !doc["nodes"].is_array())
         return ids;
     for (const auto &n : doc["nodes"]) {

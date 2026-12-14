@@ -8,6 +8,7 @@
 #include "spoutlayer.h"
 #include <utils/streampathresolver.h>
 #include <utils/texturesubdivision.h>
+#include <utils/textencoding.h>
 #include <fmt/core.h>
 #include <sgct/opengl.h>
 #include <sgct/sgct.h>
@@ -58,7 +59,9 @@ std::vector<std::string> SpoutFinder::getSendersList() {
 		char SenderName[256];
 		for (int i = 0; i < nSenders; i++) {
 			m_spoutlibrary->GetSender(i, SenderName);
-			sendersList.push_back(SenderName);
+			// C-Play keeps names as UTF-8. A sender that wrote its name in the ANSI code page
+			// (Windows-1252, for example) is listed with its name read in that code page.
+			sendersList.push_back(TextEncoding::decode(QByteArray(SenderName)).toStdString());
 		}
 	}
 	return sendersList;

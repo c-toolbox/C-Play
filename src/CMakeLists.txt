@@ -8,7 +8,7 @@ set(CPLAY_VERSION_MAJOR 2)
 set(CPLAY_VERSION_MINOR 4)
 set(CPLAY_VERSION_PATCH 2)
 set(CPLAY_VERSION_PR_NAME "Beta")
-set(CPLAY_VERSION_PR_VERS 4)
+set(CPLAY_VERSION_PR_VERS 5)
 
 qt_add_executable(${TARGET_NAME})
 set_compile_options(${TARGET_NAME})
@@ -193,6 +193,8 @@ set(SOURCE_FILES
     utils/nodemediafolder.h
     utils/pathutils.cpp
     utils/pathutils.h
+    utils/textencoding.cpp
+    utils/textencoding.h
     utils/utf8path.h
     utils/streampathsconfig.cpp
     utils/streampathsconfig.h
@@ -413,6 +415,15 @@ target_sources(${TARGET_NAME}
 )
 if(WIN32)
     target_sources(${TARGET_NAME} PRIVATE ../data/images/icon.rc)
+    # UTF-8 as the process code page (Windows 10 1903 and later): narrow-string Windows and
+    # C runtime calls in C-Play and its libraries (SGCT mesh, blend and overlay paths among
+    # them) then accept paths with characters such as å, ä and ö.
+    if(MSVC)
+        # The linker merges it with the manifest it writes itself.
+        target_sources(${TARGET_NAME} PRIVATE ../data/windows/C-Play.manifest)
+    else()
+        target_sources(${TARGET_NAME} PRIVATE ../data/windows/manifest.rc)
+    endif()
 endif()
 
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} PREFIX "Cpp" FILES ${SOURCE_FILES}) 

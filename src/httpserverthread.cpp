@@ -88,6 +88,16 @@ void HttpServerThread::setupHttpServer() {
         httpServerConf = QJsonDocument::fromJson(httpServerConfFile.readAll()).object();
     runServer = httpServerConf.value(QStringLiteral("run")).toString() == QStringLiteral("yes");
     portServer = httpServerConf.value(QStringLiteral("port")).toInt(7007);
+    // Replies are UTF-8 (titles, names and paths can hold characters such as å, ä and ö).
+    // Without a charset, browsers and other clients may read text/plain in another encoding.
+    svr.set_post_routing_handler([](const httplib::Request &, httplib::Response &res) {
+        const std::string type = res.get_header_value("Content-Type");
+        if ((type.starts_with("text/") || type.starts_with("application/json") || type.starts_with("application/javascript"))
+            && type.find("charset") == std::string::npos) {
+            res.headers.erase("Content-Type");
+            res.set_header("Content-Type", type + "; charset=utf-8");
+        }
+    });
     // Register actions even when the HTTP listener is disabled. TCP dispatch uses
     // these same callbacks on the player thread, without a loopback HTTP request.
     {

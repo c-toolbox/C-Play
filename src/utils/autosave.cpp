@@ -41,7 +41,9 @@ QString filePathFor(const QString &source, const QString &fallbackName, const QS
         return QFileInfo(sourcePath).absoluteFilePath();
 
     QString name = sourcePath.isEmpty() ? fallbackName : QFileInfo(sourcePath).completeBaseName();
-    name.replace(QRegularExpression(QStringLiteral("[^\\w\\-]+")), QStringLiteral("_"));
+    // Letters such as å, ä and ö are kept (\w matches only ASCII without the Unicode option).
+    static const QRegularExpression unsafe(QStringLiteral("[^\\w\\-]+"), QRegularExpression::UseUnicodePropertiesOption);
+    name.replace(unsafe, QStringLiteral("_"));
     if (name.isEmpty())
         name = QStringLiteral("Untitled");
 

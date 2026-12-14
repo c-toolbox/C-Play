@@ -6,6 +6,7 @@
  */
 
 #include "streampathsconfig.h"
+#include "utf8path.h"
 #include <sgct/sgct.h>
 #include <filesystem>
 #include <fstream>
@@ -23,13 +24,13 @@ std::string StreamPathsConfig::findDefaultFilePath(const std::string& filename) 
     // launched from its install directory. To be robust against other working directories, also walk up from
     // the current directory looking for <dir>/data/predefined-streams.json (covers e.g. running from a build/ subfolder).
     std::vector<std::string> candidates;
-    candidates.push_back((std::filesystem::path("data") / filename).string());
+    candidates.push_back(pathToUtf8(std::filesystem::path("data") / utf8Path(filename)));
 
     try {
         namespace fs = std::filesystem;
         auto cur = fs::current_path();
         for (int i = 0; i < 6 && !cur.empty(); ++i) {
-            candidates.push_back((cur / "data" / filename).string());
+            candidates.push_back(pathToUtf8(cur / "data" / utf8Path(filename)));
             if (!cur.has_parent_path() || cur.parent_path() == cur)
                 break;
             cur = cur.parent_path();
@@ -38,7 +39,7 @@ std::string StreamPathsConfig::findDefaultFilePath(const std::string& filename) 
 
     for (const auto& c : candidates) {
         try {
-            if (std::filesystem::exists(c))
+            if (std::filesystem::exists(utf8Path(c)))
                 return c;
         } catch (...) {}
     }
@@ -47,7 +48,7 @@ std::string StreamPathsConfig::findDefaultFilePath(const std::string& filename) 
 
 bool StreamPathsConfig::loadFromFile(const std::string& filePath, const std::string& collection,
     const std::string& pathKey, const std::string& pathsKey) {
-    std::ifstream file(filePath);
+    std::ifstream file(utf8Path(filePath));
     if (!file.is_open()) {
         sgct::Log::Warning(std::format("StreamPathsConfig: cannot open file '{}'", filePath));
         m_loaded = false;

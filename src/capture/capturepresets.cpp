@@ -6,6 +6,7 @@
  */
 
 #include "capturepresets.h"
+#include "../utils/utf8path.h"
 #include <utils/nodeidentityconfig.h>
 #include <sgct/sgct.h>
 #include <chrono>
@@ -89,7 +90,7 @@ std::string CapturePresets::findDefaultFilePath() {
         namespace fs = std::filesystem;
         auto cur = fs::current_path();
         for (int i = 0; i < 6 && !cur.empty(); ++i) {
-            candidates.push_back((cur / "data" / "predefined-captures.json").string());
+            candidates.push_back(pathToUtf8(cur / "data" / "predefined-captures.json"));
             if (!cur.has_parent_path() || cur.parent_path() == cur)
                 break;
             cur = cur.parent_path();
@@ -98,7 +99,7 @@ std::string CapturePresets::findDefaultFilePath() {
 
     for (const auto& c : candidates) {
         try {
-            if (std::filesystem::exists(c))
+            if (std::filesystem::exists(utf8Path(c)))
                 return c;
         } catch (...) {}
     }
@@ -106,7 +107,7 @@ std::string CapturePresets::findDefaultFilePath() {
 }
 
 bool CapturePresets::loadFromFile(const std::string& filePath) {
-    std::ifstream file(filePath);
+    std::ifstream file(utf8Path(filePath));
     if (!file.is_open()) {
         sgct::Log::Warning(std::format("CapturePresets: cannot open file '{}'", filePath));
         return false;

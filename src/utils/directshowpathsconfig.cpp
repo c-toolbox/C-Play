@@ -6,6 +6,7 @@
  */
 
 #include "directshowpathsconfig.h"
+#include "utf8path.h"
 #include <sgct/sgct.h>
 #include <filesystem>
 #include <fstream>
@@ -40,7 +41,7 @@ std::string DirectShowPathsConfig::findDefaultFilePath() {
         namespace fs = std::filesystem;
         auto cur = fs::current_path();
         for (int i = 0; i < 6 && !cur.empty(); ++i) {
-            candidates.push_back((cur / "data" / "predefined-directshows.json").string());
+            candidates.push_back(pathToUtf8(cur / "data" / "predefined-directshows.json"));
             if (!cur.has_parent_path() || cur.parent_path() == cur)
                 break;
             cur = cur.parent_path();
@@ -49,7 +50,7 @@ std::string DirectShowPathsConfig::findDefaultFilePath() {
 
     for (const auto& c : candidates) {
         try {
-            if (std::filesystem::exists(c))
+            if (std::filesystem::exists(utf8Path(c)))
                 return c;
         } catch (...) {}
     }
@@ -57,7 +58,7 @@ std::string DirectShowPathsConfig::findDefaultFilePath() {
 }
 
 bool DirectShowPathsConfig::loadFromFile(const std::string& filePath) {
-    std::ifstream file(filePath);
+    std::ifstream file(utf8Path(filePath));
     if (!file.is_open()) {
         sgct::Log::Warning(std::format("DirectShowPathsConfig: cannot open file '{}'", filePath));
         m_loaded = false;
