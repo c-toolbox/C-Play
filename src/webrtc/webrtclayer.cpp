@@ -854,7 +854,7 @@ void WebRTCLayer::startSource() {
     } else if (nodeUsesRelay) {
         // The master's address comes from the SGCT cluster config; the node reaches the hub on
         // that host (see WebRtcHub).
-        source = new WebRtcRelayClient(sgct::ClusterManager::instance().masterAddress(),
+        source = new WebRtcRelayClient(sgct::ClusterManager::instance().serverAddress(),
                                        kWebRtcHubPort, layerId);
     } else {
         // Relay disabled: this node pulls its own copy of the stream directly.

@@ -180,7 +180,7 @@ public:
     QVariantList telemetryList() const;
 
     // Master-side decode of node telemetry packets (runs on SGCT's network thread).
-    void handleNodeData(void *data, int length, int packageId, int clientIndex);
+    void handleNodeData(const void *data, int length, int packageId, int clientIndex);
 
     // Master-side DataTransfer connection status changes (runs on SGCT's network thread).
     void handleNodeStatus(bool connected, int clientIndex);

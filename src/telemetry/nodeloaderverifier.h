@@ -74,7 +74,7 @@ public:
     NodeLoaderVerifier &operator=(NodeLoaderVerifier &&) = delete;
 
     // Master-side decode of node load-failure packets (runs on SGCT's network thread).
-    void handleNodeData(void *data, int length, int packageId, int clientIndex);
+    void handleNodeData(const void *data, int length, int packageId, int clientIndex);
 
     // DataTransfer connection status changes (runs on SGCT's network thread). On the master a
     // disconnect drops that node's failures immediately; on a node a reconnect resets the dedupe

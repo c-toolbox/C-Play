@@ -258,11 +258,11 @@ bool ConfigModel::isMasterAddressNode(int nodeIndex) const {
     if (!m_loaded || nodeIndex < 0 || static_cast<size_t>(nodeIndex) >= m_cluster.nodes.size())
         return false;
     // An empty master address matches no node (same as SGCT's address matching).
-    if (m_cluster.masterAddress.empty())
+    if (m_cluster.serverAddress.empty())
         return false;
     // Hostnames are case-insensitive; compare accordingly.
     return QString::fromStdString(m_cluster.nodes[static_cast<size_t>(nodeIndex)].address)
-               .compare(QString::fromStdString(m_cluster.masterAddress), Qt::CaseInsensitive) == 0;
+               .compare(QString::fromStdString(m_cluster.serverAddress), Qt::CaseInsensitive) == 0;
 }
 
 bool ConfigModel::countsAsNodeWindow(int nodeIndex) const {
@@ -320,11 +320,7 @@ QString ConfigModel::configFile() const {
 }
 
 QString ConfigModel::masterAddress() const {
-    return QString::fromStdString(m_cluster.masterAddress);
-}
-
-bool ConfigModel::debugLog() const {
-    return m_cluster.debugLog.value_or(false);
+    return QString::fromStdString(m_cluster.serverAddress);
 }
 
 bool ConfigModel::firmSync() const {

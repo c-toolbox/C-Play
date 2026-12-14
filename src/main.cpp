@@ -257,7 +257,7 @@ static void keepNodeWindowsComposed(bool startup);
 #endif // WIN32
 
 static void initOGL(GLFWwindow *) {
-    if (Engine::instance().isMaster())
+    if (Engine::instance().isServer())
         return;
 
 #ifdef WIN32
@@ -305,7 +305,7 @@ static void initOGL(GLFWwindow *) {
 }
 
 static void preSync() {
-    if (!Engine::instance().isMaster()) {
+    if (!Engine::instance().isServer()) {
         // SGCT calls preSync right after the swap: the time the last frame became visible, from
         // which audio to master measures the latency of the node's video.
         nodeaudio::ClusterClock::instance().onSwap();
@@ -1501,10 +1501,10 @@ static bool updateMasterNdiLayer(const glm::vec3 &rotXYZ, const glm::vec3 &trans
 static void postSyncPreDraw() {
     // The master asks the nodes to close through the sync frame (terminateNodes) and, when a
     // DataTransfer connection exists, also with a quit command on that channel.
-    const bool quitRequested = !Engine::instance().isMaster() && NodeShutdownCoordinator::isReady() &&
+    const bool quitRequested = !Engine::instance().isServer() && NodeShutdownCoordinator::isReady() &&
                                NodeShutdownCoordinator::instance().quitRequested();
     if (SyncHelper::instance().variables.terminateNodes || quitRequested) {
-        if (!Engine::instance().isMaster()) {
+        if (!Engine::instance().isServer()) {
             // Tell the master this node is on its way out; "closed" follows from cleanup().
             if (NodeShutdownCoordinator::isReady())
                 NodeShutdownCoordinator::instance().reportClosing();
@@ -1517,7 +1517,7 @@ static void postSyncPreDraw() {
         return;
 
     // Apply synced commands
-    if (!Engine::instance().isMaster()) {
+    if (!Engine::instance().isServer()) {
         const bool generalLoggingEnabled = SyncHelper::instance().variables.generalLoggingEnabled.load();
         if (!nodeGeneralLoggingInitialized || generalLoggingEnabled != nodeGeneralLoggingApplied) {
             nodeGeneralLoggingInitialized = true;
@@ -2009,7 +2009,7 @@ static void postSyncPreDraw() {
         layerRender->updateMeshes(SyncHelper::instance().variables.radius, SyncHelper::instance().variables.fov);
     }
 
-    if (Engine::instance().isMaster()) {
+    if (Engine::instance().isServer()) {
         return;
     }
 
@@ -2084,7 +2084,7 @@ static void drawSyncTestPattern(const RenderData &data, SyncTestPattern::Mode mo
 }
 
 static void draw(const RenderData &data) {
-    if (shuttingDown || Engine::instance().isMaster() || !layerRender)
+    if (shuttingDown || Engine::instance().isServer() || !layerRender)
         return;
 
     glDisable(GL_DEPTH_TEST);
@@ -2181,7 +2181,7 @@ static void countSyncTestLateFrames() {
 }
 
 static void postDraw() {
-    if (shuttingDown || Engine::instance().isMaster() || !layerRender)
+    if (shuttingDown || Engine::instance().isServer() || !layerRender)
         return;
 
     throttleWhileHidden();
@@ -2265,11 +2265,11 @@ static void postDraw() {
 static void cleanup() {
     shuttingDown = true;
 
-    if (Engine::instance().isMaster()) {
+    if (Engine::instance().isServer()) {
         SyncHelper::instance().variables.terminateNodes = true;
     }
 
-    if (!Engine::instance().isMaster()) {
+    if (!Engine::instance().isServer()) {
         if (layerRender)
             layerRender->clearLayers();
 
@@ -2328,7 +2328,9 @@ static void cleanup() {
 // the events are dropped, which is harmless: the master re-broadcasts its enable command
 // every sweep tick (so nodes pick up late) and node rows/online state are rebuilt from
 // subsequent telemetry packets and status changes.
-static void dataTransferDecode(void* data, int length, int packageId, int clientIndex) {
+static void dataTransferDecode(std::span<const std::byte> packet, int packageId, int clientIndex) {
+    const void* data = packet.data();
+    const int length = static_cast<int>(packet.size());
     if (NodeTelemetryManager::isReady())
         NodeTelemetryManager::instance().handleNodeData(data, length, packageId, clientIndex);
     // Both consumers share the DataTransfer channel and discriminate by packet content:
@@ -2386,6 +2388,36 @@ int main(int argc, char *argv[]) {
 #else
     arg.assign(argv + 1, argv + argc);
 #endif
+    // C-Play handles --loglevel itself (it accepts "warn", and the level is synced to the
+    // nodes and used by --logfile). SGCT's parser also consumes --loglevel, so take it out
+    // of the arguments before SGCT sees them.
+    for (size_t i = 0; i < arg.size();) {
+        if (arg[i] != "--loglevel") {
+            i++;
+            continue;
+        }
+        if (i + 1 >= arg.size()) {
+            arg.erase(arg.begin() + i);
+            break;
+        }
+        // Valid log levels: error warn info debug
+        const std::string level = arg[i + 1];
+        if (level == "error") {
+            Log::instance().setNotifyLevel(Log::Level::Error);
+            logLevel = level;
+        } else if (level == "warn") {
+            Log::instance().setNotifyLevel(Log::Level::Warning);
+            logLevel = level;
+        } else if (level == "info") {
+            Log::instance().setNotifyLevel(Log::Level::Info);
+            logLevel = level;
+        } else if (level == "debug") {
+            Log::instance().setNotifyLevel(Log::Level::Debug);
+            logLevel = level;
+        }
+        SyncHelper::instance().configuration.logLevel = level;
+        arg.erase(arg.begin() + i, arg.begin() + i + 2);
+    }
     Configuration config = parseArguments(arg);
     clusterConfig = loadCluster(config.configFilename);
     if (!clusterConfig.success) {
@@ -2398,6 +2430,11 @@ int main(int argc, char *argv[]) {
     // cluster JSONs. Both the master and the nodes run this same code on the same JSON, so
     // both sides agree on the port. An explicit port in the config always wins.
     for (auto& node : clusterConfig.nodes) {
+        // SGCT used to wait for vsync unless the config set settings.display.swapinterval to
+        // 0; it now has a per-node "vsync" that defaults to off. Keep vsync on for configs that
+        // do not say otherwise, so node video does not tear.
+        if (!node.vsync.has_value())
+            node.vsync = true;
         if (!node.dataTransferPort.has_value() && node.port > 0) {
             node.dataTransferPort = static_cast<uint16_t>(node.port + 1000);
             Log::Info(std::format("Node telemetry: defaulting DataTransfer port {} for node {}",
@@ -2437,25 +2474,6 @@ int main(int argc, char *argv[]) {
         } else if (arg[i] == "--allowDirectRendering") {
             allowDirectRendering = true;
             arg.erase(arg.begin() + i);
-        } else if (arg[i] == "--loglevel") {
-            if (i + 1 >= arg.size()) { i++; continue; }
-            // Valid log levels: error warn info debug
-            std::string level = arg[i + 1];
-            if (level == "error") {
-                Log::instance().setNotifyLevel(Log::Level::Error);
-                logLevel = level;
-            } else if (level == "warn") {
-                Log::instance().setNotifyLevel(Log::Level::Warning);
-                logLevel = level;
-            } else if (level == "info") {
-                Log::instance().setNotifyLevel(Log::Level::Info);
-                logLevel = level;
-            } else if (level == "debug") {
-                Log::instance().setNotifyLevel(Log::Level::Debug);
-                logLevel = level;
-            }
-            SyncHelper::instance().configuration.logLevel = level;
-            arg.erase(arg.begin() + i, arg.begin() + i + 2);
         } else if (arg[i] == "--logfile") {
             if (i + 1 >= arg.size()) { i++; continue; }
             std::string logFileName = arg[i + 1]; // for instance, either "log_master.txt" or "log_client.txt"
@@ -2569,7 +2587,7 @@ int main(int argc, char *argv[]) {
     // Give the node windows the C-Play icon. On Windows GLFW already uses the GLFW_ICON
     // resource (data/images/icon.rc) as the window class icon. Not supported on Wayland/macOS,
     // where GLFW ignores the call.
-    if (!Engine::instance().isMaster()) {
+    if (!Engine::instance().isServer()) {
         const QImage source(QStringLiteral(":/C_play_transparent.png"));
         if (!source.isNull()) {
             std::vector<QImage> images;
@@ -2594,7 +2612,7 @@ int main(int argc, char *argv[]) {
     // whether it is the master, so ConfigModel can exclude the master's own (hidden, never
     // faded) windows from the node window statistics.
     ConfigModel::instance().setRuntimeRole(ClusterManager::instance().thisNodeId(),
-                                           Engine::instance().isMaster());
+                                           Engine::instance().isServer());
 
     // Note: NodeTelemetryManager is deliberately NOT created here. It is a QObject and must
     // come into existence only after QApplication does - Application's constructor creates it
@@ -2606,7 +2624,7 @@ int main(int argc, char *argv[]) {
     mdk::SetGlobalOption("MDK_KEY", "12BAA3C8BD1AEF74F0FAD1DFDE693AA49BCEB95A7E518F74D43C6A5A4D225882D44A101B825B82DA6F43EFCCD6D0B12148AC64B0DF4CCF37AF7720E1D743520FED455C3742E5108B0F052E202196C55B9BCEBF195301E315AD5789DF2AC4E297D3E645BAA12123255B87840EAC02FE103A3CFADFDCFFCE24BAE3B935C543520F");
 #endif
 
-    if (Engine::instance().isMaster()) {
+    if (Engine::instance().isServer()) {
         if (!ClusterManager::instance().ignoreSync() || ClusterManager::instance().numberOfNodes() > 1) {
             if (!NetworkManager::instance().areAllNodesConnected()) {
                 Engine::destroy();

@@ -32,7 +32,9 @@ start C-Play.exe --config master_and_node_simple.json --local 0
 start C-Play.exe --config master_and_node_simple.json --local 1 --client
 ```
 
-In a real installation, set `masteraddress` and the `address` of every node to the IP addresses of the computers. Each computer then starts C-Play with only `--config <file>`, and SGCT finds out which node it is from its IP address. All computers must use the same configuration file.
+In a real installation, set `serveraddress` and the `address` of every node to the IP addresses of the computers. Each computer then starts C-Play with only `--config <file>`, and SGCT finds out which node it is from its IP address. All computers must use the same configuration file.
+
+Configuration files of version 1, which name the master with `masteraddress`, still work: SGCT converts them when they are loaded. Nodes wait for the vertical sync of their displays unless the node sets `"vsync": false`.
 
 ## Communication between master and nodes
 
@@ -55,8 +57,8 @@ An installation has three computers: the master, where the pilot works, at `192.
 
 ```json
 {
-  "version": 1,
-  "masteraddress": "192.168.1.10",
+  "version": 2,
+  "serveraddress": "192.168.1.10",
   "nodes": [
     {
       "address": "192.168.1.10",
@@ -80,7 +82,7 @@ An installation has three computers: the master, where the pilot works, at `192.
 }
 ```
 
-Every node opens two TCP connections to `masteraddress`, one on its own `port` and one on its own `datatransferport`. The master listens on all four ports:
+Every node opens two TCP connections to `serveraddress`, one on its own `port` and one on its own `datatransferport`. The master listens on all four ports:
 
 | Computer | Connects to | Connection | Direction of the data |
 |:---|:---|:---|:---|

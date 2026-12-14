@@ -218,7 +218,7 @@ bool NodeTelemetryManager::isReady() noexcept {
 
 NodeTelemetryManager::NodeTelemetryManager(QObject* parent)
     : QObject(parent)
-    , m_isMaster(sgct::Engine::instance().isMaster())
+    , m_isMaster(sgct::Engine::instance().isServer())
     , m_displayProbe(std::make_unique<DisplaySyncProbe>()) {
 }
 
@@ -775,7 +775,7 @@ void NodeTelemetryManager::broadcastEnableCommand() {
     if (s_telemetryShutdown.load(std::memory_order_acquire))
         return;
     auto& nm = sgct::NetworkManager::instance();
-    nm.transferData(s.data(), static_cast<int>(s.size()), m_packageCounter.fetch_add(1));
+    nm.transferData(std::as_bytes(std::span(s)), m_packageCounter.fetch_add(1));
 }
 
 bool NodeTelemetryManager::handleCommandPacket(const void* data, int length) {
@@ -798,7 +798,7 @@ bool NodeTelemetryManager::handleCommandPacket(const void* data, int length) {
     }
 }
 
-void NodeTelemetryManager::handleNodeData(void* data, int length, int /*packageId*/, int clientIndex) {
+void NodeTelemetryManager::handleNodeData(const void* data, int length, int /*packageId*/, int clientIndex) {
     if (!data || length <= 0)
         return;
 
@@ -1271,7 +1271,7 @@ void NodeTelemetryManager::collectAndSend(const std::vector<std::shared_ptr<Base
     const std::string s = root.dump();
     try {
         sgct::NetworkManager::instance().transferData(
-            s.data(), static_cast<int>(s.size()), m_packageCounter.fetch_add(1));
+            std::as_bytes(std::span(s)), m_packageCounter.fetch_add(1));
     } catch (...) {
         // transferData may throw if the connection is down; the sweep timer ages us out.
     }

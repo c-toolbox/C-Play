@@ -103,7 +103,7 @@ bool NodeShutdownCoordinator::isReady() noexcept {
 
 NodeShutdownCoordinator::NodeShutdownCoordinator(QObject *parent)
     : QObject(parent)
-    , m_isMaster(sgct::Engine::instance().isMaster()) {
+    , m_isMaster(sgct::Engine::instance().isServer()) {
     if (m_isMaster) {
         m_timer = new QTimer(this);
         m_timer->setInterval(kTickMs);
@@ -115,7 +115,7 @@ NodeShutdownCoordinator::NodeShutdownCoordinator(QObject *parent)
 // Network callbacks (network threads)
 // ---------------------------------------------------------------------------
 
-void NodeShutdownCoordinator::handleData(void *data, int length, int clientIndex) {
+void NodeShutdownCoordinator::handleData(const void *data, int length, int clientIndex) {
     if (!data || length <= 0)
         return;
 
@@ -213,8 +213,7 @@ void NodeShutdownCoordinator::sendQuit() {
     cmd["kind"] = kKindQuit;
     const std::string s = cmd.dump();
     try {
-        sgct::NetworkManager::instance().transferData(s.data(), static_cast<int>(s.size()),
-                                                      m_packageCounter.fetch_add(1));
+        sgct::NetworkManager::instance().transferData(std::as_bytes(std::span(s)), m_packageCounter.fetch_add(1));
     } catch (...) {
         // A connection that drops while sending: the node is closing anyway.
     }
@@ -374,8 +373,7 @@ void NodeShutdownCoordinator::sendNodeState(const char *state) {
     const std::string s = root.dump();
     try {
         // Only sent while connected; the master counts a dropped connection as closed too.
-        sgct::NetworkManager::instance().transferData(s.data(), static_cast<int>(s.size()),
-                                                      m_packageCounter.fetch_add(1));
+        sgct::NetworkManager::instance().transferData(std::as_bytes(std::span(s)), m_packageCounter.fetch_add(1));
     } catch (...) {
     }
 }

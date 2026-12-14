@@ -89,10 +89,10 @@ private:
     int m_fontSize;
     int m_alignment;
     std::string m_colorHex;
-    sgct::vec4 m_color;
+    glm::vec4 m_color;
     bool m_backgroundEnabled = false;
     std::string m_backgroundColorHex = "#000000";
-    sgct::vec4 m_backgroundColor{ 0.f, 0.f, 0.f, 1.f };
+    glm::vec4 m_backgroundColor{ 0.f, 0.f, 0.f, 1.f };
     bool m_centerVertically = false;
     bool m_fitToTexture = false;
     std::atomic_bool m_renderDirty{false};

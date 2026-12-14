@@ -50,7 +50,7 @@ public:
     NodeCaptureInventory &operator=(const NodeCaptureInventory &) = delete;
 
     // SGCT network threads.
-    void handleData(void *data, int length, int clientIndex);
+    void handleData(const void *data, int length, int clientIndex);
     void handleStatus(bool connected, int clientIndex);
 
     // Master, GUI thread: asks all nodes to report their inputs now.

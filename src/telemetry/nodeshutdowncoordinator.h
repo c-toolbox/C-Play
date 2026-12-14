@@ -61,7 +61,7 @@ public:
     NodeShutdownCoordinator &operator=(NodeShutdownCoordinator &&) = delete;
 
     // SGCT DataTransfer callbacks (network threads).
-    void handleData(void *data, int length, int clientIndex);
+    void handleData(const void *data, int length, int clientIndex);
     void handleStatus(bool connected, int clientIndex);
 
     // Master, GUI thread: sends the quit command and starts tracking the nodes. Returns false

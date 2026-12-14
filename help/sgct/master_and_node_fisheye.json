@@ -1,6 +1,6 @@
 {
-  "version": 1,
-  "masteraddress": "127.0.0.1",
+  "version": 2,
+  "serveraddress": "127.0.0.1",
   "users": [
     {
       "eyeseparation": 0.06,
@@ -78,7 +78,7 @@
                 "type": "FisheyeProjection",
                 "fov": 165.0,
                 "quality": "medium",
-                "tilt": 27.0,
+                "orientation": { "pitch": -27.0, "yaw": 0.0, "roll": 0.0 },
                 "background": { "r": 0.1, "g": 0.1, "b": 0.1, "a": 1.0 }
               }
             }

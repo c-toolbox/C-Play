@@ -78,7 +78,7 @@ bool NodeCaptureInventory::isReady() noexcept {
 
 NodeCaptureInventory::NodeCaptureInventory(QObject *parent)
     : QObject(parent)
-    , m_isMaster(sgct::Engine::instance().isMaster()) {
+    , m_isMaster(sgct::Engine::instance().isServer()) {
     if (!m_isMaster)
         m_worker = std::thread(&NodeCaptureInventory::workerLoop, this);
 }
@@ -109,7 +109,7 @@ void NodeCaptureInventory::requestFromNodes() {
     cmd["kind"] = kKindRequest;
     const std::string s = cmd.dump();
     try {
-        sgct::NetworkManager::instance().transferData(s.data(), static_cast<int>(s.size()), m_packageCounter.fetch_add(1));
+        sgct::NetworkManager::instance().transferData(std::as_bytes(std::span(s)), m_packageCounter.fetch_add(1));
     } catch (...) {
         // A node connection is down; it reports again when it reconnects.
     }
@@ -206,7 +206,7 @@ bool NodeCaptureInventory::captureSize(const std::string &role, const std::strin
 // Both sides (network threads)
 // ---------------------------------------------------------------------------
 
-void NodeCaptureInventory::handleData(void *data, int length, int clientIndex) {
+void NodeCaptureInventory::handleData(const void *data, int length, int clientIndex) {
     if (!data || length <= 0)
         return;
     json root;
@@ -524,8 +524,7 @@ void NodeCaptureInventory::sendLayerStatus(const std::vector<std::shared_ptr<Bas
         return;
     m_statusForceSend.store(false);
     try {
-        sgct::NetworkManager::instance().transferData(payload.data(), static_cast<int>(payload.size()),
-                                                      m_packageCounter.fetch_add(1));
+        sgct::NetworkManager::instance().transferData(std::as_bytes(std::span(payload)), m_packageCounter.fetch_add(1));
         m_lastStatusPayload = payload;
     } catch (...) {
         m_statusForceSend.store(true); // connection down - retry next interval
@@ -545,8 +544,7 @@ void NodeCaptureInventory::sendPending() {
     }
     m_forceSend.store(false);
     try {
-        sgct::NetworkManager::instance().transferData(payload.data(), static_cast<int>(payload.size()),
-                                                      m_packageCounter.fetch_add(1));
+        sgct::NetworkManager::instance().transferData(std::as_bytes(std::span(payload)), m_packageCounter.fetch_add(1));
     } catch (...) {
         m_forceSend.store(true); // connection down - retry next frame
     }

@@ -101,7 +101,7 @@ bool NodeLoaderVerifier::isReady() noexcept {
 
 NodeLoaderVerifier::NodeLoaderVerifier(QObject* parent)
     : QObject(parent)
-    , m_isMaster(sgct::Engine::instance().isMaster()) {
+    , m_isMaster(sgct::Engine::instance().isServer()) {
     if (m_isMaster) {
         // Always-on expiry sweep: drops failures of nodes that went silent (offline/restart).
         m_sweepTimer = new QTimer(this);
@@ -116,7 +116,7 @@ NodeLoaderVerifier::NodeLoaderVerifier(QObject* parent)
 // Master side
 // ---------------------------------------------------------------------------
 
-void NodeLoaderVerifier::handleNodeData(void* data, int length, int /*packageId*/, int clientIndex) {
+void NodeLoaderVerifier::handleNodeData(const void* data, int length, int /*packageId*/, int clientIndex) {
     if (!data || length <= 0 || !m_isMaster)
         return; // nodes never receive load-failure packets
 
@@ -513,7 +513,7 @@ void NodeLoaderVerifier::collectAndSend(const std::vector<std::shared_ptr<BaseLa
         const std::string s = root.dump();
         try {
             sgct::NetworkManager::instance().transferData(
-                s.data(), static_cast<int>(s.size()), m_packageCounter.fetch_add(1));
+                std::as_bytes(std::span(s)), m_packageCounter.fetch_add(1));
             return true;
         } catch (...) {
             // transferData may throw if the connection is down - retry on the next tick.
@@ -566,7 +566,7 @@ void NodeLoaderVerifier::reportMainVideo(int loadId, MpvLayer::LoadProgress prog
     const std::string s = root.dump();
     try {
         sgct::NetworkManager::instance().transferData(
-            s.data(), static_cast<int>(s.size()), m_packageCounter.fetch_add(1));
+            std::as_bytes(std::span(s)), m_packageCounter.fetch_add(1));
     } catch (...) {
         return; // retried on the next frame
     }
@@ -595,7 +595,7 @@ bool NodeLoaderVerifier::reportSeek(int seekId) {
     const std::string s = root.dump();
     try {
         sgct::NetworkManager::instance().transferData(
-            s.data(), static_cast<int>(s.size()), m_packageCounter.fetch_add(1));
+            std::as_bytes(std::span(s)), m_packageCounter.fetch_add(1));
     } catch (...) {
         return false; // retried on the next frame
     }

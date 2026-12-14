@@ -62,7 +62,7 @@ TextLayer::TextLayer() {
     m_fontSize = 64;
     m_alignment = 1; // Center
     m_colorHex = "#FFFFFF";
-    m_color = sgct::vec4{ 1.f, 1.f, 1.f, 1.f };
+    m_color = glm::vec4{ 1.f, 1.f, 1.f, 1.f };
     renderData.width = 1280;
     renderData.height = 720;
     setGridMode(BaseLayer::GridMode::Plane);
@@ -195,11 +195,8 @@ void TextLayer::updateFrame() {
                 orthoMatrix,
                 glm::vec3(offset.x + ffd.pos.x, offset.y + ffd.pos.y, offset.z)
             );
-            glm::mat4 scale = glm::scale(trans, glm::vec3(ffd.size.x, ffd.size.y, 1.f));
-            sgct::mat4 s;
-            std::memcpy(&s, glm::value_ptr(scale), sizeof(sgct::mat4));
-
-            sgct::text::FontManager::instance().bindShader(s, m_color, 0);
+            const glm::mat4 scale = glm::scale(trans, glm::vec3(ffd.size.x, ffd.size.y, 1.f));
+            sgct::text::FontManager::instance().bindShader(scale, m_color, 0);
 
             glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
 
@@ -338,7 +335,7 @@ void TextLayer::setBackground(bool enabled, std::string hex, float r, float g, f
         return;
     m_backgroundEnabled = enabled;
     m_backgroundColorHex = hex;
-    m_backgroundColor = sgct::vec4{ r, g, b, 1.f };
+    m_backgroundColor = glm::vec4{ r, g, b, 1.f };
     m_renderDirty = true;
     setNeedSync();
 }
@@ -405,7 +402,7 @@ void TextLayer::decodeTypeProperties(const std::vector<std::byte>& data, unsigne
     sgct::deserializeObject(data, pos, m_color.z);
     sgct::deserializeObject(data, pos, renderData.width);
     sgct::deserializeObject(data, pos, renderData.height);
-    const sgct::vec4 previousBackground = m_backgroundColor;
+    const glm::vec4 previousBackground = m_backgroundColor;
     const bool previousEnabled = m_backgroundEnabled;
     sgct::deserializeObject(data, pos, m_backgroundEnabled);
     sgct::deserializeObject(data, pos, m_backgroundColor.x);

@@ -468,7 +468,7 @@ void SyncTestPattern::draw(const sgct::RenderData &data, Mode mode, uint32_t fra
         return;
 
     // The dome is tilted the same way as dome video (see LayersRenderer::renderLayer()).
-    const glm::mat4 mvp = glm::make_mat4(data.modelViewProjectionMatrix.values.data());
+    const glm::mat4 mvp = data.modelViewProjectionMatrix;
     const glm::mat4 tilt = glm::rotate(glm::mat4(1.f), glm::radians(-domeTiltDegrees), glm::vec3(1.f, 0.f, 0.f));
     const glm::mat4 invMvp = glm::inverse(mvp * tilt);
 

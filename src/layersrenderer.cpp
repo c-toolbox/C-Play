@@ -571,8 +571,8 @@ void LayersRenderer::renderLayer(const sgct::RenderData& data, const BaseLayer* 
             glUniform1i(sv->EACStereoscopicModeLoc, 0);
         }
 
-        const sgct::mat4 mvp = data.modelViewProjectionMatrix;
-        glm::mat4 MVP_transformed = glm::translate(glm::make_mat4(mvp.values.data()), trans);
+        const glm::mat4 mvp = data.modelViewProjectionMatrix;
+        glm::mat4 MVP_transformed = glm::translate(mvp, trans);
 
         glm::mat4 MVP_transformed_rot = MVP_transformed;
         MVP_transformed_rot = glm::rotate(MVP_transformed_rot, glm::radians(rot.z), glm::vec3(0.0f, 0.0f, 1.0f));        // roll
@@ -609,8 +609,8 @@ void LayersRenderer::renderLayer(const sgct::RenderData& data, const BaseLayer* 
     else if (layer->gridMode() == 3) {
         glEnable(GL_CULL_FACE);
 
-        const sgct::mat4 mvp = data.modelViewProjectionMatrix;
-        glm::mat4 MVP_transformed = glm::translate(glm::make_mat4(mvp.values.data()), trans);
+        const glm::mat4 mvp = data.modelViewProjectionMatrix;
+        glm::mat4 MVP_transformed = glm::translate(mvp, trans);
 
         glm::mat4 MVP_transformed_rot = MVP_transformed;
         MVP_transformed_rot = glm::rotate(MVP_transformed_rot, glm::radians(rot.z), glm::vec3(0.0f, 0.0f, 1.0f)); // roll
@@ -682,8 +682,8 @@ void LayersRenderer::renderLayer(const sgct::RenderData& data, const BaseLayer* 
         sv->meshMaskLocs.apply(setter, anim, 2.f, fx);
         glUniform1i(sv->meshFlipYLoc, (layer->renderFlipY() ? 1 : 0));
 
-        const sgct::mat4 mvp = data.modelViewProjectionMatrix;
-        glm::mat4 MVP_transformed_rot = glm::translate(glm::make_mat4(mvp.values.data()), trans);
+        const glm::mat4 mvp = data.modelViewProjectionMatrix;
+        glm::mat4 MVP_transformed_rot = glm::translate(mvp, trans);
         const bool fisheyeCrop = layer->fisheyeCropActive() && cropMesh;
         if (fisheyeCrop) {
             // The crop mesh is aimed by the crop's own orientation, in the tilted dome frame.
@@ -734,14 +734,14 @@ void LayersRenderer::renderLayer(const sgct::RenderData& data, const BaseLayer* 
 
         // Include the SGCT scene transform (config "scene": offset/orientation/scale), as the
         // dome and sphere grids do, so planes stay in the same frame as dome content.
-        const sgct::mat4 mvp = data.modelViewProjectionMatrix;
+        const glm::mat4 mvp = data.modelViewProjectionMatrix;
 
         if (layer->circularPlaneActive()) {
             const_cast<BaseLayer*>(layer)->updatePlane();
             const auto mapping = layer->circularMapping();
             const auto copies = cplay::circular::copies(layer->circularPlaneModel(), layer->planeActualSize(), mapping.widthCm);
             const glm::mat4 tilt = glm::rotate(glm::mat4(1.f), glm::radians(-angle), glm::vec3(1, 0, 0));
-            const glm::mat4 vp = glm::make_mat4(mvp.values.data());
+            const glm::mat4 vp = mvp;
             GLboolean previous[4];
             for (int i = 0; i < 4; ++i) { previous[i] = glIsEnabled(GL_CLIP_DISTANCE0 + i); glEnable(GL_CLIP_DISTANCE0 + i); }
             glUniform1f(glGetUniformLocation(sv->meshPrg->id(), "circularHalfWidth"), float(mapping.widthCm / 200.0));
@@ -767,7 +767,7 @@ void LayersRenderer::renderLayer(const sgct::RenderData& data, const BaseLayer* 
             if (layer->animActive() && anim.scale != 1.f)
                 planeTransform = glm::scale(planeTransform, glm::vec3(anim.scale, anim.scale, 1.f));
 
-            planeTransform = glm::make_mat4(mvp.values.data()) * planeTransform;
+            planeTransform = mvp * planeTransform;
             glUniformMatrix4fv(sv->meshMatrixLoc, 1, GL_FALSE, &planeTransform[0][0]);
 
             layer->drawPlane();

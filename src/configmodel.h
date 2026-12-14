@@ -158,7 +158,6 @@ class ConfigModel final : public QObject {
     Q_PROPERTY(QString configFile READ configFile NOTIFY clusterChanged)
     Q_PROPERTY(QString masterAddress READ masterAddress NOTIFY clusterChanged)
     Q_PROPERTY(int numberOfNodes READ numberOfNodes NOTIFY clusterChanged)
-    Q_PROPERTY(bool debugLog READ debugLog NOTIFY clusterChanged)
     Q_PROPERTY(bool firmSync READ firmSync NOTIFY clusterChanged)
 
     // --- Window statistics over the node windows (nodes whose address equals the
@@ -228,7 +227,6 @@ public:
     // --- Property readers ---
     QString configFile() const;
     QString masterAddress() const;
-    bool debugLog() const;
     bool firmSync() const;
     int nodeCount() const;
     int nodeWindowCount() const;

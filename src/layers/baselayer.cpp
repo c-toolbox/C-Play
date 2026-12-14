@@ -916,7 +916,7 @@ std::shared_ptr<nodeaudio::NodeAudioSender> BaseLayer::audioToMasterSender() {
     std::lock_guard<std::mutex> lock(m_audioToMasterMutex);
     if (!m_audioToMasterSender)
         m_audioToMasterSender = std::make_shared<nodeaudio::NodeAudioSender>(identifier(),
-                                                                             sgct::ClusterManager::instance().masterAddress());
+                                                                             sgct::ClusterManager::instance().serverAddress());
     return m_audioToMasterSender;
 }
 
@@ -2762,7 +2762,7 @@ std::string groupForLayer(const std::string &baseGroup, uint32_t identifier) {
 
 std::string masterInterfaceAddress() {
     static const std::string address = [] {
-        const std::string resolved = NodeStreamSocket::resolveIPv4(sgct::ClusterManager::instance().masterAddress());
+        const std::string resolved = NodeStreamSocket::resolveIPv4(sgct::ClusterManager::instance().serverAddress());
         return NodeStreamSocket::isLoopbackAddress(resolved) ? std::string() : resolved;
     }();
     return address;

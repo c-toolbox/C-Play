@@ -745,7 +745,7 @@ QString Application::version() {
 }
 
 void Application::sendQuitToNodes() {
-    if (sgct::Engine::instance().isMaster()) {
+    if (sgct::Engine::instance().isServer()) {
         SyncHelper::instance().variables.terminateNodes = true;
         // Never block the GUI thread for good if a connection does not drop.
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
@@ -757,7 +757,7 @@ void Application::sendQuitToNodes() {
 }
 
 bool Application::beginNodeShutdown() {
-    if (!sgct::Engine::instance().isMaster())
+    if (!sgct::Engine::instance().isServer())
         return false;
     if (!NodeShutdownCoordinator::instance().beginShutdown())
         return false;
