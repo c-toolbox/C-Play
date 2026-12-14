@@ -580,7 +580,14 @@ void LayersModel::setReferencedLayers(const QVector<LayerReference> &refs) {
         same = refs[i].layer == m_refs[i].layer && refs[i].owner == m_refs[i].owner
             && refs[i].slideOffset == m_refs[i].slideOffset && refs[i].ownerLayerIdx == m_refs[i].ownerLayerIdx;
     }
-    if (same && m_pendingRenderOrder.isEmpty() && m_pendingReferenceTracks.isEmpty())
+    // Unchanged references: nothing to redo, also while a saved render order or reference
+    // animations are still pending. They were already applied against these same references
+    // (when decoded, or on the last change) and can only resolve once the references change.
+    // Some never do, e.g. when the referenced layer could not be created (a PDF layer in a
+    // build without Poppler). Redoing the reset emitted timelineChanged on every rebuild, which
+    // SlideTimeline.qml answers with another rebuild (slideContentChanged): the GUI thread
+    // recursed without end and the master stopped responding (seen when closing it).
+    if (same)
         return;
 
     // Keep the order of rows that remain, drop vanished references and put new ones on
