@@ -10,18 +10,28 @@
 
 #include <array>
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <mutex>
+#include <span>
+#include <string>
 
 namespace nodeaudio {
 
 // Relates a node's steady clock to the master's, and records when the node swaps its frames.
 // Used by audio to master (NodeAudioSender) to express capture times in the master's clock.
 //
-// Clock offset: the master writes its steady clock into every frame's sync data right before it
-// is sent (encode()); the node reads it on SGCT's network thread as the data arrives (decode()).
-// Each frame gives offset + network delay; the smallest value of the last few seconds is used,
-// since the delay is never negative and on a LAN its minimum is a few tens of microseconds.
+// Clock offset: each sample is the node's clock when a master clock stamp arrived minus that
+// stamp, i.e. offset + delay. The smallest sample of the last few seconds is used, since the
+// delay is never negative and on a LAN its minimum is a few tens of microseconds. Samples come
+// from two places:
+// - Clock packets on the data transfer connection (clockPacket()), which the master sends a few
+//   times per second. The node stamps them on SGCT's network thread as they arrive, so their
+//   delay is the network delay only.
+// - The master's clock in every frame's sync data (encode()). SGCT decodes sync data on the
+//   node's render thread right before postSyncPreDraw, not as it arrives, so these samples
+//   include the time the data waited for the node's frame. They are only a fallback for when
+//   the data transfer connection is missing: the minimum ignores them when clock packets arrive.
 //
 // Swap times: SGCT calls preSync() right after the swap on every machine, so the node records the
 // time there. Frame-locked clusters swap all machines together.
@@ -29,9 +39,17 @@ class ClusterClock {
 public:
     static ClusterClock &instance();
 
-    // Node, SGCT network thread: the master's steady clock when it sent this frame's sync data, and
-    // the master's audio to master UDP port.
+    // Master: a data transfer packet with the master's steady clock masterNs.
+    static std::string clockPacket(int64_t masterNs);
+    // Node: true if packet is a clock packet, with the master's clock it carries.
+    static bool parseClockPacket(std::span<const std::byte> packet, int64_t &masterNs);
+
+    // Node, render thread (decode()): the master's steady clock when it sent this frame's sync
+    // data, and the master's audio to master UDP port.
     void onMasterStamp(int64_t masterNs, uint16_t audioPort);
+    // Node, SGCT network thread: a clock packet with the master's clock masterNs arrived at
+    // arrivalNs (this machine's steady clock).
+    void onMasterClockPacket(int64_t masterNs, int64_t arrivalNs);
     // Node, any thread: localNs (this machine's steady clock) in the master's steady clock. False
     // until the first sync data arrived.
     bool toMasterNs(int64_t localNs, int64_t &masterNs) const;
@@ -49,6 +67,9 @@ public:
 
 private:
     ClusterClock() = default;
+
+    // A master clock stamp masterNs was received at localNs (this machine's steady clock).
+    void addOffsetSample(int64_t masterNs, int64_t localNs);
 
     static constexpr int64_t kWindowNs = 2'000'000'000; // offset minimum: 2..4 s of samples
     static constexpr size_t kSwapHistory = 32;

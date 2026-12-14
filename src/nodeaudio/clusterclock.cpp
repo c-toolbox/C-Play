@@ -9,19 +9,54 @@
 #include "nodeaudioprotocol.h"
 
 #include <algorithm>
+#include <charconv>
+#include <cstring>
+#include <format>
+#include <string_view>
 
 namespace nodeaudio {
+
+namespace {
+// The master's clock follows the prefix, then the closing brace. A fixed layout lets the node
+// recognize the packet without parsing JSON, so the other data transfer consumers can skip it;
+// they ignore its unknown "kind" anyway.
+constexpr std::string_view kClockPacketPrefix = R"({"kind":"clock","v":1,"ns":)";
+} // namespace
 
 ClusterClock &ClusterClock::instance() {
     static ClusterClock clock;
     return clock;
 }
 
+std::string ClusterClock::clockPacket(int64_t masterNs) {
+    return std::format("{}{}}}", kClockPacketPrefix, masterNs);
+}
+
+bool ClusterClock::parseClockPacket(std::span<const std::byte> packet, int64_t &masterNs) {
+    if (packet.size() <= kClockPacketPrefix.size() + 1 ||
+        std::memcmp(packet.data(), kClockPacketPrefix.data(), kClockPacketPrefix.size()) != 0) {
+        return false;
+    }
+    const char *begin = reinterpret_cast<const char *>(packet.data()) + kClockPacketPrefix.size();
+    const char *end = reinterpret_cast<const char *>(packet.data()) + packet.size();
+    const auto [ptr, ec] = std::from_chars(begin, end, masterNs);
+    return ec == std::errc() && ptr + 1 == end && *ptr == '}';
+}
+
 void ClusterClock::onMasterStamp(int64_t masterNs, uint16_t audioPort) {
     const int64_t now = steadyNowNs();
     m_audioPort.store(audioPort);
+    addOffsetSample(masterNs, now);
+}
+
+void ClusterClock::onMasterClockPacket(int64_t masterNs, int64_t arrivalNs) {
+    addOffsetSample(masterNs, arrivalNs);
+}
+
+void ClusterClock::addOffsetSample(int64_t masterNs, int64_t localNs) {
     if (masterNs == 0)
         return;
+    const int64_t now = localNs;
     const int64_t sample = now - masterNs;
 
     std::lock_guard<std::mutex> lock(m_offsetMutex);

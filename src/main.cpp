@@ -138,11 +138,33 @@ struct PendingLayerPacket {
     std::vector<std::byte> payload;
 };
 
-std::mutex pendingLayerPacketsMutex;
-std::vector<PendingLayerPacket> pendingLayerPackets;
-bool pendingLayerPacketsAvailable = false;
-bool pendingLayerPacketsFullSync = false;
-bool pendingPreLoadLayers = false;
+// Node: the layer updates of the sync frames decoded since the last postSyncPreDraw. SGCT decodes
+// every sync frame that arrived since the previous frame in a row, right before postSyncPreDraw,
+// so there can be more than one; mergeLayerFrame() combines them. A full payload (which creates
+// the layer or replaces its whole state) is kept until it is applied, an "always" payload is
+// replaced by the next one, and a full layer sync defines the layer list.
+struct PendingLayerUpdate {
+    uint32_t id = 0;
+    int layerType = -1;
+    bool hasFull = false;
+    std::vector<std::byte> fullPayload;
+    bool hasAlways = false;
+    std::vector<std::byte> alwaysPayload;
+};
+
+struct PendingLayerUpdates {
+    bool available = false;
+    // A full layer sync: layers holds every layer, in order, and the ones missing are removed.
+    bool fullSync = false;
+    bool preLoadLayers = false;
+    std::vector<PendingLayerUpdate> layers;
+};
+
+std::mutex pendingLayerUpdatesMutex;
+PendingLayerUpdates pendingLayerUpdates;
+// Node, render thread: a sync frame was decoded since the last postSyncPreDraw, so the next one
+// in the same frame must keep its one-shot flags instead of overwriting them (see decode()).
+bool syncFrameDecodedThisFrame = false;
 std::atomic_bool shuttingDown = false;
 
 std::vector<std::shared_ptr<BaseLayer>> primaryLayers;
@@ -304,8 +326,29 @@ static void initOGL(GLFWwindow *) {
     glFrontFace(GL_CW);
 }
 
+// Master: sends its steady clock to the nodes on the data transfer connection ten times per
+// second. The nodes stamp the packets as they arrive, which the clock in the sync data no longer
+// allows (see ClusterClock).
+static void sendMasterClockPacket() {
+    constexpr int64_t kIntervalNs = 100'000'000;
+    static int64_t lastSentNs = 0;
+    static int packageCounter = 0;
+    const int64_t now = nodeaudio::steadyNowNs();
+    if (lastSentNs != 0 && now - lastSentNs < kIntervalNs)
+        return;
+    lastSentNs = now;
+    try {
+        const std::string packet = nodeaudio::ClusterClock::clockPacket(nodeaudio::steadyNowNs());
+        sgct::NetworkManager::instance().transferData(std::as_bytes(std::span(packet)), packageCounter++);
+    } catch (...) {
+        // A node connection is down; it gets the next packet after it reconnects.
+    }
+}
+
 static void preSync() {
-    if (!Engine::instance().isServer()) {
+    if (Engine::instance().isServer()) {
+        sendMasterClockPacket();
+    } else {
         // SGCT calls preSync right after the swap: the time the last frame became visible, from
         // which audio to master measures the latency of the node's video.
         nodeaudio::ClusterClock::instance().onSwap();
@@ -754,7 +797,98 @@ static void applyMasterMpvConfFolder(const std::string &folder) {
     SyncHelper::instance().setMpvConfFolder(folder);
 }
 
+// Node: adds the layer packets of one sync frame to the updates not yet applied (see
+// PendingLayerUpdates).
+static void mergeLayerFrame(PendingLayerUpdates &pending, std::vector<PendingLayerPacket> &&packets,
+                            bool fullSync, bool preLoad) {
+    if (!pending.available)
+        pending = PendingLayerUpdates{};
+
+    auto findUpdate = [](std::vector<PendingLayerUpdate> &updates, uint32_t id) -> PendingLayerUpdate * {
+        auto it = std::find_if(updates.begin(), updates.end(),
+                               [id](const PendingLayerUpdate &update) { return update.id == id; });
+        return it != updates.end() ? &*it : nullptr;
+    };
+    auto applyPacket = [](PendingLayerUpdate &update, PendingLayerPacket &packet) {
+        update.id = packet.id;
+        if (packet.fullSync) {
+            // The full state replaces everything received for the layer before.
+            update.layerType = packet.layerType;
+            update.hasFull = true;
+            update.fullPayload = std::move(packet.payload);
+            update.hasAlways = false;
+            update.alwaysPayload.clear();
+        } else {
+            if (!update.hasFull)
+                update.layerType = packet.layerType;
+            update.hasAlways = true;
+            update.alwaysPayload = std::move(packet.payload);
+        }
+    };
+
+    if (fullSync) {
+        // The newest full layer sync defines the layers and their order. Layers it no longer
+        // lists are dropped with their pending updates, as applying the frames one by one would.
+        std::vector<PendingLayerUpdate> layers;
+        layers.reserve(packets.size());
+        for (PendingLayerPacket &packet : packets) {
+            PendingLayerUpdate update;
+            if (PendingLayerUpdate *previous = findUpdate(pending.layers, packet.id)) {
+                // Taken out, so a layer listed twice gets the earlier updates only once.
+                update = std::move(*previous);
+                pending.layers.erase(pending.layers.begin() + (previous - pending.layers.data()));
+            }
+            applyPacket(update, packet);
+            layers.push_back(std::move(update));
+        }
+        pending.layers = std::move(layers);
+        pending.fullSync = true;
+    } else {
+        for (PendingLayerPacket &packet : packets) {
+            PendingLayerUpdate *update = findUpdate(pending.layers, packet.id);
+            if (!update) {
+                // After a full layer sync, a layer it does not list does not exist anymore.
+                if (pending.fullSync)
+                    continue;
+                pending.layers.emplace_back();
+                update = &pending.layers.back();
+            }
+            packet.fullSync = false; // always-sync packets carry no full state
+            applyPacket(*update, packet);
+        }
+    }
+    pending.preLoadLayers = preLoad;
+    pending.available = true;
+}
+
+static void decodeSyncFrame(const std::vector<std::byte> &data);
+
+// SGCT decodes every sync frame that arrived since the previous frame, in order, on the render
+// thread right before postSyncPreDraw. Usually that is one frame, but a node that falls behind
+// gets several, and each would overwrite the one-shot flags of the one before it (a seek, a loop,
+// speed or EQ change, a screenshot) before postSyncPreDraw sees them. Keep a flag set by an
+// earlier frame of the same batch; the values stay those of the frame that set the flag, as the
+// master only sends them along with it. Layer updates are merged in mergeLayerFrame().
 static void decode(const std::vector<std::byte> &data) {
+    auto &v = SyncHelper::instance().variables;
+    const bool merge = syncFrameDecodedThisFrame;
+    syncFrameDecodedThisFrame = true;
+    const bool timeDirty = merge && v.timeDirty;
+    const bool loopTimeDirty = merge && v.loopTimeDirty;
+    const bool speedDirty = merge && v.speedDirty;
+    const bool eqDirty = merge && v.eqDirty;
+    const bool takeScreenshot = merge && v.takeScreenshot;
+
+    decodeSyncFrame(data);
+
+    v.timeDirty = v.timeDirty || timeDirty;
+    v.loopTimeDirty = v.loopTimeDirty || loopTimeDirty;
+    v.speedDirty = v.speedDirty || speedDirty;
+    v.eqDirty = v.eqDirty || eqDirty;
+    v.takeScreenshot = v.takeScreenshot || takeScreenshot;
+}
+
+static void decodeSyncFrame(const std::vector<std::byte> &data) {
     unsigned int pos = 0;
 
     // Helper to check if there's enough data remaining before deserializing.
@@ -777,7 +911,9 @@ static void decode(const std::vector<std::byte> &data) {
         return;
     }
 
-    // Audio to master clock reference (decode runs on SGCT's network thread as the data arrives).
+    // Audio to master clock reference. Decoded on the render thread, not as the data arrives, so
+    // this is only a fallback for the clock packets on the data transfer connection (see
+    // ClusterClock).
     if (!safeToRead(sizeof(int64_t) + sizeof(uint16_t))) return;
     int64_t masterClockNs = 0;
     uint16_t nodeAudioPort = 0;
@@ -1101,11 +1237,8 @@ static void decode(const std::vector<std::byte> &data) {
         }
 
         {
-            std::lock_guard<std::mutex> lock(pendingLayerPacketsMutex);
-            pendingLayerPackets = std::move(decodedLayerPackets);
-            pendingLayerPacketsFullSync = layerSync;
-            pendingPreLoadLayers = decodedPreLoadLayers;
-            pendingLayerPacketsAvailable = true;
+            std::lock_guard<std::mutex> lock(pendingLayerUpdatesMutex);
+            mergeLayerFrame(pendingLayerUpdates, std::move(decodedLayerPackets), layerSync, decodedPreLoadLayers);
         }
     }
 
@@ -1499,6 +1632,10 @@ static bool updateMasterNdiLayer(const glm::vec3 &rotXYZ, const glm::vec3 &trans
 }
 
 static void postSyncPreDraw() {
+    // The sync frames decoded before this call belong to this frame; the next ones start a new
+    // batch (see decode()).
+    syncFrameDecodedThisFrame = false;
+
     // The master asks the nodes to close through the sync frame (terminateNodes) and, when a
     // DataTransfer connection exists, also with a quit command on that channel.
     const bool quitRequested = !Engine::instance().isServer() && NodeShutdownCoordinator::isReady() &&
@@ -1560,33 +1697,45 @@ static void postSyncPreDraw() {
             return;
         }
 
-        std::vector<PendingLayerPacket> layerPackets;
-        bool hasPendingLayerPackets = false;
-        bool hasFullLayerSync = false;
-        bool newPreLoadLayers = false;
+        PendingLayerUpdates layerUpdates;
         {
-            std::lock_guard<std::mutex> lock(pendingLayerPacketsMutex);
-            if (pendingLayerPacketsAvailable) {
-                layerPackets = std::move(pendingLayerPackets);
-                hasPendingLayerPackets = true;
-                hasFullLayerSync = pendingLayerPacketsFullSync;
-                newPreLoadLayers = pendingPreLoadLayers;
-                pendingLayerPacketsAvailable = false;
-                pendingLayerPacketsFullSync = false;
-                pendingPreLoadLayers = false;
-            }
+            std::lock_guard<std::mutex> lock(pendingLayerUpdatesMutex);
+            layerUpdates = std::exchange(pendingLayerUpdates, PendingLayerUpdates{});
         }
 
-        if (hasPendingLayerPackets) {
-            preLoadLayers = newPreLoadLayers;
+        // Applies the pending full state and then the newest "always" state to a layer. False if
+        // a payload overran, like a payload that did not match the layer.
+        auto applyLayerUpdate = [](BaseLayer &layer, const PendingLayerUpdate &update, bool warnFull) {
+            if (update.hasFull) {
+                unsigned int packetPos = 0;
+                layer.decodeFull(update.fullPayload, packetPos);
+                if (packetPos > update.fullPayload.size()) {
+                    Log::Warning("Decode: layer payload overrun for layer " + std::to_string(update.id));
+                    return false;
+                }
+            }
+            if (update.hasAlways) {
+                unsigned int packetPos = 0;
+                layer.decodeAlways(update.alwaysPayload, packetPos);
+                if (packetPos > update.alwaysPayload.size()) {
+                    Log::Warning((warnFull ? "Decode: layer payload overrun for layer " : "Decode: always payload overrun for layer ") +
+                                 std::to_string(update.id));
+                    return false;
+                }
+            }
+            return true;
+        };
 
-            if (hasFullLayerSync) {
+        if (layerUpdates.available) {
+            preLoadLayers = layerUpdates.preLoadLayers;
+
+            if (layerUpdates.fullSync) {
                 std::vector<std::shared_ptr<BaseLayer>> layersToKeep;
-                layersToKeep.reserve(layerPackets.size());
+                layersToKeep.reserve(layerUpdates.layers.size());
 
-                for (const PendingLayerPacket& packet : layerPackets) {
+                for (const PendingLayerUpdate& update : layerUpdates.layers) {
                     auto kept = find_if(layersToKeep.begin(), layersToKeep.end(),
-                                        [&packet](const std::shared_ptr<BaseLayer>& layer) { return layer && layer->identifier() == packet.id; });
+                                        [&update](const std::shared_ptr<BaseLayer>& layer) { return layer && layer->identifier() == update.id; });
 
                     std::shared_ptr<BaseLayer> layer;
                     if (kept != layersToKeep.end()) {
@@ -1594,25 +1743,25 @@ static void postSyncPreDraw() {
                     }
                     else {
                         auto existing = find_if(secondaryLayers.begin(), secondaryLayers.end(),
-                                                [&packet](const std::shared_ptr<BaseLayer>& layer) { return layer && layer->identifier() == packet.id; });
+                                                [&update](const std::shared_ptr<BaseLayer>& layer) { return layer && layer->identifier() == update.id; });
                         // Guard against decoding a payload into a layer of a
                         // different type, which would corrupt the layer state.
                         // The layer is dropped and re-created instead.
                         if (existing != secondaryLayers.end()
-                            && static_cast<int>((*existing)->type()) != packet.layerType
-                            && packet.fullSync) {
+                            && static_cast<int>((*existing)->type()) != update.layerType
+                            && update.hasFull) {
                             existing = secondaryLayers.end();
                         }
                         if (existing != secondaryLayers.end()) {
                             layer = *existing;
                         }
-                        else if (packet.fullSync) {
-                            BaseLayer* newLayer = BaseLayer::createLayer(false, packet.layerType, get_proc_address_glfw_v1, get_proc_address_glfw_v2, std::to_string(packet.id), packet.id);
+                        else if (update.hasFull) {
+                            BaseLayer* newLayer = BaseLayer::createLayer(false, update.layerType, get_proc_address_glfw_v1, get_proc_address_glfw_v2, std::to_string(update.id), update.id);
                             if (newLayer) {
                                 layer = std::shared_ptr<BaseLayer>(newLayer);
                             }
                             else {
-                                Log::Warning("Decode: failed to create layer type=" + std::to_string(packet.layerType) + " id=" + std::to_string(packet.id));
+                                Log::Warning("Decode: failed to create layer type=" + std::to_string(update.layerType) + " id=" + std::to_string(update.id));
                                 continue;
                             }
                         }
@@ -1622,15 +1771,7 @@ static void postSyncPreDraw() {
                         continue;
                     }
 
-                    unsigned int packetPos = 0;
-                    if (packet.fullSync) {
-                        layer->decodeFull(packet.payload, packetPos);
-                    }
-                    else {
-                        layer->decodeAlways(packet.payload, packetPos);
-                    }
-                    if (packetPos > packet.payload.size()) {
-                        Log::Warning("Decode: layer payload overrun for layer " + std::to_string(packet.id));
+                    if (!applyLayerUpdate(*layer, update, true)) {
                         continue;
                     }
 
@@ -1643,18 +1784,14 @@ static void postSyncPreDraw() {
                 updateLayers = true;
             }
             else {
-                for (const PendingLayerPacket& packet : layerPackets) {
+                for (const PendingLayerUpdate& update : layerUpdates.layers) {
                     auto existing = find_if(secondaryLayers.begin(), secondaryLayers.end(),
-                                            [&packet](const std::shared_ptr<BaseLayer>& layer) { return layer && layer->identifier() == packet.id; });
+                                            [&update](const std::shared_ptr<BaseLayer>& layer) { return layer && layer->identifier() == update.id; });
                     if (existing == secondaryLayers.end()) {
                         continue;
                     }
 
-                    unsigned int packetPos = 0;
-                    (*existing)->decodeAlways(packet.payload, packetPos);
-                    if (packetPos > packet.payload.size()) {
-                        Log::Warning("Decode: always payload overrun for layer " + std::to_string(packet.id));
-                    }
+                    applyLayerUpdate(**existing, update, false);
                 }
             }
         }
@@ -2329,6 +2466,13 @@ static void cleanup() {
 // every sweep tick (so nodes pick up late) and node rows/online state are rebuilt from
 // subsequent telemetry packets and status changes.
 static void dataTransferDecode(std::span<const std::byte> packet, int packageId, int clientIndex) {
+    // Audio to master: the master's clock, stamped first thing as this runs when it arrives.
+    const int64_t arrivalNs = nodeaudio::steadyNowNs();
+    if (int64_t masterNs = 0; nodeaudio::ClusterClock::parseClockPacket(packet, masterNs)) {
+        nodeaudio::ClusterClock::instance().onMasterClockPacket(masterNs, arrivalNs);
+        return;
+    }
+
     const void* data = packet.data();
     const int length = static_cast<int>(packet.size());
     if (NodeTelemetryManager::isReady())
