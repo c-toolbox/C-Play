@@ -5,7 +5,7 @@ sidebar_position: 9
 
 # Layers and sources
 
-A layer adds media or an automation action to a slide. Use several layers to combine a background, video, live camera feed, labels, and show-control commands. See [Build presentation](/media/cplaypres) for creating slides, ordering layers, saving the presentation, and using visibility and timelines.
+A layer adds media or an automation action to a slide. Use several layers to combine a background, video, live camera feed, labels, and show-control commands. See [Render order and layers](/media/render-order) to decide where each visual belongs. [Build presentation](/media/cplaypres) covers creating slides, saving the presentation, visibility and timelines.
 
 ## Add and configure a layer
 

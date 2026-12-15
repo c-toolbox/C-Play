@@ -5,16 +5,13 @@ sidebar_position: 2
 
 # Image files in C-Play
 
-Most image files can be loaded and viewed by "*Open File*", and mapped to different grids and stereographic modes, just like a [video file](/media/video).
+Use **Open file** to show an image in the main player. You can map it to a grid and set its stereoscopic mode just like a [video file](/media/video).
 
-However, there are three specific types of other images that C-Play supports:
+For an image that accompanies other media, choose where it belongs in the [render order](/media/render-order).
 
-* Background
-* Foreground
-* Overlay
+* **Background** sits behind Master Back layers and the main video. Use it for a backdrop that appears when you fade the movie out.
+* **Video overlay** sits directly over one movie and fades with it. For example, put a static map over an ocean flow field. Match the video's grid and stereoscopic layout and save the overlay in a [`.cplayfile`](/media/cplayfile).
+* **Image layer** belongs to a [slide or the Master slide](/media/cplaypres#render-order). Use one for a slide illustration or a logo that stays above every slide.
+* **Foreground** sits above all slides and Master Front layers. Use a frame with a transparent center to leave the underlying content visible.
 
-A background image can be set in the settings, and will be shown when a video fades out. 
-A foreground image is shown on top of everything, including video and overlay below.
-See [here](/playback/images) for more details on backgrounds and foregrounds.
-
-Overlays are images that are "side-loaded" with video files, and are mapped on top of the video. This means that you can add a static map on top of an ocean flow field, or a logo on top of the video, for instance. The grid and stereoscopic mappings need to be the same as the video. Read the [cplayfile](/media/cplayfile) docs for more info.
+Use the [background and foreground controls](/playback/images) to show or hide those two images independently during playback.

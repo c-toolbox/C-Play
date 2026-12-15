@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" role="img" aria-label="Saturn over a mountain sky, with a constellation, title, star logo and orange frame">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#081735"/>
+      <stop offset=".56" stop-color="#373675"/>
+      <stop offset=".86" stop-color="#fb9568"/>
+      <stop offset="1" stop-color="#ffce72"/>
+    </linearGradient>
+    <radialGradient id="space" cx=".62" cy=".4" r=".75">
+      <stop stop-color="#503584"/>
+      <stop offset=".55" stop-color="#1b1742"/>
+      <stop offset="1" stop-color="#05081c"/>
+    </radialGradient>
+    <radialGradient id="globe" cx=".25" cy=".2" r=".81">
+      <stop stop-color="#fffad5"/>
+      <stop offset=".46" stop-color="#ffcd75"/>
+      <stop offset=".78" stop-color="#de7442"/>
+      <stop offset="1" stop-color="#612850"/>
+    </radialGradient>
+    <pattern id="stars" width="157" height="139" patternUnits="userSpaceOnUse">
+      <g fill="#e2eeff">
+        <circle cx="23" cy="12" r="1.5"/><circle cx="99" cy="37" r="1"/>
+        <circle cx="87" cy="98" r="1.4"/><circle cx="9" cy="75" r="1"/>
+        <circle cx="126" cy="68" r=".7"/><circle cx="31" cy="112" r=".9"/>
+        <circle cx="138" cy="122" r="1.3"/><circle cx="60" cy="55" r=".7"/>
+      </g>
+    </pattern>
+    <clipPath id="disk"><circle r="91"/></clipPath>
+    <path id="spark" d="M0-10 2-2 10 0 2 2 0 10-2 2-10 0-2-2Z"/>
+  </defs>
+  <!-- The defaults also show a complete scene when opened as a standalone image. -->
+  <rect width="640" height="360" fill="#060911"/>
+  <g opacity="var(--background, 1)">
+    <rect width="640" height="360" fill="url(#sky)"/>
+    <rect width="640" height="260" fill="url(#stars)"/>
+    <path fill="#513652" d="M0 257 51 228 121 267 189 246 230 280 269 267 370 292 449 259 481 274 551 219 593 248 640 229V360H0Z"/>
+    <path fill="#171c39" d="M0 271 83 293 119 269 172 291 229 277 272 304 361 322 445 303 505 263 538 281 610 244 640 254V360H0Z"/>
+    <path fill="#090f23" d="M0 290 112 308 202 301 303 335 386 336 507 306 572 292 640 305V360H0Z"/>
+  </g>
+  <g opacity="var(--back, .6)" fill="#b9fff4">
+    <path d="M66 144 114 66 168 106 233 79 269 144 168 106 151 185 66 144" fill="none" stroke="#5fe0d1" stroke-width="2.5"/>
+    <use href="#spark" x="66" y="144"/><use href="#spark" x="114" y="66"/>
+    <use href="#spark" x="168" y="106"/><use href="#spark" x="233" y="79"/>
+    <use href="#spark" x="269" y="144"/><use href="#spark" x="151" y="185"/>
+  </g>
+  <g opacity="var(--video, .4)">
+    <rect width="640" height="360" fill="url(#space)"/>
+    <rect width="640" height="360" fill="url(#stars)"/>
+    <g transform="translate(405 172) rotate(-21)">
+      <g fill="none" stroke="#ffc37b">
+        <ellipse rx="159" ry="33" stroke-width="16"/>
+        <ellipse rx="175" ry="39" stroke-width="4"/>
+      </g>
+      <circle r="91" fill="url(#globe)"/>
+      <g clip-path="url(#disk)" fill="none" opacity=".3">
+        <path d="M-94-60Q0-25 94-60M-94-40Q0-6 94-40M-94 27Q0 68 94 27" stroke="#b6553d" stroke-width="10"/>
+        <path d="M-94-26Q0 7 94-26M-94-15Q0 22 94-15M-94 39Q0 79 94 39" stroke="#fff9cd" stroke-width="6"/>
+      </g>
+      <g fill="none">
+        <path d="M-159 0a159 33 0 0 0 318 0" stroke="#ffe5ab" stroke-width="16"/>
+        <path d="M-175 0a175 39 0 0 0 350 0" stroke="#ffc37b" stroke-width="4"/>
+      </g>
+    </g>
+  </g>
+  <g opacity="var(--slide, 1)">
+    <rect id="banner" x="50" y="222" width="240" height="72" rx="6" fill="#ffcc58"/>
+    <text x="170" y="273" text-anchor="middle" font-family="Arial, sans-serif" font-size="42" font-weight="bold" letter-spacing="3" fill="#151d32">SATURN</text>
+    <use href="#banner" opacity="var(--banner-on-top, 0)"/>
+  </g>
+  <g opacity="var(--front, 1)">
+    <circle cx="563" cy="72" r="29" fill="#5fe0d1"/>
+    <use href="#spark" transform="translate(563 72) scale(2.2)" fill="#142339"/>
+  </g>
+  <path opacity="var(--frame, 1)" d="M87 20H20v53m0 214v53h67m466 0h67v-53m0-214V20h-67" fill="none" stroke="#ff9d67" stroke-width="7"/>
+</svg>

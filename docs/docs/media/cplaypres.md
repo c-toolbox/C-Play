@@ -5,7 +5,7 @@ sidebar_position: 8
 
 # Build and save a presentation (*.cplaypres)
 
-Presentations in C-Play are essentially a list of *slides*, where each slide contains a list of *layers*. These lists can be saved and loaded as "*.cplaypres" files.
+A presentation is a list of **slides**, each with its own list of **layers**. Save both lists in a `.cplaypres` file. See [Render order and layers](/media/render-order) to try a video fade and change the order of two overlapping layers.
 
 To see a finished presentation first, download the [example dome presentation](/media/example-presentation).
 
@@ -54,23 +54,13 @@ The layers panel toolbar (first and second row):
 | ![](/assets/icons/rating.svg) | Effects of the selected layer (entrance, exit and post process) |
 | ![](/assets/icons/document-edit-decrypt-verify.svg) | Inspect (open the selected layer in the Inspect view) |
 
-Even if you have not created any slides, there is always a special slide called *Master* that you can add layers to. Master layers are permanent: they are not tied to a triggered slide. Each master layer is either a **Back** or a **Front** layer:
+### Render order
 
-* **Back** layers (default) are rendered in front of the background image, but behind any media you play from *"Open file"* or through the playlist. They work as flexible background layers.
-* **Front** layers are rendered above the layers of all other slides, but below the foreground image. Use them for permanent overlays such as logos, frames or masks.
+The **Master** slide is available even in an empty presentation. Use it for layers that persist across slide changes. Choose **Back** for a backdrop behind the main video or **Front** for a logo above every slide.
 
-Layers in the other slides are rendered in front of the media in the main player, and the foreground image is always on top.
+![Draw order from bottom to top is background, Master Back, main video with its overlay, slide layers, Master Front and foreground.](/assets/diagrams/render-order.svg)
 
-I.e., from top to bottom in render hierarchy:
-
-* ![](/assets/icons/layer-top.svg) Foreground image
-* ![](/assets/icons/backgroundtool.svg) Master slide, Front layers
-* ![](/assets/icons/layer-raise.svg) Slides in list
-* ![](/assets/icons/media-playback-start.svg) Main media
-* ![](/assets/icons/backgroundtool.svg) Master slide, Back layers
-* ![](/assets/icons/layer-bottom.svg) Background image
-
-Within each group, the order of the master layers list applies (top of the list is rendered on top). The same order is used in the master 3D view and on all nodes.
+In a regular slide, move a layer **up** to bring it in front of another layer. For example, put a title above its banner. On the Master slide, row order applies separately within Front and Back. [Try changing the order](/media/render-order#try-the-render-order) to see the result.
 
 #### Marking master layers as Front or Back
 
@@ -78,7 +68,9 @@ When the *Master* slide is selected, two buttons, **Front** and **Back**, are sh
 
 New master layers start as Back layers. Presentations saved before this feature load with all master layers as Back, so they render exactly as before. A `"hierarchy": "front"` entry is only saved for Front layers; older C-Play versions ignore it and show those layers as Back layers.
 
-To add new layers, click the ![](/assets/icons/list-add.svg) "+" button to the left in the layers list, and the *"Add new layer"* will become visible. 
+### Add a layer
+
+Select the slide that should contain the layer and click ![](/assets/icons/layer-new.svg) **Add new layer** in the layers toolbar.
 
 ![Layer Add New](/assets/ui/layer_add_new.png)
 

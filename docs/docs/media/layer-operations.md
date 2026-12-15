@@ -83,7 +83,7 @@ For a typical green screen: pick the key color from the background, raise *Simil
 
 ## Master and node sources
 
-By default, nodes load their own copy of a synchronized layer. The **Sync** control in Inspect view can make a layer exist only on the master. This is separate from the **Master slide** and its Front/Back marking, which determine the layer's position in the [rendering order](/media/cplaypres).
+By default, nodes load their own copy of a synchronized layer. The **Sync** control in Inspect view can make a layer exist only on the master. This is separate from the **Master slide** and its Front/Back marking, which determine the layer's position in the [rendering order](/media/render-order).
 
 ![Inspect view toolbar with Effects, ROI, Nodes, Sync, Nodes only and NDI](/assets/ui/layer_view_toolbar.png)
 

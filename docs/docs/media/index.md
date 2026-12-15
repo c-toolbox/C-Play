@@ -35,7 +35,10 @@ You can save a media bundle, based on the content specified above, to make C-Pla
  Also, multiple cplayfiles can be ordered in a playlist, through this guide:
  - [CPlaylist](/media/cplaylist)
 
-  From C-Play v2.1, you can build slides with multiple media layers which can be viewed as an immersive presentation, through this guide:
- - [CPlayPres](/media/cplaypres)
- - [Example dome presentation](/media/example-presentation), ready to download and play
+## Presentations and layers
+
+- [Render order and layers](/media/render-order) shows how the background, master layers, main video, slides and foreground fit together.
+- [Build a presentation](/media/cplaypres) explains how to create slides and save a `.cplaypres` file.
+- [Example dome presentation](/media/example-presentation) is ready to download and play.
+
 Choose media, live sources, text, and automation actions with the [Layers and sources guide](/media/layers). Position, crop, apply post process effects, and choose which machines open a layer's source with the [Layer operations guide](/media/layer-operations).

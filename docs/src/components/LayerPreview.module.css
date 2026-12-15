@@ -1,0 +1,61 @@
+.preview {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap-reverse;
+  gap: 1rem;
+  padding: 1rem;
+  margin-bottom: 1rem;
+  border: 1px solid var(--ifm-color-emphasis-300);
+  border-radius: var(--ifm-global-radius);
+  font-size: 0.9rem;
+}
+
+.controls {
+  flex: 1 1 13rem;
+  accent-color: var(--ifm-color-primary);
+}
+
+.controls label,
+.rows {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2rem;
+  cursor: pointer;
+}
+
+.rows {
+  justify-content: space-between;
+  border-left: 2px solid var(--ifm-color-emphasis-300);
+  margin-left: 0.55rem;
+  cursor: default;
+}
+
+.rows ol {
+  margin: 0;
+}
+
+.controls .slider {
+  display: block;
+  margin: 0.5rem 0;
+}
+
+.slider input {
+  display: block;
+  width: 100%;
+  margin: 0.35rem 0;
+  cursor: pointer;
+}
+
+.output {
+  flex: 2 1 19rem;
+  min-width: 0;
+}
+
+.output svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-bottom: 0.5rem;
+  border-radius: var(--ifm-global-radius);
+}

@@ -5,7 +5,7 @@ sidebar_position: 3
 
 # Presentation (Slides & Layers)
 
-A presentation can be built according to the guide seen [here](/media/cplaypres).
+Follow [Build a presentation](/media/cplaypres) to create a slide deck. When you trigger a slide, its layers appear above the main video and any slide still fading out. See [Render order and layers](/media/render-order) for a diagram and an interactive example.
 
 To play a presentation, you can use the left and right arrow keys on the keyboard, if you have not changed the default shortcuts, to move forwards and backwards through the slide deck. At startup, when a presentation is loaded, no slides other than master layers should ideally be visible. This is good practice before saving the presentation, as seen in the left image below. Notice that the *"pre-load icon"* ![](/assets/icons/address-book-new-crimson.svg) to the right of *"Slides:"* is always red at startup. This prevents pre-loading from occurring if the presentation is not supposed to be used, even if it is loaded at startup.
 

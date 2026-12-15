@@ -27,7 +27,7 @@ Every slide has presenter notes that say what it shows and when to click. They a
 
 | # | Slide | What it shows |
 |---|-------|---------------|
-| – | **Master** | A starfield as a *Back* layer behind everything (dome mapping), and the C-Play logo as a *Front* layer above everything. See [master layers](/media/cplaypres). |
+| – | **Master** | A dome-mapped starfield on *Back* sits behind the main video. The C-Play logo on *Front* appears above all slides and below the foreground image. See [render order](/media/render-order). |
 | 1 | **Welcome** | Two Text layers on planes. The title has a *Zoom* entrance with *OutBack* easing; the subtitle *floats* in after it. |
 | 2 | **Look around** | Four cards at azimuth 0°, 90°, 180° and 270°. The first flies in with the slide; the other three are *On click* steps, so each *Next* reveals one card. |
 | 3 | **Fisheye dome** | A full-dome aurora (180° fisheye dome master) revealed with an *Iris* wipe. Click to sweep in an orientation grid with a *Clock* wipe. |

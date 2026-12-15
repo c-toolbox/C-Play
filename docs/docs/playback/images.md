@@ -5,11 +5,9 @@ sidebar_position: 2
 
 # Background and foreground images
 
-Alongside the primary media (being video, audio or images) and optional overlay image (specific for each media), C-Play has functionality for one additional background image and one additional foreground image. 
+The **background** is an image or solid color behind the main video and Master Back layers. The **foreground** is an image above every slide, including Master Front layers. A [video overlay](/media/cplayfile) belongs to one movie and fades with it below the slides.
 
-These images are usually designed to be defined at startup, but can be changed during runtime without overriding the default value for next launch of C-Play.
-
-To change the images at runtime, use "Settings -> Configure -> Images", as seen [here](/settings/image).
+See the [render order diagram and interactive example](/media/render-order) to try these controls. To change the background or foreground during playback, open [Settings → Configure → Images](/settings/image). Save only if you want to change the defaults for the next launch.
 
 At runtime, you can choose to display or hide both the background and foreground in the UI header using the image visibility buttons: ![](/assets/icons/view-visible-lime.svg) (show) and ![](/assets/icons/view-hidden-crimson.svg) (hide). The combined states are indicated by ![](/assets/icons/layer-top.svg) (foreground visible), ![](/assets/icons/layer-bottom.svg) (background visible), and ![](/assets/icons/layer-visible-off.svg) (both hidden).
 
@@ -19,7 +17,7 @@ The bottom of this user interface has a *"On master"* setting, which indicates w
 
 ### Fading between background and media
 
-While both background and foreground images are either completely visible or hidden, the background is normally faded into view by decreasing the visibility (i.e. increasing the transparency) of the primary media. This fading is controlled with ![](/assets/icons/audio-volume-low.svg) (fade down) and ![](/assets/icons/audio-volume-high.svg) (fade up) in the header UI, as seen below.
+Show the background, then use ![](/assets/icons/audio-volume-low.svg) **Fade down** in the header to reveal it behind the main video. Use ![](/assets/icons/audio-volume-high.svg) **Fade up** to bring the movie back. By default, Master Back layers fade in as the movie fades out. The foreground, Master Front and slide layers keep their own visibility.
 
 ![Visibility fading](/assets/ui/header_taskbar/visibility.png)
 
