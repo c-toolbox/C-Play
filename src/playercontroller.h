@@ -119,6 +119,13 @@ public:
     Q_INVOKABLE QString exportNodeMeasurementCsv();
     Q_INVOKABLE QString nodeMeasurementError() const { return m_nodeMeasurementError; }
 
+    // Display and sync check of the cluster (resolution, refresh rate, swap group, NVIDIA
+    // Quadro Sync / AMD GL-Sync), refreshed with the telemetry. See
+    // NodeTelemetryManager::displaySync() for the map layout.
+    Q_PROPERTY(QVariantMap nodeDisplaySync
+        READ nodeDisplaySync
+        NOTIFY nodeDisplaySyncChanged)
+
     // Per-node file load failures reported by the cluster nodes (always-on, independent of the
     // telemetry toggle). One row per failed (node, path) pair.
     Q_PROPERTY(QVariantList nodeLoadFailures
@@ -282,6 +289,7 @@ Q_SIGNALS:
     void nodeSyncTestModeChanged();
     void syncPropertiesChanged();
     void nodeTelemetryChanged();
+    void nodeDisplaySyncChanged();
     void nodeMeasurementChanged();
     void nodeMeasurementFollowsPlaybackChanged();
     void nodeLoadFailuresChanged();
@@ -298,6 +306,7 @@ private:
     void setSlidesModel(SlidesModel* sm);
 
     QVariantList nodeTelemetry() const;
+    QVariantMap nodeDisplaySync() const;
 
     QVariantMap nodeMeasurement() const;
     bool nodeMeasurementFollowsPlayback() const;

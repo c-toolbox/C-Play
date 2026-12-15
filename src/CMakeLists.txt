@@ -136,6 +136,8 @@ set(SOURCE_FILES
     telemetry/nodeloaderverifier.h
     telemetry/nodeshutdowncoordinator.cpp
     telemetry/nodeshutdowncoordinator.h
+    telemetry/displaysync.cpp
+    telemetry/displaysync.h
     track.cpp
     track.h
     tracksmodel.cpp
@@ -861,6 +863,9 @@ if(WIN32)
     # DiskReadProbe), and the shares behind mapped network drives and DFS paths
     # (WNetGetConnectionW, NetDfsGetClientInfo).
     list(APPEND TARGET_LIBRARIES pdh mpr netapi32)
+    # Node telemetry display and sync check (DisplaySyncProbe): GPU names and driver versions.
+    # NVAPI and ADL are loaded from the drivers at runtime (headers in ext/).
+    list(APPEND TARGET_LIBRARIES dxgi)
     if(BUILD_CPLAY_WITH_MEDIA_MTX)
         # Windows Credential Manager lookups for MediaMTX server passwords (CredReadW).
         list(APPEND TARGET_LIBRARIES advapi32)

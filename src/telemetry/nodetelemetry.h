@@ -25,6 +25,7 @@
 
 class QTimer;
 class DiskReadProbe;
+class DisplaySyncProbe;
 class GpuLoadProbe;
 class MpvObject;
 
@@ -64,6 +65,9 @@ struct NodeTelemetry {
     // Per video layer: engine (mpv/vulkan), codec, hw decoding, size, fps, drops, file.
     // Optional in the packet (older nodes send none).
     QVariantList layers;
+    // Displays, GPUs, frame lock / genlock and swap group state (DisplaySyncProbe::snapshot()
+    // plus "swap"). Optional in the packet (older nodes send none).
+    QVariantMap display;
 };
 
 // Running min/max/average of one metric over a measurement.
@@ -183,7 +187,9 @@ public:
 
     // Node-side collection, called from postDraw() every frame; self-throttled to the
     // configured interval and a no-op unless telemetry is enabled on this node.
-    void collectAndSend(const std::vector<std::shared_ptr<BaseLayer>> &layers);
+    // nativeWindows: the node's output windows (HWND on Windows), for the display check.
+    void collectAndSend(const std::vector<std::shared_ptr<BaseLayer>> &layers,
+                        const std::vector<void *> &nativeWindows = {});
 
     // Node side: updated when the master broadcasts the enable command.
     void setNodeEnabledFromMaster(bool enabled, int intervalMs);
@@ -215,6 +221,10 @@ public:
     // A load is -1 in a slot where that counter was unavailable.
     QVariantMap measurementTimeline(int buckets) const;
 
+    // Master side: the "Display and sync" check of the cluster (DisplaySyncCheck::evaluate()),
+    // refreshed every second while telemetry is on.
+    QVariantMap displaySync() const;
+
     // Writes the recorded samples as CSV. Returns an empty string on success, otherwise
     // an error message.
     QString exportMeasurementCsv(const QString &path) const;
@@ -222,6 +232,7 @@ public:
 Q_SIGNALS:
     void telemetryChanged();
     void measurementChanged(); // started, stopped or cleared (GUI thread)
+    void displaySyncChanged(); // the display and sync check was refreshed (GUI thread)
 
 private:
     explicit NodeTelemetryManager(QObject *parent = nullptr);
@@ -233,6 +244,10 @@ private:
     int syncConnectionIndexForNode(int nodeId) const;     // master side
     void refreshMasterRow(); // master-side: build the master's own row from its mpv
     void recordSampleLocked(const NodeTelemetry &row); // m_mutex held; no-op unless measuring
+    void refreshDisplaySync(); // master-side, GUI thread: evaluates and logs the display check
+    // Node, render thread, every frame while telemetry is on: the swap group state and the
+    // frame lock counter against the master frame shown.
+    void sampleSwapState();
 
     // Reads fps/drops/decoder state from one live mpv handle into the aggregates,
     // differencing the cumulative drop counters against per-handle baselines.
@@ -293,6 +308,18 @@ private:
     std::unique_ptr<DiskReadProbe> m_diskProbe; // same threads
 
     MpvObject *m_masterMpv = nullptr;        // master-side only (master's own row)
+
+    // Display and sync check. The probe polls on its own thread (both sides).
+    std::unique_ptr<DisplaySyncProbe> m_displayProbe;
+    // Master: the last evaluation (m_mutex); streaks and logged issues are GUI-thread only.
+    QVariantMap m_displaySync;
+    QHash<int, int> m_offsetStreak;          // node id -> checks in a row its frame offset differed
+    QHash<QString, QString> m_displayIssuesLogged; // "nodeId|text" -> node name
+    // Node, render thread: frame lock counter minus master frame, counted per value since the
+    // last report; the most common one is sent (a single sample can be one frame off).
+    QHash<qint64, int> m_offsetSamples;
+    quint32 m_lastHwFrame = 0;
+    int m_lastMasterFrame = 0;
 
     std::chrono::steady_clock::time_point m_lastCollect{};
 

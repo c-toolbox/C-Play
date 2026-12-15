@@ -21,7 +21,7 @@ Kirigami.ApplicationWindow {
     height: 800
     title: qsTr("Log and Measurements")
     visible: false
-    width: 1100
+    width: 1300
 
     ListModel { id: statsModel }
 
@@ -30,6 +30,13 @@ Kirigami.ApplicationWindow {
     ListModel { id: loadFailuresModel }
 
     ListModel { id: measurementModel }
+
+    ListModel { id: displaySyncModel }
+
+    ListModel { id: displayIssueModel }
+
+    // Last result from playerController.nodeDisplaySync.
+    property var displaySync: ({})
 
     // Last summary from playerController.nodeMeasurement.
     property var measurement: ({})
@@ -106,6 +113,7 @@ Kirigami.ApplicationWindow {
             y = Math.max(window.y, window.y + (window.height - height) / 2);
             if (nodeTelemetryCheck.checked) {
                 updateNodeTable();
+                updateDisplaySyncTable();
                 updateMeasurementTable();
             }
             updateNodeLoadFailureTable();
@@ -117,6 +125,10 @@ Kirigami.ApplicationWindow {
         function onNodeTelemetryChanged() {
             if (root.visible && nodeTelemetryCheck.checked)
                 updateNodeTable();
+        }
+        function onNodeDisplaySyncChanged() {
+            if (root.visible && nodeTelemetryCheck.checked)
+                updateDisplaySyncTable();
         }
         function onNodeMeasurementChanged() {
             if (!root.visible)
@@ -496,6 +508,80 @@ Kirigami.ApplicationWindow {
         }
     }
 
+    // --- display and sync check -------------------------------------------------------
+
+    function severityColor(s) {
+        switch (s) {
+        case "error": return "crimson";
+        case "warn": return "orange";
+        case "ok": return "lime";
+        default: return Kirigami.Theme.disabledTextColor;
+        }
+    }
+
+    function severityText(s) {
+        switch (s) {
+        case "error": return qsTr("problem");
+        case "warn": return qsTr("check");
+        case "ok": return qsTr("ok");
+        default: return "-";
+        }
+    }
+
+    function displaySyncSummary() {
+        const errors = displaySync.errors || 0;
+        const warnings = displaySync.warnings || 0;
+        const nodes = displaySync.nodes || 0;
+        if (nodes === 0)
+            return qsTr("Waiting for node reports.");
+        if (errors === 0 && warnings === 0)
+            return qsTr("%1 nodes: same refresh rate, no frame lock problems found.").arg(nodes);
+        const parts = [];
+        if (errors > 0)
+            parts.push(qsTr("%1 problem(s)").arg(errors));
+        if (warnings > 0)
+            parts.push(qsTr("%1 to check").arg(warnings));
+        return parts.join(", ") + ".";
+    }
+
+    function updateDisplaySyncTable() {
+        displaySync = playerController.nodeDisplaySync || {};
+        const rows = displaySync.rows || [];
+        // Updated in place, like the node table, so an open tooltip stays.
+        while (displaySyncModel.count > rows.length)
+            displaySyncModel.remove(displaySyncModel.count - 1);
+        for (let i = 0; i < rows.length; ++i) {
+            const r = rows[i];
+            const issues = (r.issues || []).map(x => "• " + x.text);
+            const entry = {
+                "rowName": r.name,
+                "rowOnline": r.online,
+                "rowGpu": r.online ? (r.gpu || "-") : "-",
+                "rowDriver": r.online ? (r.driver || "-") : "-",
+                "rowDisplays": r.online ? (r.displays || "-") : "-",
+                "rowSwap": r.online ? (r.swap || "-") : "-",
+                "rowFrame": r.online ? (r.frame || "-") : "-",
+                "rowBoard": r.online ? (r.syncBoard || "-") : "-",
+                "rowSeverity": r.online ? r.severity : "info",
+                "tipDetails": [r.tip || "", issues.join("\n")].filter(s => s.length > 0).join("\n\n")
+            };
+            if (i < displaySyncModel.count)
+                displaySyncModel.set(i, entry);
+            else
+                displaySyncModel.append(entry);
+        }
+        const issues = (displaySync.issues || []).filter(x => x.severity === "error" || x.severity === "warn");
+        while (displayIssueModel.count > issues.length)
+            displayIssueModel.remove(displayIssueModel.count - 1);
+        for (let j = 0; j < issues.length; ++j) {
+            const entry = { "rowNode": issues[j].node, "rowText": issues[j].text, "rowSeverity": issues[j].severity };
+            if (j < displayIssueModel.count)
+                displayIssueModel.set(j, entry);
+            else
+                displayIssueModel.append(entry);
+        }
+    }
+
     // A table cell that shows its full details on hover.
     component TipLabel: Label {
         property string tip: ""
@@ -529,527 +615,657 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    ColumnLayout {
+    // The page scrolls vertically when its sections need more height than the window has;
+    // while everything fits, the tables stretch to fill the window.
+    ScrollView {
+        id: pageScroll
         anchors.fill: parent
         anchors.margins: Kirigami.Units.largeSpacing
-        spacing: Kirigami.Units.smallSpacing
+        contentWidth: availableWidth
+        contentHeight: page.height
+        ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
+        // Keep the content clear of the vertical scroll bar.
+        rightPadding: ScrollBar.vertical.visible ? ScrollBar.vertical.width + Kirigami.Units.smallSpacing : 0
 
-        Label {
-            text: qsTr("General logging")
-            font.pointSize: 14
-            font.bold: true
-        }
-        CheckBox {
-            id: generalLoggingCheck
-            checked: LoggingSettings.generalLoggingEnabled
-            text: qsTr("Enable general logging (application + MPV log messages)")
-            onCheckedChanged: {
-                LoggingSettings.generalLoggingEnabled = checked;
-                LoggingSettings.save();
-                if (playerController.mpv)
-                    playerController.mpv.loggingEnabled = checked;
-            }
-        }
-        Label {
-            text: qsTr("When enabled, all MPV log messages (debug level) and application debug output are reported to the console and appended to each computer's local data/log/cplay_general.log, on the master and all nodes. When disabled, only errors are reported unless command-line logging is enabled.")
-            font.italic: true
-            opacity: 0.7
-            wrapMode: Text.WordWrap
-            Layout.fillWidth: true
-        }
-
-        Label {
-            text: qsTr("Performance metrics")
-            font.pointSize: 14
-            font.bold: true
-            Layout.topMargin: Kirigami.Units.largeSpacing
-        }
-        CheckBox {
-            id: perfMetricsCheck
-            checked: LoggingSettings.performanceMetricsEnabled
-            text: qsTr("Enable MPV performance statistics (perf-info + frame drop counters)")
-            onCheckedChanged: {
-                LoggingSettings.performanceMetricsEnabled = checked;
-                LoggingSettings.save();
-                if (playerController.mpv)
-                    playerController.mpv.performanceMetricsEnabled = checked;
-            }
-        }
-
-        Label {
-            visible: perfMetricsCheck.checked
-            text: qsTr("Statistics (updated every second while enabled)")
-            font.pointSize: 14
-            font.bold: true
-            Layout.topMargin: Kirigami.Units.largeSpacing
-        }
-        Label {
-            visible: perfMetricsCheck.checked
-            text: qsTr("perf-info values are rates measured by MPV since the previous update. Drop counters show frames dropped since metrics were enabled.")
-            font.italic: true
-            opacity: 0.7
-            wrapMode: Text.WordWrap
-            Layout.fillWidth: true
-        }
-
-        ListView {
-            id: statsTable
-            visible: perfMetricsCheck.checked
-            clip: true
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-
-            model: statsModel
-
-            header: RowLayout {
-                width: statsTable.width
-                spacing: Kirigami.Units.smallSpacing
-
-                Label {
-                    text: qsTr("Metric")
-                    font.bold: true
-                    Layout.fillWidth: true
-                }
-                Label {
-                    text: qsTr("Value")
-                    font.bold: true
-                    Layout.preferredWidth: 140
-                }
-            }
-
-            delegate: RowLayout {
-                width: statsTable.width
-                spacing: Kirigami.Units.smallSpacing
-
-                Label {
-                    text: model.name
-                    elide: Text.ElideRight
-                    Layout.fillWidth: true
-                }
-                Label {
-                    text: model.value
-                    horizontalAlignment: Text.AlignLeft
-                    Layout.preferredWidth: 140
-                }
-            }
-
-            ScrollBar.vertical: ScrollBar {}
-        }
-
-        Label {
-            text: qsTr("Sync test pattern")
-            font.pointSize: 14
-            font.bold: true
-            Layout.topMargin: Kirigami.Units.largeSpacing
-        }
-        ComboBox {
-            id: syncTestCombo
-            model: [qsTr("Off"), qsTr("Pattern only"), qsTr("Pattern over the content")]
-            currentIndex: playerController.nodeSyncTestMode
-            onActivated: playerController.nodeSyncTestMode = currentIndex
-            Layout.preferredWidth: Kirigami.Units.gridUnit * 14
-        }
-        Label {
-            text: qsTr("The nodes draw a dome test pattern from the master's frame number, without decoding any video: frame numbers on both sides of every seam, sweeping lines and a rising ring that move one step per frame, a frame ladder, odd-frame patches and a white flash every 600 frames. The centre of each projector shows the node id, the eye, and the late frames on that node (frames that missed a display refresh; also in the node log). If the pattern runs smoothly while a video stutters, look at decoding and video timing; if the pattern also stutters, look at the display refresh, framelock, swap lock or desktop composition. Not saved: off after a restart.")
-            font.italic: true
-            opacity: 0.7
-            wrapMode: Text.WordWrap
-            Layout.fillWidth: true
-        }
-
-        RowLayout {
-            Layout.fillWidth: true
-            Layout.topMargin: Kirigami.Units.largeSpacing
+        ColumnLayout {
+            id: page
+            width: pageScroll.availableWidth
+            height: Math.max(implicitHeight, pageScroll.availableHeight)
+            spacing: Kirigami.Units.smallSpacing
 
             Label {
-                text: qsTr("Node telemetry")
+                text: qsTr("General logging")
                 font.pointSize: 14
                 font.bold: true
             }
-            Item {
-                Layout.fillWidth: true
-            }
-            Button {
-                icon.name: "network-workgroup"
-                text: qsTr("Node Configuration...")
-                onClicked: WindowHelpers.showWindow(nodeConfigurationWindow)
-                ToolTip.visible: hovered
-                ToolTip.text: qsTr("Edit data/nodes.json: which IP address is which node id.")
-            }
-        }
-        CheckBox {
-            id: nodeTelemetryCheck
-            checked: LoggingSettings.nodeTelemetryEnabled
-            text: qsTr("Enable per-node telemetry (FPS, dropped frames, sync offset, GPU render/decode load, decoder state, latency)")
-            onCheckedChanged: {
-                if (checked !== LoggingSettings.nodeTelemetryEnabled) {
-                    LoggingSettings.nodeTelemetryEnabled = checked;
-                    LoggingSettings.save();
-                }
-                playerController.setNodeTelemetryEnabled(checked);
-                if (checked) {
-                    updateNodeTable();
-                    updateMeasurementTable();
-                }
-            }
-        }
-        Label {
-            visible: nodeTelemetryCheck.checked
-            text: qsTr("Nodes report once per second over the cluster data-transfer channel. Latency is the sync round-trip time measured by the master. GPU load is only available on Windows nodes. A node is marked offline when no report arrives for 3 seconds.")
-            font.italic: true
-            opacity: 0.7
-            wrapMode: Text.WordWrap
-            Layout.fillWidth: true
-        }
-
-        ListView {
-            id: nodeTable
-            visible: nodeTelemetryCheck.checked
-            clip: true
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            Layout.minimumHeight: 120
-
-            model: nodeModel
-
-            header: RowLayout {
-                width: nodeTable.width
-                spacing: Kirigami.Units.smallSpacing
-
-                Label { text: qsTr("Node"); font.bold: true; Layout.fillWidth: true }
-                Label { text: qsTr("FPS"); font.bold: true; Layout.preferredWidth: 52 }
-                Label { text: qsTr("VO drops"); font.bold: true; Layout.preferredWidth: 70 }
-                Label { text: qsTr("Dec drops"); font.bold: true; Layout.preferredWidth: 70 }
-                Label { text: qsTr("Sync offset"); font.bold: true; Layout.preferredWidth: 82 }
-                Label { text: qsTr("GPU"); font.bold: true; Layout.preferredWidth: 46 }
-                Label { text: qsTr("Decode"); font.bold: true; Layout.preferredWidth: 52 }
-                Label { text: qsTr("Input"); font.bold: true; Layout.preferredWidth: 76 }
-                Label { text: qsTr("Disk"); font.bold: true; Layout.preferredWidth: 76 }
-                Label { text: qsTr("Decoder"); font.bold: true; Layout.preferredWidth: 170 }
-                Label { text: qsTr("Layers"); font.bold: true; Layout.preferredWidth: 48 }
-                Label { text: qsTr("Latency"); font.bold: true; Layout.preferredWidth: 76 }
-                Label { text: qsTr("Status"); font.bold: true; Layout.preferredWidth: 60 }
-            }
-
-            delegate: RowLayout {
-                width: nodeTable.width
-                spacing: Kirigami.Units.smallSpacing
-
-                TipLabel { text: model.rowName; tip: model.tipName; elide: Text.ElideRight; Layout.fillWidth: true }
-                TipLabel {
-                    text: model.rowFps
-                    tip: model.tipFps
-                    Layout.preferredWidth: 52
-                    color: model.rowOnline && Number(model.rowFps) < 24 ? "orange" : Kirigami.Theme.textColor
-                }
-                TipLabel {
-                    text: model.rowVoDrops
-                    tip: model.tipVoDrops
-                    Layout.preferredWidth: 70
-                    color: model.rowOnline && Number(model.rowVoDrops) > 0 ? "orange" : Kirigami.Theme.textColor
-                }
-                TipLabel {
-                    text: model.rowDecDrops
-                    tip: model.tipDecDrops
-                    Layout.preferredWidth: 70
-                    color: model.rowOnline && Number(model.rowDecDrops) > 0 ? "orange" : Kirigami.Theme.textColor
-                }
-                TipLabel {
-                    text: model.rowOffset
-                    tip: model.rowOnline ? qsTr("Distance between this node's playback position and the master's.\nRed above 100 ms. Not measured for live streams.") : ""
-                    Layout.preferredWidth: 82
-                    color: model.rowOnline && parseFloat(model.rowOffset) > 100 ? "crimson" : Kirigami.Theme.textColor
-                }
-                TipLabel {
-                    text: model.rowGpu
-                    tip: qsTr("Render load (busiest 3D engine).") + "\n" + model.tipGpu
-                    Layout.preferredWidth: 46
-                }
-                TipLabel {
-                    text: model.rowGpuDec
-                    tip: qsTr("Hardware video decode load (busiest VideoDecode engine, e.g. NVDEC).") + "\n" + model.tipGpu
-                    Layout.preferredWidth: 52
-                }
-                TipLabel { text: model.rowInput; tip: model.tipInput; Layout.preferredWidth: 76 }
-                TipLabel {
-                    text: model.rowDisk
-                    tip: model.tipDisk
-                    Layout.preferredWidth: 76
-                    // Orange when the disk is busy nearly all the time: it may not keep up.
-                    color: model.rowDiskBusy >= 90 ? "orange" : Kirigami.Theme.textColor
-                }
-                TipLabel { text: model.rowDecoder; tip: model.tipDecoder; elide: Text.ElideRight; Layout.preferredWidth: 170 }
-                TipLabel { text: model.rowLayers; tip: model.tipLayers; Layout.preferredWidth: 48 }
-                TipLabel {
-                    text: model.rowLatency
-                    tip: qsTr("Sync round-trip time between the master and this node, measured by the master.")
-                    Layout.preferredWidth: 76
-                }
-                TipLabel {
-                    text: model.rowOnline ? qsTr("online") : qsTr("offline")
-                    tip: model.tipStatus
-                    Layout.preferredWidth: 60
-                    color: model.rowOnline ? "lime" : "crimson"
-                }
-            }
-
-            ScrollBar.vertical: ScrollBar {}
-        }
-
-        RowLayout {
-            visible: nodeTelemetryCheck.checked
-            Layout.fillWidth: true
-            Layout.topMargin: Kirigami.Units.largeSpacing
-            spacing: Kirigami.Units.largeSpacing
-
-            Label {
-                text: qsTr("Measurement over time")
-                font.pointSize: 12
-                font.bold: true
-            }
-            Label {
-                text: root.measurementStatusText()
-                color: root.measurementRunning ? "crimson" : Kirigami.Theme.textColor
-                opacity: root.measurementRunning ? 1.0 : 0.7
-            }
-            Item {
-                Layout.fillWidth: true
-            }
             CheckBox {
-                text: qsTr("Start/stop with playback")
-                checked: playerController.nodeMeasurementFollowsPlayback
-                onToggled: playerController.nodeMeasurementFollowsPlayback = checked
-                ToolTip.visible: hovered
-                ToolTip.text: qsTr("Play starts a new measurement; pause, stop/rewind or the end of the file stops it.")
-            }
-            Button {
-                icon.name: root.measurementRunning ? "media-playback-stop" : "media-record"
-                text: root.measurementRunning ? qsTr("Stop") : qsTr("Start")
-                onClicked: {
-                    exportResultLabel.text = "";
-                    if (root.measurementRunning)
-                        playerController.stopNodeMeasurement();
-                    else
-                        playerController.startNodeMeasurement();
+                id: generalLoggingCheck
+                checked: LoggingSettings.generalLoggingEnabled
+                text: qsTr("Enable general logging (application + MPV log messages)")
+                onCheckedChanged: {
+                    LoggingSettings.generalLoggingEnabled = checked;
+                    LoggingSettings.save();
+                    if (playerController.mpv)
+                        playerController.mpv.loggingEnabled = checked;
                 }
-                ToolTip.visible: hovered
-                ToolTip.text: root.measurementRunning ? qsTr("Stop recording and keep the results.")
-                                                      : qsTr("Start a new measurement (clears the previous results).")
-            }
-            Button {
-                icon.name: "document-export"
-                text: qsTr("Export CSV")
-                enabled: (root.measurement.sampleCount || 0) > 0
-                onClicked: {
-                    const path = playerController.exportNodeMeasurementCsv();
-                    exportResultLabel.isError = path === "";
-                    exportResultLabel.text = path !== "" ? qsTr("Saved %1").arg(path) : playerController.nodeMeasurementError();
-                }
-                ToolTip.visible: hovered
-                ToolTip.text: qsTr("Write every recorded report (one row per node and report) to data/log/node_measurement_<date>_<time>.csv.")
-            }
-        }
-        Label {
-            visible: nodeTelemetryCheck.checked
-            text: qsTr("Averages and peaks of the reports above, per node, from Start to Stop. FPS shows average / lowest while a video was playing; drops are totals; sync offset is the largest seen.")
-            font.italic: true
-            opacity: 0.7
-            wrapMode: Text.WordWrap
-            Layout.fillWidth: true
-        }
-        Label {
-            id: exportResultLabel
-            property bool isError: false
-            visible: nodeTelemetryCheck.checked && text.length > 0
-            color: isError ? "crimson" : Kirigami.Theme.textColor
-            elide: Text.ElideMiddle
-            Layout.fillWidth: true
-        }
-
-        TabBar {
-            id: measurementTabs
-            visible: nodeTelemetryCheck.checked && root.measurementHasData
-            Layout.fillWidth: true
-            TabButton { text: qsTr("Summary"); width: implicitWidth }
-            TabButton { text: qsTr("Timeline"); width: implicitWidth }
-            onCurrentIndexChanged: {
-                if (currentIndex === 1)
-                    root.refreshTimeline();
-            }
-        }
-
-        StackLayout {
-            visible: nodeTelemetryCheck.checked && root.measurementHasData
-            currentIndex: measurementTabs.currentIndex
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            Layout.minimumHeight: measurementTabs.currentIndex === 1 ? 300 : 100
-
-        ListView {
-            id: measurementTable
-            clip: true
-
-            model: measurementModel
-
-            header: RowLayout {
-                width: measurementTable.width
-                spacing: Kirigami.Units.smallSpacing
-
-                Label { text: qsTr("Node"); font.bold: true; Layout.fillWidth: true }
-                Label { text: qsTr("Reports"); font.bold: true; Layout.preferredWidth: 60 }
-                Label { text: qsTr("FPS avg/min"); font.bold: true; Layout.preferredWidth: 90 }
-                Label { text: qsTr("GPU avg/peak"); font.bold: true; Layout.preferredWidth: 96 }
-                Label { text: qsTr("Decode avg/peak"); font.bold: true; Layout.preferredWidth: 110 }
-                Label { text: qsTr("VO drops"); font.bold: true; Layout.preferredWidth: 70 }
-                Label { text: qsTr("Dec drops"); font.bold: true; Layout.preferredWidth: 70 }
-                Label { text: qsTr("Max offset"); font.bold: true; Layout.preferredWidth: 80 }
-                Label { text: qsTr("Input avg/peak"); font.bold: true; Layout.preferredWidth: 120 }
-                Label { text: qsTr("Disk avg/peak"); font.bold: true; Layout.preferredWidth: 120 }
-                Label { text: qsTr("Decoder"); font.bold: true; Layout.preferredWidth: 170 }
-            }
-
-            delegate: RowLayout {
-                width: measurementTable.width
-                spacing: Kirigami.Units.smallSpacing
-
-                TipLabel { text: model.rowName; tip: model.tipName; elide: Text.ElideRight; Layout.fillWidth: true }
-                TipLabel { text: model.rowSamples; tip: model.tipName; Layout.preferredWidth: 60 }
-                TipLabel { text: model.rowFps; tip: model.tipFps; Layout.preferredWidth: 90 }
-                TipLabel { text: model.rowGpu; tip: model.tipGpu; Layout.preferredWidth: 96 }
-                TipLabel { text: model.rowGpuDec; tip: model.tipGpuDec; Layout.preferredWidth: 110 }
-                TipLabel {
-                    text: model.rowVoDrops
-                    tip: qsTr("Frames dropped because they were late for display, total over the measurement.")
-                    Layout.preferredWidth: 70
-                    color: Number(model.rowVoDrops) > 0 ? "orange" : Kirigami.Theme.textColor
-                }
-                TipLabel {
-                    text: model.rowDecDrops
-                    tip: qsTr("Frames the decoder skipped to keep up, total over the measurement.")
-                    Layout.preferredWidth: 70
-                    color: Number(model.rowDecDrops) > 0 ? "orange" : Kirigami.Theme.textColor
-                }
-                TipLabel {
-                    text: model.rowOffset
-                    tip: qsTr("Largest distance between this node's playback position and the master's.")
-                    Layout.preferredWidth: 80
-                    color: parseFloat(model.rowOffset) > 100 ? "crimson" : Kirigami.Theme.textColor
-                }
-                TipLabel { text: model.rowInput; tip: model.tipInput; Layout.preferredWidth: 120 }
-                TipLabel { text: model.rowDisk; tip: model.tipDisk; Layout.preferredWidth: 120 }
-                TipLabel { text: model.rowDecoder; tip: model.tipDecoder; elide: Text.ElideRight; Layout.preferredWidth: 170 }
-            }
-
-            ScrollBar.vertical: ScrollBar {}
-        }
-
-        // Timeline: GPU render and decode load per node over the measurement, as two
-        // stacked charts sharing the time axis and the crosshair.
-        ColumnLayout {
-            id: timelinePane
-            spacing: Kirigami.Units.smallSpacing
-
-            Flow {
-                Layout.fillWidth: true
-                Layout.leftMargin: 40
-                spacing: Kirigami.Units.largeSpacing
-
-                Repeater {
-                    model: root.timelineLegend
-                    delegate: Row {
-                        required property var modelData
-                        spacing: Kirigami.Units.smallSpacing
-                        Rectangle {
-                            anchors.verticalCenter: parent.verticalCenter
-                            width: 16
-                            height: modelData.other ? 1 : 2
-                            color: modelData.color
-                        }
-                        Label { text: modelData.name }
-                    }
-                }
-            }
-
-            GpuTimelineChart {
-                id: renderChart
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                title: qsTr("Render load (busiest 3D engine)")
-                metric: "render"
-                timeline: root.timeline
-                seriesStyles: root.timelineStyles
-                directLabels: root.timelineDirectLabels
-                crosshairT: root.timelineCrosshair
-                onHoverMoved: t => root.timelineCrosshair = t
-            }
-            GpuTimelineChart {
-                Layout.fillWidth: true
-                Layout.fillHeight: true
-                title: qsTr("Video decode load (busiest VideoDecode engine)")
-                metric: "decode"
-                timeline: root.timeline
-                seriesStyles: root.timelineStyles
-                directLabels: root.timelineDirectLabels
-                crosshairT: root.timelineCrosshair
-                onHoverMoved: t => root.timelineCrosshair = t
             }
             Label {
-                text: qsTr("Each point is the average of the reports in its time slot; the Summary tab holds the peaks. GPU load is only available on Windows.")
+                text: qsTr("When enabled, all MPV log messages (debug level) and application debug output are reported to the console and appended to each computer's local data/log/cplay_general.log, on the master and all nodes. When disabled, only errors are reported unless command-line logging is enabled.")
                 font.italic: true
                 opacity: 0.7
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
             }
-        }
-        }
 
-        Label {
-            text: qsTr("Node load failures")
-            font.pointSize: 14
-            font.bold: true
-            Layout.topMargin: Kirigami.Units.largeSpacing
-            visible: playerController.nodeLoadFailures.length > 0
-        }
-        Label {
-            visible: playerController.nodeLoadFailures.length > 0
-            text: qsTr("Files that a cluster node could not open or decode. Reported automatically (independent of the telemetry toggle); entries disappear when the node loads the file successfully, goes offline, or stays silent for 30 seconds.")
-            font.italic: true
-            opacity: 0.7
-            wrapMode: Text.WordWrap
-            Layout.fillWidth: true
-        }
-
-        ListView {
-            id: loadFailuresTable
-            visible: playerController.nodeLoadFailures.length > 0
-            clip: true
-            Layout.fillWidth: true
-            Layout.minimumHeight: 80
-            model: loadFailuresModel
-
-            header: RowLayout {
-                width: loadFailuresTable.width
-                spacing: Kirigami.Units.smallSpacing
-
-                Label { text: qsTr("Node"); font.bold: true; Layout.preferredWidth: 140 }
-                Label { text: qsTr("File / source"); font.bold: true; Layout.fillWidth: true }
-                Label { text: qsTr("Layer"); font.bold: true; Layout.preferredWidth: 160 }
-                Label { text: qsTr("Error"); font.bold: true; Layout.preferredWidth: 220 }
+            Label {
+                text: qsTr("Performance metrics")
+                font.pointSize: 14
+                font.bold: true
+                Layout.topMargin: Kirigami.Units.largeSpacing
+            }
+            CheckBox {
+                id: perfMetricsCheck
+                checked: LoggingSettings.performanceMetricsEnabled
+                text: qsTr("Enable MPV performance statistics (perf-info + frame drop counters)")
+                onCheckedChanged: {
+                    LoggingSettings.performanceMetricsEnabled = checked;
+                    LoggingSettings.save();
+                    if (playerController.mpv)
+                        playerController.mpv.performanceMetricsEnabled = checked;
+                }
             }
 
-            delegate: RowLayout {
-                width: loadFailuresTable.width
-                spacing: Kirigami.Units.smallSpacing
-
-                Label { text: model.rowName; elide: Text.ElideRight; Layout.preferredWidth: 140 }
-                Label { text: model.rowPath; elide: Text.ElideMiddle; Layout.fillWidth: true }
-                Label { text: model.rowLayer; elide: Text.ElideRight; Layout.preferredWidth: 160 }
-                Label { text: model.rowError; elide: Text.ElideRight; Layout.preferredWidth: 220; color: "crimson" }
+            Label {
+                visible: perfMetricsCheck.checked
+                text: qsTr("Statistics (updated every second while enabled)")
+                font.pointSize: 14
+                font.bold: true
+                Layout.topMargin: Kirigami.Units.largeSpacing
+            }
+            Label {
+                visible: perfMetricsCheck.checked
+                text: qsTr("perf-info values are rates measured by MPV since the previous update. Drop counters show frames dropped since metrics were enabled.")
+                font.italic: true
+                opacity: 0.7
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
             }
 
-            ScrollBar.vertical: ScrollBar {}
-        }
+            ListView {
+                id: statsTable
+                visible: perfMetricsCheck.checked
+                clip: true
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.minimumHeight: Math.min(contentHeight, 120)
+                Layout.preferredHeight: Math.min(contentHeight, 300)
 
-        Item { Layout.fillHeight: true; visible: !perfMetricsCheck.checked && !nodeTelemetryCheck.checked }
+                model: statsModel
+
+                header: RowLayout {
+                    width: statsTable.width
+                    spacing: Kirigami.Units.smallSpacing
+
+                    Label {
+                        text: qsTr("Metric")
+                        font.bold: true
+                        Layout.fillWidth: true
+                    }
+                    Label {
+                        text: qsTr("Value")
+                        font.bold: true
+                        Layout.preferredWidth: 140
+                    }
+                }
+
+                delegate: RowLayout {
+                    width: statsTable.width
+                    spacing: Kirigami.Units.smallSpacing
+
+                    Label {
+                        text: model.name
+                        elide: Text.ElideRight
+                        Layout.fillWidth: true
+                    }
+                    Label {
+                        text: model.value
+                        horizontalAlignment: Text.AlignLeft
+                        Layout.preferredWidth: 140
+                    }
+                }
+
+                ScrollBar.vertical: ScrollBar {}
+            }
+
+            Label {
+                text: qsTr("Sync test pattern")
+                font.pointSize: 14
+                font.bold: true
+                Layout.topMargin: Kirigami.Units.largeSpacing
+            }
+            ComboBox {
+                id: syncTestCombo
+                model: [qsTr("Off"), qsTr("Pattern only"), qsTr("Pattern over the content")]
+                currentIndex: playerController.nodeSyncTestMode
+                onActivated: playerController.nodeSyncTestMode = currentIndex
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 14
+            }
+            Label {
+                text: qsTr("The nodes draw a dome test pattern from the master's frame number, without decoding any video: frame numbers on both sides of every seam, sweeping lines and a rising ring that move one step per frame, a frame ladder, odd-frame patches and a white flash every 600 frames. The centre of each projector shows the node id, the eye, and the late frames on that node (frames that missed a display refresh; also in the node log). If the pattern runs smoothly while a video stutters, look at decoding and video timing; if the pattern also stutters, look at the display refresh, framelock, swap lock or desktop composition. Not saved: off after a restart.")
+                font.italic: true
+                opacity: 0.7
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.topMargin: Kirigami.Units.largeSpacing
+
+                Label {
+                    text: qsTr("Node telemetry")
+                    font.pointSize: 14
+                    font.bold: true
+                }
+                Item {
+                    Layout.fillWidth: true
+                }
+                Button {
+                    icon.name: "network-workgroup"
+                    text: qsTr("Node Configuration...")
+                    onClicked: WindowHelpers.showWindow(nodeConfigurationWindow)
+                    ToolTip.visible: hovered
+                    ToolTip.text: qsTr("Edit data/nodes.json: which IP address is which node id.")
+                }
+            }
+            CheckBox {
+                id: nodeTelemetryCheck
+                checked: LoggingSettings.nodeTelemetryEnabled
+                text: qsTr("Enable per-node telemetry (FPS, dropped frames, sync offset, GPU render/decode load, decoder state, latency)")
+                onCheckedChanged: {
+                    if (checked !== LoggingSettings.nodeTelemetryEnabled) {
+                        LoggingSettings.nodeTelemetryEnabled = checked;
+                        LoggingSettings.save();
+                    }
+                    playerController.setNodeTelemetryEnabled(checked);
+                    if (checked) {
+                        updateNodeTable();
+                        updateDisplaySyncTable();
+                        updateMeasurementTable();
+                    }
+                }
+            }
+            Label {
+                visible: nodeTelemetryCheck.checked
+                text: qsTr("Nodes report once per second over the cluster data-transfer channel. Latency is the sync round-trip time measured by the master. GPU load is only available on Windows nodes. A node is marked offline when no report arrives for 3 seconds.")
+                font.italic: true
+                opacity: 0.7
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+
+            ListView {
+                id: nodeTable
+                visible: nodeTelemetryCheck.checked
+                clip: true
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.minimumHeight: 120
+                Layout.preferredHeight: Math.max(120, Math.min(contentHeight, 320))
+
+                model: nodeModel
+
+                header: RowLayout {
+                    width: nodeTable.width
+                    spacing: Kirigami.Units.smallSpacing
+
+                    Label { text: qsTr("Node"); font.bold: true; Layout.fillWidth: true }
+                    Label { text: qsTr("FPS"); font.bold: true; Layout.preferredWidth: 52 }
+                    Label { text: qsTr("VO drops"); font.bold: true; Layout.preferredWidth: 70 }
+                    Label { text: qsTr("Dec drops"); font.bold: true; Layout.preferredWidth: 70 }
+                    Label { text: qsTr("Sync offset"); font.bold: true; Layout.preferredWidth: 82 }
+                    Label { text: qsTr("GPU"); font.bold: true; Layout.preferredWidth: 46 }
+                    Label { text: qsTr("Decode"); font.bold: true; Layout.preferredWidth: 52 }
+                    Label { text: qsTr("Input"); font.bold: true; Layout.preferredWidth: 76 }
+                    Label { text: qsTr("Disk"); font.bold: true; Layout.preferredWidth: 76 }
+                    Label { text: qsTr("Decoder"); font.bold: true; Layout.preferredWidth: 170 }
+                    Label { text: qsTr("Layers"); font.bold: true; Layout.preferredWidth: 48 }
+                    Label { text: qsTr("Latency"); font.bold: true; Layout.preferredWidth: 76 }
+                    Label { text: qsTr("Status"); font.bold: true; Layout.preferredWidth: 60 }
+                }
+
+                delegate: RowLayout {
+                    width: nodeTable.width
+                    spacing: Kirigami.Units.smallSpacing
+
+                    TipLabel { text: model.rowName; tip: model.tipName; elide: Text.ElideRight; Layout.fillWidth: true }
+                    TipLabel {
+                        text: model.rowFps
+                        tip: model.tipFps
+                        Layout.preferredWidth: 52
+                        color: model.rowOnline && Number(model.rowFps) < 24 ? "orange" : Kirigami.Theme.textColor
+                    }
+                    TipLabel {
+                        text: model.rowVoDrops
+                        tip: model.tipVoDrops
+                        Layout.preferredWidth: 70
+                        color: model.rowOnline && Number(model.rowVoDrops) > 0 ? "orange" : Kirigami.Theme.textColor
+                    }
+                    TipLabel {
+                        text: model.rowDecDrops
+                        tip: model.tipDecDrops
+                        Layout.preferredWidth: 70
+                        color: model.rowOnline && Number(model.rowDecDrops) > 0 ? "orange" : Kirigami.Theme.textColor
+                    }
+                    TipLabel {
+                        text: model.rowOffset
+                        tip: model.rowOnline ? qsTr("Distance between this node's playback position and the master's.\nRed above 100 ms. Not measured for live streams.") : ""
+                        Layout.preferredWidth: 82
+                        color: model.rowOnline && parseFloat(model.rowOffset) > 100 ? "crimson" : Kirigami.Theme.textColor
+                    }
+                    TipLabel {
+                        text: model.rowGpu
+                        tip: qsTr("Render load (busiest 3D engine).") + "\n" + model.tipGpu
+                        Layout.preferredWidth: 46
+                    }
+                    TipLabel {
+                        text: model.rowGpuDec
+                        tip: qsTr("Hardware video decode load (busiest VideoDecode engine, e.g. NVDEC).") + "\n" + model.tipGpu
+                        Layout.preferredWidth: 52
+                    }
+                    TipLabel { text: model.rowInput; tip: model.tipInput; Layout.preferredWidth: 76 }
+                    TipLabel {
+                        text: model.rowDisk
+                        tip: model.tipDisk
+                        Layout.preferredWidth: 76
+                        // Orange when the disk is busy nearly all the time: it may not keep up.
+                        color: model.rowDiskBusy >= 90 ? "orange" : Kirigami.Theme.textColor
+                    }
+                    TipLabel { text: model.rowDecoder; tip: model.tipDecoder; elide: Text.ElideRight; Layout.preferredWidth: 170 }
+                    TipLabel { text: model.rowLayers; tip: model.tipLayers; Layout.preferredWidth: 48 }
+                    TipLabel {
+                        text: model.rowLatency
+                        tip: qsTr("Sync round-trip time between the master and this node, measured by the master.")
+                        Layout.preferredWidth: 76
+                    }
+                    TipLabel {
+                        text: model.rowOnline ? qsTr("online") : qsTr("offline")
+                        tip: model.tipStatus
+                        Layout.preferredWidth: 60
+                        color: model.rowOnline ? "lime" : "crimson"
+                    }
+                }
+
+                ScrollBar.vertical: ScrollBar {}
+            }
+
+            RowLayout {
+                visible: nodeTelemetryCheck.checked
+                Layout.fillWidth: true
+                Layout.topMargin: Kirigami.Units.largeSpacing
+                spacing: Kirigami.Units.largeSpacing
+
+                Label {
+                    text: qsTr("Display and sync")
+                    font.pointSize: 12
+                    font.bold: true
+                }
+                Label {
+                    text: root.displaySyncSummary()
+                    color: (root.displaySync.errors || 0) > 0 ? "crimson"
+                         : (root.displaySync.warnings || 0) > 0 ? "orange"
+                         : Kirigami.Theme.textColor
+                    elide: Text.ElideRight
+                    Layout.fillWidth: true
+                }
+            }
+            Label {
+                visible: nodeTelemetryCheck.checked
+                text: qsTr("Per computer: the GPU and driver, the displays the C-Play windows are on (signal resolution and exact refresh rate), the NVIDIA swap group and swap barrier, the frame lock counter, and the sync board (NVIDIA Quadro Sync or AMD GL-Sync/S400). Red: refresh rates that differ, a node out of frame lock or without sync signal, a swap barrier that is not bound, or frames shown out of step. Hover a row for details. Problems are also written to the log.")
+                font.italic: true
+                opacity: 0.7
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+
+            ListView {
+                id: displaySyncTable
+                visible: nodeTelemetryCheck.checked && displaySyncModel.count > 0
+                clip: true
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(contentHeight, 200)
+                Layout.minimumHeight: Math.min(contentHeight, 60)
+
+                model: displaySyncModel
+
+                header: RowLayout {
+                    width: displaySyncTable.width
+                    spacing: Kirigami.Units.smallSpacing
+
+                    Label { text: qsTr("Computer"); font.bold: true; Layout.preferredWidth: 150 }
+                    Label { text: qsTr("GPU"); font.bold: true; Layout.fillWidth: true; Layout.preferredWidth: 2 }
+                    Label { text: qsTr("Driver"); font.bold: true; Layout.preferredWidth: 150 }
+                    Label { text: qsTr("Displays"); font.bold: true; Layout.fillWidth: true; Layout.preferredWidth: 3 }
+                    Label { text: qsTr("Swap lock"); font.bold: true; Layout.preferredWidth: 120 }
+                    Label { text: qsTr("Frame"); font.bold: true; Layout.preferredWidth: 70 }
+                    Label { text: qsTr("Sync board"); font.bold: true; Layout.fillWidth: true; Layout.preferredWidth: 2 }
+                    Label { text: qsTr("Status"); font.bold: true; Layout.preferredWidth: 60 }
+                }
+
+                delegate: RowLayout {
+                    width: displaySyncTable.width
+                    spacing: Kirigami.Units.smallSpacing
+
+                    TipLabel { text: model.rowName; tip: model.tipDetails; elide: Text.ElideRight; Layout.preferredWidth: 150 }
+                    TipLabel { text: model.rowGpu; tip: model.tipDetails; elide: Text.ElideRight; Layout.fillWidth: true; Layout.preferredWidth: 2 }
+                    TipLabel { text: model.rowDriver; tip: model.tipDetails; elide: Text.ElideRight; Layout.preferredWidth: 150 }
+                    TipLabel { text: model.rowDisplays; tip: model.tipDetails; elide: Text.ElideRight; Layout.fillWidth: true; Layout.preferredWidth: 3 }
+                    TipLabel { text: model.rowSwap; tip: model.tipDetails; elide: Text.ElideRight; Layout.preferredWidth: 120 }
+                    TipLabel {
+                        text: model.rowFrame
+                        tip: qsTr("Frame lock counter (NVIDIA swap group). Nodes held by the swap barrier show the same master frame at the same count.")
+                        Layout.preferredWidth: 70
+                    }
+                    TipLabel { text: model.rowBoard; tip: model.tipDetails; elide: Text.ElideRight; Layout.fillWidth: true; Layout.preferredWidth: 2 }
+                    TipLabel {
+                        text: model.rowOnline ? root.severityText(model.rowSeverity) : qsTr("offline")
+                        tip: model.tipDetails
+                        color: model.rowOnline ? root.severityColor(model.rowSeverity) : "crimson"
+                        Layout.preferredWidth: 60
+                    }
+                }
+
+                ScrollBar.vertical: ScrollBar {}
+            }
+
+            ListView {
+                id: displayIssueList
+                visible: nodeTelemetryCheck.checked && displayIssueModel.count > 0
+                clip: true
+                Layout.fillWidth: true
+                Layout.preferredHeight: Math.min(contentHeight, 120)
+
+                model: displayIssueModel
+
+                delegate: RowLayout {
+                    width: displayIssueList.width
+                    spacing: Kirigami.Units.smallSpacing
+
+                    Label {
+                        text: model.rowNode
+                        color: root.severityColor(model.rowSeverity)
+                        elide: Text.ElideRight
+                        Layout.preferredWidth: 150
+                    }
+                    Label {
+                        text: model.rowText
+                        color: root.severityColor(model.rowSeverity)
+                        wrapMode: Text.WordWrap
+                        Layout.fillWidth: true
+                    }
+                }
+
+                ScrollBar.vertical: ScrollBar {}
+            }
+
+            RowLayout {
+                visible: nodeTelemetryCheck.checked
+                Layout.fillWidth: true
+                Layout.topMargin: Kirigami.Units.largeSpacing
+                spacing: Kirigami.Units.largeSpacing
+
+                Label {
+                    text: qsTr("Measurement over time")
+                    font.pointSize: 12
+                    font.bold: true
+                }
+                Label {
+                    text: root.measurementStatusText()
+                    color: root.measurementRunning ? "crimson" : Kirigami.Theme.textColor
+                    opacity: root.measurementRunning ? 1.0 : 0.7
+                }
+                Item {
+                    Layout.fillWidth: true
+                }
+                CheckBox {
+                    text: qsTr("Start/stop with playback")
+                    checked: playerController.nodeMeasurementFollowsPlayback
+                    onToggled: playerController.nodeMeasurementFollowsPlayback = checked
+                    ToolTip.visible: hovered
+                    ToolTip.text: qsTr("Play starts a new measurement; pause, stop/rewind or the end of the file stops it.")
+                }
+                Button {
+                    icon.name: root.measurementRunning ? "media-playback-stop" : "media-record"
+                    text: root.measurementRunning ? qsTr("Stop") : qsTr("Start")
+                    onClicked: {
+                        exportResultLabel.text = "";
+                        if (root.measurementRunning)
+                            playerController.stopNodeMeasurement();
+                        else
+                            playerController.startNodeMeasurement();
+                    }
+                    ToolTip.visible: hovered
+                    ToolTip.text: root.measurementRunning ? qsTr("Stop recording and keep the results.")
+                                                          : qsTr("Start a new measurement (clears the previous results).")
+                }
+                Button {
+                    icon.name: "document-export"
+                    text: qsTr("Export CSV")
+                    enabled: (root.measurement.sampleCount || 0) > 0
+                    onClicked: {
+                        const path = playerController.exportNodeMeasurementCsv();
+                        exportResultLabel.isError = path === "";
+                        exportResultLabel.text = path !== "" ? qsTr("Saved %1").arg(path) : playerController.nodeMeasurementError();
+                    }
+                    ToolTip.visible: hovered
+                    ToolTip.text: qsTr("Write every recorded report (one row per node and report) to data/log/node_measurement_<date>_<time>.csv.")
+                }
+            }
+            Label {
+                visible: nodeTelemetryCheck.checked
+                text: qsTr("Averages and peaks of the reports above, per node, from Start to Stop. FPS shows average / lowest while a video was playing; drops are totals; sync offset is the largest seen.")
+                font.italic: true
+                opacity: 0.7
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+            Label {
+                id: exportResultLabel
+                property bool isError: false
+                visible: nodeTelemetryCheck.checked && text.length > 0
+                color: isError ? "crimson" : Kirigami.Theme.textColor
+                elide: Text.ElideMiddle
+                Layout.fillWidth: true
+            }
+
+            TabBar {
+                id: measurementTabs
+                visible: nodeTelemetryCheck.checked && root.measurementHasData
+                Layout.fillWidth: true
+                TabButton { text: qsTr("Summary"); width: implicitWidth }
+                TabButton { text: qsTr("Timeline"); width: implicitWidth }
+                onCurrentIndexChanged: {
+                    if (currentIndex === 1)
+                        root.refreshTimeline();
+                }
+            }
+
+            StackLayout {
+                visible: nodeTelemetryCheck.checked && root.measurementHasData
+                currentIndex: measurementTabs.currentIndex
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                Layout.minimumHeight: measurementTabs.currentIndex === 1 ? 300 : 100
+                Layout.preferredHeight: measurementTabs.currentIndex === 1
+                                        ? 420 : Math.max(100, Math.min(measurementTable.contentHeight, 320))
+
+            ListView {
+                id: measurementTable
+                clip: true
+
+                model: measurementModel
+
+                header: RowLayout {
+                    width: measurementTable.width
+                    spacing: Kirigami.Units.smallSpacing
+
+                    Label { text: qsTr("Node"); font.bold: true; Layout.fillWidth: true }
+                    Label { text: qsTr("Reports"); font.bold: true; Layout.preferredWidth: 60 }
+                    Label { text: qsTr("FPS avg/min"); font.bold: true; Layout.preferredWidth: 90 }
+                    Label { text: qsTr("GPU avg/peak"); font.bold: true; Layout.preferredWidth: 96 }
+                    Label { text: qsTr("Decode avg/peak"); font.bold: true; Layout.preferredWidth: 110 }
+                    Label { text: qsTr("VO drops"); font.bold: true; Layout.preferredWidth: 70 }
+                    Label { text: qsTr("Dec drops"); font.bold: true; Layout.preferredWidth: 70 }
+                    Label { text: qsTr("Max offset"); font.bold: true; Layout.preferredWidth: 80 }
+                    Label { text: qsTr("Input avg/peak"); font.bold: true; Layout.preferredWidth: 120 }
+                    Label { text: qsTr("Disk avg/peak"); font.bold: true; Layout.preferredWidth: 120 }
+                    Label { text: qsTr("Decoder"); font.bold: true; Layout.preferredWidth: 170 }
+                }
+
+                delegate: RowLayout {
+                    width: measurementTable.width
+                    spacing: Kirigami.Units.smallSpacing
+
+                    TipLabel { text: model.rowName; tip: model.tipName; elide: Text.ElideRight; Layout.fillWidth: true }
+                    TipLabel { text: model.rowSamples; tip: model.tipName; Layout.preferredWidth: 60 }
+                    TipLabel { text: model.rowFps; tip: model.tipFps; Layout.preferredWidth: 90 }
+                    TipLabel { text: model.rowGpu; tip: model.tipGpu; Layout.preferredWidth: 96 }
+                    TipLabel { text: model.rowGpuDec; tip: model.tipGpuDec; Layout.preferredWidth: 110 }
+                    TipLabel {
+                        text: model.rowVoDrops
+                        tip: qsTr("Frames dropped because they were late for display, total over the measurement.")
+                        Layout.preferredWidth: 70
+                        color: Number(model.rowVoDrops) > 0 ? "orange" : Kirigami.Theme.textColor
+                    }
+                    TipLabel {
+                        text: model.rowDecDrops
+                        tip: qsTr("Frames the decoder skipped to keep up, total over the measurement.")
+                        Layout.preferredWidth: 70
+                        color: Number(model.rowDecDrops) > 0 ? "orange" : Kirigami.Theme.textColor
+                    }
+                    TipLabel {
+                        text: model.rowOffset
+                        tip: qsTr("Largest distance between this node's playback position and the master's.")
+                        Layout.preferredWidth: 80
+                        color: parseFloat(model.rowOffset) > 100 ? "crimson" : Kirigami.Theme.textColor
+                    }
+                    TipLabel { text: model.rowInput; tip: model.tipInput; Layout.preferredWidth: 120 }
+                    TipLabel { text: model.rowDisk; tip: model.tipDisk; Layout.preferredWidth: 120 }
+                    TipLabel { text: model.rowDecoder; tip: model.tipDecoder; elide: Text.ElideRight; Layout.preferredWidth: 170 }
+                }
+
+                ScrollBar.vertical: ScrollBar {}
+            }
+
+            // Timeline: GPU render and decode load per node over the measurement, as two
+            // stacked charts sharing the time axis and the crosshair.
+            ColumnLayout {
+                id: timelinePane
+                spacing: Kirigami.Units.smallSpacing
+
+                Flow {
+                    Layout.fillWidth: true
+                    Layout.leftMargin: 40
+                    spacing: Kirigami.Units.largeSpacing
+
+                    Repeater {
+                        model: root.timelineLegend
+                        delegate: Row {
+                            required property var modelData
+                            spacing: Kirigami.Units.smallSpacing
+                            Rectangle {
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 16
+                                height: modelData.other ? 1 : 2
+                                color: modelData.color
+                            }
+                            Label { text: modelData.name }
+                        }
+                    }
+                }
+
+                GpuTimelineChart {
+                    id: renderChart
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    title: qsTr("Render load (busiest 3D engine)")
+                    metric: "render"
+                    timeline: root.timeline
+                    seriesStyles: root.timelineStyles
+                    directLabels: root.timelineDirectLabels
+                    crosshairT: root.timelineCrosshair
+                    onHoverMoved: t => root.timelineCrosshair = t
+                }
+                GpuTimelineChart {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    title: qsTr("Video decode load (busiest VideoDecode engine)")
+                    metric: "decode"
+                    timeline: root.timeline
+                    seriesStyles: root.timelineStyles
+                    directLabels: root.timelineDirectLabels
+                    crosshairT: root.timelineCrosshair
+                    onHoverMoved: t => root.timelineCrosshair = t
+                }
+                Label {
+                    text: qsTr("Each point is the average of the reports in its time slot; the Summary tab holds the peaks. GPU load is only available on Windows.")
+                    font.italic: true
+                    opacity: 0.7
+                    wrapMode: Text.WordWrap
+                    Layout.fillWidth: true
+                }
+            }
+            }
+
+            Label {
+                text: qsTr("Node load failures")
+                font.pointSize: 14
+                font.bold: true
+                Layout.topMargin: Kirigami.Units.largeSpacing
+                visible: playerController.nodeLoadFailures.length > 0
+            }
+            Label {
+                visible: playerController.nodeLoadFailures.length > 0
+                text: qsTr("Files that a cluster node could not open or decode. Reported automatically (independent of the telemetry toggle); entries disappear when the node loads the file successfully, goes offline, or stays silent for 30 seconds.")
+                font.italic: true
+                opacity: 0.7
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+            }
+
+            ListView {
+                id: loadFailuresTable
+                visible: playerController.nodeLoadFailures.length > 0
+                clip: true
+                Layout.fillWidth: true
+                Layout.minimumHeight: 80
+                Layout.preferredHeight: Math.max(80, Math.min(contentHeight, 240))
+                model: loadFailuresModel
+
+                header: RowLayout {
+                    width: loadFailuresTable.width
+                    spacing: Kirigami.Units.smallSpacing
+
+                    Label { text: qsTr("Node"); font.bold: true; Layout.preferredWidth: 140 }
+                    Label { text: qsTr("File / source"); font.bold: true; Layout.fillWidth: true }
+                    Label { text: qsTr("Layer"); font.bold: true; Layout.preferredWidth: 160 }
+                    Label { text: qsTr("Error"); font.bold: true; Layout.preferredWidth: 220 }
+                }
+
+                delegate: RowLayout {
+                    width: loadFailuresTable.width
+                    spacing: Kirigami.Units.smallSpacing
+
+                    Label { text: model.rowName; elide: Text.ElideRight; Layout.preferredWidth: 140 }
+                    Label { text: model.rowPath; elide: Text.ElideMiddle; Layout.fillWidth: true }
+                    Label { text: model.rowLayer; elide: Text.ElideRight; Layout.preferredWidth: 160 }
+                    Label { text: model.rowError; elide: Text.ElideRight; Layout.preferredWidth: 220; color: "crimson" }
+                }
+
+                ScrollBar.vertical: ScrollBar {}
+            }
+
+            Item { Layout.fillHeight: true; visible: !perfMetricsCheck.checked && !nodeTelemetryCheck.checked }
+        }
     }
 }

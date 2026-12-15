@@ -2161,7 +2161,18 @@ static void postDraw() {
     // the render thread, so only touch the manager once it is known to be constructed on the
     // main thread; this call must never trigger its construction here.
     if (NodeTelemetryManager::isReady()) {
-        NodeTelemetryManager::instance().collectAndSend(layerRender->getLayers());
+        // The node's output windows, for the display and sync check (created once at startup).
+        static const std::vector<void*> nativeWindows = []() {
+            std::vector<void*> handles;
+#ifdef WIN32
+            for (const std::unique_ptr<Window>& win : Engine::instance().thisNode().windows()) {
+                if (GLFWwindow* window = win->windowHandle())
+                    handles.push_back(glfwGetWin32Window(window));
+            }
+#endif
+            return handles;
+        }();
+        NodeTelemetryManager::instance().collectAndSend(layerRender->getLayers(), nativeWindows);
     }
 
     // Node loader verification: always-on, event-driven load-failure reports to the master.

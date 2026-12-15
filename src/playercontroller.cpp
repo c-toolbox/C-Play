@@ -87,6 +87,8 @@ PlayerController::PlayerController(QObject *parent)
     // telemetryChanged on the GUI thread (queued), which we forward to QML.
     connect(&NodeTelemetryManager::instance(), &NodeTelemetryManager::telemetryChanged,
             this, &PlayerController::nodeTelemetryChanged);
+    connect(&NodeTelemetryManager::instance(), &NodeTelemetryManager::displaySyncChanged,
+            this, &PlayerController::nodeDisplaySyncChanged);
     // The measurement summary changes with every report while a measurement runs.
     connect(&NodeTelemetryManager::instance(), &NodeTelemetryManager::telemetryChanged, this, [this]() {
         if (NodeTelemetryManager::instance().measuring())
@@ -1330,6 +1332,10 @@ void PlayerController::setCaptureBackBuffer(bool backBuffer) {
 
 QVariantList PlayerController::nodeTelemetry() const {
     return NodeTelemetryManager::instance().telemetryList();
+}
+
+QVariantMap PlayerController::nodeDisplaySync() const {
+    return NodeTelemetryManager::instance().displaySync();
 }
 
 QVariantList PlayerController::nodeLoadFailures() const {

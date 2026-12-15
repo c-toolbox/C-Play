@@ -7,6 +7,7 @@
 
 #include "nodetelemetry.h"
 #include "application.h"
+#include "displaysync.h"
 #include "layers/mpvlayer.h"
 #include "mpvobject.h"
 #include "utils/diskload.h"
@@ -20,6 +21,7 @@
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QMetaObject>
 #include <QSaveFile>
 #include <QTextStream>
@@ -30,6 +32,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdlib>
+#include <format>
 #include <functional>
 #include <limits>
 
@@ -215,7 +218,8 @@ bool NodeTelemetryManager::isReady() noexcept {
 
 NodeTelemetryManager::NodeTelemetryManager(QObject* parent)
     : QObject(parent)
-    , m_isMaster(sgct::Engine::instance().isMaster()) {
+    , m_isMaster(sgct::Engine::instance().isMaster())
+    , m_displayProbe(std::make_unique<DisplaySyncProbe>()) {
 }
 
 NodeTelemetryManager::~NodeTelemetryManager() = default;
@@ -229,6 +233,7 @@ void NodeTelemetryManager::setEnabled(bool enabled) {
         return;
     m_enabled.store(enabled);
 
+    m_displayProbe->setActive(enabled);
     if (m_isMaster) {
         if (enabled && !m_sweepTimer) {
             m_sweepTimer = new QTimer(this);
@@ -242,6 +247,7 @@ void NodeTelemetryManager::setEnabled(bool enabled) {
             const std::lock_guard<std::mutex> lock(m_mutex);
             m_nodes.clear();
             m_clientToNode.clear();
+            m_displaySync.clear();
             // No more reports will arrive: end a running measurement (results are kept).
             if (m_measuring) {
                 m_measuring = false;
@@ -251,6 +257,11 @@ void NodeTelemetryManager::setEnabled(bool enabled) {
         }
         broadcastEnableCommand();
         Q_EMIT telemetryChanged();
+        if (!enabled) {
+            m_offsetStreak.clear();
+            m_displayIssuesLogged.clear();
+            Q_EMIT displaySyncChanged();
+        }
         if (stoppedMeasurement)
             Q_EMIT measurementChanged();
     }
@@ -857,6 +868,11 @@ void NodeTelemetryManager::handleNodeData(void* data, int length, int /*packageI
             const QJsonDocument doc = QJsonDocument::fromJson(QByteArray::fromStdString(root["details"].dump()));
             row.layers = doc.array().toVariantList();
         }
+        // Displays and frame lock (newer nodes only).
+        if (root.contains("disp") && root["disp"].is_object()) {
+            const QJsonDocument doc = QJsonDocument::fromJson(QByteArray::fromStdString(root["disp"].dump()));
+            row.display = doc.object().toVariantMap();
+        }
 
         // Network latency: read the sync connection loopTime for this node (master-side,
         // no node work).
@@ -942,6 +958,8 @@ void NodeTelemetryManager::sweepAndRefresh() {
         }
     }
 
+    refreshDisplaySync();
+
     // Refresh at the reporting cadence regardless, so latency values stay live.
     Q_EMIT telemetryChanged();
 }
@@ -990,12 +1008,120 @@ QVariantList NodeTelemetryManager::telemetryList() const {
 }
 
 // ---------------------------------------------------------------------------
+// Display and sync check
+// ---------------------------------------------------------------------------
+
+void NodeTelemetryManager::sampleSwapState() {
+    // Node, render thread (postDraw, the node's context current).
+    if (!sgct::Window::isBarrierActive())
+        return;
+    auto& nm = sgct::NetworkManager::instance();
+    if (nm.syncConnectionsCount() < 1)
+        return;
+    const quint32 hwFrame = sgct::Window::swapGroupFrameNumber();
+    const int masterFrame = nm.syncConnection(0).recvFrameCurrent();
+    m_lastHwFrame = hwFrame;
+    m_lastMasterFrame = masterFrame;
+    // SGCT's sync frame number wraps at 10000; every node wraps on the same master frame, so
+    // the difference compares modulo 10000.
+    constexpr qint64 wrap = 10000;
+    const qint64 offset = ((static_cast<qint64>(hwFrame) - masterFrame) % wrap + wrap) % wrap;
+    if (m_offsetSamples.size() < 256)
+        m_offsetSamples[offset]++;
+}
+
+QVariantMap NodeTelemetryManager::displaySync() const {
+    const std::lock_guard<std::mutex> lock(m_mutex);
+    return m_displaySync;
+}
+
+void NodeTelemetryManager::refreshDisplaySync() {
+    // Master, GUI thread (sweep timer).
+    QList<DisplaySyncCheck::Input> inputs;
+    {
+        DisplaySyncCheck::Input master;
+        master.nodeId = -1;
+        master.isMaster = true;
+        master.online = true;
+        const QString address = QString::fromStdString(sgct::ClusterManager::instance().thisNode().address());
+        master.name = address.isEmpty() ? QStringLiteral("Master") : QStringLiteral("Master (%1)").arg(address);
+        master.display = m_displayProbe->snapshot();
+        inputs.append(master);
+    }
+    {
+        const std::lock_guard<std::mutex> lock(m_mutex);
+        QList<int> ids = m_nodes.keys();
+        std::sort(ids.begin(), ids.end());
+        for (int id : ids) {
+            const NodeTelemetry& row = m_nodes.value(id);
+            if (row.isMaster)
+                continue;
+            DisplaySyncCheck::Input in;
+            in.nodeId = row.nodeId;
+            in.name = row.name;
+            in.online = row.online;
+            in.display = row.display;
+            in.offsetStreak = m_offsetStreak.value(row.nodeId);
+            inputs.append(in);
+        }
+    }
+
+    const QVariantMap result = DisplaySyncCheck::evaluate(inputs);
+
+    // A frame offset counts after it differed in several checks in a row.
+    const QVariantMap differs = result.value(QStringLiteral("offsetDiffers")).toMap();
+    QHash<int, int> streaks;
+    for (auto it = differs.constBegin(); it != differs.constEnd(); ++it) {
+        if (it.value().toBool())
+            streaks.insert(it.key().toInt(), m_offsetStreak.value(it.key().toInt()) + 1);
+    }
+    m_offsetStreak = streaks;
+
+    // Write new and resolved issues to the log.
+    QHash<QString, QString> current;
+    for (const QVariant& v : result.value(QStringLiteral("issues")).toList()) {
+        const QVariantMap issue = v.toMap();
+        const QString severity = issue.value(QStringLiteral("severity")).toString();
+        if (severity != QLatin1String("error") && severity != QLatin1String("warn"))
+            continue;
+        const QString node = issue.value(QStringLiteral("node")).toString();
+        const QString text = issue.value(QStringLiteral("text")).toString();
+        const QString key = issue.value(QStringLiteral("nodeId")).toString() + QLatin1Char('|') + text;
+        current.insert(key, node);
+        if (!m_displayIssuesLogged.contains(key)) {
+            const std::string line = std::format("Display and sync: {} - {}", node.toStdString(), text.toStdString());
+            if (severity == QLatin1String("error"))
+                sgct::Log::Warning(line);
+            else
+                sgct::Log::Info(line);
+        }
+    }
+    for (auto it = m_displayIssuesLogged.constBegin(); it != m_displayIssuesLogged.constEnd(); ++it) {
+        if (!current.contains(it.key())) {
+            sgct::Log::Info(std::format("Display and sync: {} - resolved: {}", it.value().toStdString(),
+                                        it.key().section(QLatin1Char('|'), 1).toStdString()));
+        }
+    }
+    m_displayIssuesLogged = current;
+
+    {
+        const std::lock_guard<std::mutex> lock(m_mutex);
+        m_displaySync = result;
+    }
+    Q_EMIT displaySyncChanged();
+}
+
+// ---------------------------------------------------------------------------
 // Node side
 // ---------------------------------------------------------------------------
 
-void NodeTelemetryManager::collectAndSend(const std::vector<std::shared_ptr<BaseLayer>>& layers) {
+void NodeTelemetryManager::collectAndSend(const std::vector<std::shared_ptr<BaseLayer>>& layers,
+                                          const std::vector<void*>& nativeWindows) {
     if (m_isMaster || !m_enabled.load())
         return;
+
+    // Every frame: the frame lock counter against the master frame (cheap).
+    sampleSwapState();
 
     const auto now = std::chrono::steady_clock::now();
     if (m_lastCollect.time_since_epoch().count() != 0 &&
@@ -1114,6 +1240,34 @@ void NodeTelemetryManager::collectAndSend(const std::vector<std::shared_ptr<Base
     if (!detailsJson.is_discarded())
         root["details"] = std::move(detailsJson);
 
+    // Displays, GPUs and frame lock (polled by the probe's own thread) plus the swap group.
+    m_displayProbe->setWindows(nativeWindows);
+    QVariantMap display = m_displayProbe->snapshot();
+    QVariantMap swap;
+    swap.insert(QStringLiteral("configured"), sgct::Engine::instance().thisNode().isUsingSwapGroups());
+    swap.insert(QStringLiteral("joined"), sgct::Window::isUsingSwapGroups());
+    swap.insert(QStringLiteral("barrier"), sgct::Window::isBarrierActive());
+    if (!m_offsetSamples.isEmpty()) {
+        qint64 offset = 0;
+        int best = 0;
+        for (auto it = m_offsetSamples.constBegin(); it != m_offsetSamples.constEnd(); ++it) {
+            if (it.value() > best) {
+                best = it.value();
+                offset = it.key();
+            }
+        }
+        swap.insert(QStringLiteral("offset"), offset);
+        swap.insert(QStringLiteral("hwFrame"), static_cast<qint64>(m_lastHwFrame));
+        swap.insert(QStringLiteral("masterFrame"), m_lastMasterFrame);
+        m_offsetSamples.clear();
+    }
+    display.insert(QStringLiteral("swap"), swap);
+    json displayJson = json::parse(
+        QJsonDocument(QJsonObject::fromVariantMap(display)).toJson(QJsonDocument::Compact).toStdString(), nullptr,
+        false);
+    if (!displayJson.is_discarded())
+        root["disp"] = std::move(displayJson);
+
     const std::string s = root.dump();
     try {
         sgct::NetworkManager::instance().transferData(
@@ -1125,6 +1279,7 @@ void NodeTelemetryManager::collectAndSend(const std::vector<std::shared_ptr<Base
 
 void NodeTelemetryManager::setNodeEnabledFromMaster(bool enabled, int intervalMs) {
     m_enabled.store(enabled);
+    m_displayProbe->setActive(enabled); // thread-safe; the master re-sends this every second
     if (intervalMs >= 100 && intervalMs <= 5000)
         m_intervalMs.store(intervalMs);
     else
