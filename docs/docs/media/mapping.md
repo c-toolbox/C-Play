@@ -36,7 +36,33 @@ A Dome layer can also show a video that is only a rectangle cut from a fisheye i
 any direction, such as one part of a fulldome show split into several files. Its
 **fisheye crop** gives the fisheye's field of view, its orientation and the crop rectangle, and
 C-Play places the video back where it belongs on the dome. Outside the video the layer is
-transparent. It is set per entry in a [multi-video composition](/media/cplaymulti#fisheye-crop-parameters).
+transparent, so several such layers can together fill the dome.
+
+Set it for a presentation layer in **Configure grid parameters**, in the **Fisheye crop** row
+of the Dome properties:
+
+| Setting | Description |
+| --- | --- |
+| **Enabled** | Turns the fisheye crop on. While it is on, the layer's own **Yaw** is not used. |
+| **Field of view** | Field of view of the fisheye image in degrees (equidistant). |
+| **Yaw / pitch / roll** | The direction the fisheye is aimed, in degrees. All zero looks at the zenith with the front at the bottom of the image, like a standard fulldome master. A fisheye aimed at the horizon in front has pitch -90, and yaw turns it to the right. |
+| **Crop left / right** and **bottom / top** | The fractions of the fisheye image cut off at each side. The video shows what is left. |
+
+These are the parameters of an SGCT `FisheyeProjection` window, so a file rendered by such a
+window, for example by C-Slice, plays back with the window's values. **Import from SGCT
+config...** reads them from the config file: pick the window when the config has several. Only
+orientations given as yaw, pitch and roll are listed.
+
+The crop is saved with the layer in the presentation (`.cplaypres`), and also for each sub-layer
+of a divided layer. In a [multi-video composition](/media/cplaymulti#fisheye-crop-parameters)
+each entry has its own `fisheyeCrop`, which is how every node plays its own file. The main video
+has no fisheye crop: to play such files as the main video, load a composition, which a C-Play
+file can point to.
+
+The fisheye's angles are placed on the dome as they are. The [grid settings'](/settings/grid) **Field of view**,
+which stretches standard fulldome content, does not stretch them, while the **Dome angle** applies
+as for other Dome content. The crop applies before the stereoscopic split, so with a side-by-side or
+top-bottom file it describes each eye's image.
 
 ### Stereoscopic mode
 
