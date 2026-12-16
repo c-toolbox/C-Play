@@ -39,11 +39,12 @@ C-Play places the video back where it belongs on the dome. Outside the video the
 transparent, so several such layers can together fill the dome.
 
 Set it for a presentation layer in **Configure grid parameters**, in the **Fisheye crop** row
-of the Dome properties:
+of the Dome properties. For the main video, open **Spin & Move → Fisheye Crop...** in the header
+(available with the Dome grid). Both have the same settings:
 
 | Setting | Description |
 | --- | --- |
-| **Enabled** | Turns the fisheye crop on. While it is on, the layer's own **Yaw** is not used. |
+| **Enabled** | Turns the fisheye crop on. While it is on, the layer's or main video's own yaw, pitch and roll are not used. |
 | **Field of view** | Field of view of the fisheye image in degrees (equidistant). |
 | **Yaw / pitch / roll** | The direction the fisheye is aimed, in degrees. All zero looks at the zenith with the front at the bottom of the image, like a standard fulldome master. A fisheye aimed at the horizon in front has pitch -90, and yaw turns it to the right. |
 | **Crop left / right** and **bottom / top** | The fractions of the fisheye image cut off at each side. The video shows what is left. |
@@ -54,10 +55,13 @@ config...** reads them from the config file: pick the window when the config has
 orientations given as yaw, pitch and roll are listed.
 
 The crop is saved with the layer in the presentation (`.cplaypres`), and also for each sub-layer
-of a divided layer. In a [multi-video composition](/media/cplaymulti#fisheye-crop-parameters)
-each entry has its own `fisheyeCrop`, which is how every node plays its own file. The main video
-has no fisheye crop: to play such files as the main video, load a composition, which a C-Play
-file can point to.
+of a divided layer. The main video's crop is saved in its [C-Play file](/media/cplayfile), and a
+file without one turns the crop off when it loads. In a
+[multi-video composition](/media/cplaymulti#fisheye-crop-parameters) each entry has its own
+`fisheyeCrop`, which is how every node plays its own file.
+
+A cropped main video covers only part of the dome, so the background and the **Back** master
+layers still show around it, as they do around a plane.
 
 The fisheye's angles are placed on the dome as they are. The [grid settings'](/settings/grid) **Field of view**,
 which stretches standard fulldome content, does not stretch them, while the **Dome angle** applies

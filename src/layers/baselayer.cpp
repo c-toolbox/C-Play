@@ -2127,6 +2127,9 @@ const BaseLayer::FisheyeCrop &BaseLayer::fisheyeCrop() const {
 }
 
 void BaseLayer::setFisheyeCrop(const FisheyeCrop &c) {
+    if (c.enabled == m_fisheyeCrop.enabled && c.fov == m_fisheyeCrop.fov
+        && c.orientation == m_fisheyeCrop.orientation && c.crop == m_fisheyeCrop.crop)
+        return;
     m_fisheyeCrop = c;
     setNeedSync();
 }
@@ -2136,10 +2139,14 @@ bool BaseLayer::fisheyeCropActive() const {
 }
 
 glm::mat4 BaseLayer::fisheyeCropRotation() const {
+    return fisheyeCropRotation(m_fisheyeCrop);
+}
+
+glm::mat4 BaseLayer::fisheyeCropRotation(const FisheyeCrop &c) {
     // As an SGCT FisheyeProjection orientation: yaw about the zenith, then pitch, then roll.
     // The crop mesh, like the dome mesh, has the zenith up and the front at the bottom of
     // its texture, which is also how SGCT's fisheye sees a zero orientation.
-    const glm::vec3 &o = m_fisheyeCrop.orientation; // yaw, pitch, roll
+    const glm::vec3 &o = c.orientation; // yaw, pitch, roll
     glm::mat4 m(1.f);
     m = glm::rotate(m, glm::radians(-o.x), glm::vec3(0.f, 1.f, 0.f));
     m = glm::rotate(m, glm::radians(o.y), glm::vec3(1.f, 0.f, 0.f));
@@ -2148,10 +2155,13 @@ glm::mat4 BaseLayer::fisheyeCropRotation() const {
 }
 
 glm::vec4 BaseLayer::fisheyeCropRoi() const {
+    return fisheyeCropRoi(m_fisheyeCrop, renderFlipY());
+}
+
+glm::vec4 BaseLayer::fisheyeCropRoi(const FisheyeCrop &c, bool flipY) {
     // The crop mesh spreads FisheyeCropMeshFov over its texture, the fisheye spreads fov:
     // fisheye coordinate = 0.5 + (mesh coordinate - 0.5) * k. The video is the crop
     // rectangle of the fisheye, so video = (fisheye - start) / (end - start).
-    const FisheyeCrop &c = m_fisheyeCrop;
     const float k = FisheyeCropMeshFov / std::max(c.fov, 1.f);
     const float x0 = c.crop.x, x1 = 1.f - c.crop.y;
     const float y0 = c.crop.z, y1 = 1.f - c.crop.w;
@@ -2161,7 +2171,7 @@ glm::vec4 BaseLayer::fisheyeCropRoi() const {
     const float y = (0.5f - 0.5f * k - y0) / std::max(y1 - y0, 1e-6f);
     // The shaders flip the mesh coordinate before the ROI when flipY is set, so express the
     // vertical mapping for the flipped coordinate: v = 1 - (y + (1 - f) * h) = f * h + (1 - h - y).
-    return renderFlipY() ? glm::vec4(x, 1.f - h - y, w, h) : glm::vec4(x, y, w, h);
+    return flipY ? glm::vec4(x, 1.f - h - y, w, h) : glm::vec4(x, y, w, h);
 }
 
 glm::vec4 BaseLayer::renderRoi() const {

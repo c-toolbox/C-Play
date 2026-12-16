@@ -709,6 +709,17 @@ public:
         // Frame counter the pattern is drawn from: the master counts its frames while the
         // pattern is on, so every node draws the same number for the same synced frame.
         std::atomic_uint32_t syncTestFrame = 0;
+        // Fisheye crop of the main video (Dome grid), see BaseLayer::FisheyeCrop. Synced
+        // with the main video's grid and orientation (mpvNeedSync).
+        bool fisheyeCropEnabled = false;
+        float fisheyeCropFov = 180.f;
+        float fisheyeCropYaw = 0.f;
+        float fisheyeCropPitch = 0.f;
+        float fisheyeCropRoll = 0.f;
+        float fisheyeCropLeft = 0.f;
+        float fisheyeCropRight = 0.f;
+        float fisheyeCropBottom = 0.f;
+        float fisheyeCropTop = 0.f;
     };
 
     struct ConfigurationVariables {

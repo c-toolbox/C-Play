@@ -527,9 +527,12 @@ public:
     bool fisheyeCropActive() const;
     // Rotation from the crop mesh (a dome mesh of FisheyeCropMeshFov) to the dome.
     glm::mat4 fisheyeCropRotation() const;
+    static glm::mat4 fisheyeCropRotation(const FisheyeCrop &c);
     // The ROI that maps the crop mesh's texture coordinates to the video. Outside 0..1 the
     // layer has no video, which the renderers draw as transparent.
     glm::vec4 fisheyeCropRoi() const;
+    // The same for a crop c on a texture drawn with flipY (the master's main video).
+    static glm::vec4 fisheyeCropRoi(const FisheyeCrop &c, bool flipY);
     // That grid setting: the master's own, synced to the nodes.
     static bool autoAspectRoiEnabled(bool master);
     // roi cropped around its centre so each eye of a width x height texture shows the

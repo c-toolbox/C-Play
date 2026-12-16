@@ -17,6 +17,7 @@ A `.cplayfile` stores a media path and the settings needed to reopen it correctl
 * **Multi-video composition** — An optional `.cplaymulti` configuration for per-node video entries. See [multi-video composition](/media/cplaymulti#integration-with-cplayfile-c-play-file).
 * **Orientation** (v2.3 and newer) — Enable **Save orientation** in the save dialog to restore the current viewing direction. Dome mapping saves yaw; sphere mappings (EQR and EAC) save yaw, pitch, and roll.
 * **Plane placement** (v2.4.1 and newer) — For plane mapping, enable **Save Plane Placement** to restore where the video plane is: azimuth, elevation, distance, horizontal and vertical offset, and size. The dialog shows the values that will be saved. They are stored in the file's `plane` block, and replace the plane values of the [Grid settings](/settings/grid#plane-settings) while the file is loaded. Place the video by [dragging it in the 3D view](/playback/views#moving-the-main-video-in-the-3d-view) first.
+* **Fisheye crop** (v2.4.2 and newer) — For dome mapping, a video that is a rectangle cut from a fisheye image is placed back where it belongs on the dome. Set it in **Spin & Move → Fisheye Crop...**; the save dialog shows the values. Once set, it is saved in the file's `fisheyeCrop` block, in the same format as in a [multi-video composition](/media/cplaymulti#fisheye-crop-parameters). See [Fisheye crop](/media/mapping#fisheye-crop-dome-grid).
 
 ## Sections
 

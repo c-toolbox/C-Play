@@ -117,7 +117,7 @@ Kirigami.ApplicationWindow {
         }
     }
 
-    height: 470
+    height: 500
     title: qsTr("Save As C-Play File")
     visible: false
     width: 600
@@ -656,6 +656,24 @@ Kirigami.ApplicationWindow {
             Layout.fillWidth: true
             elide: Text.ElideRight
             visible: false
+        }
+        Item {
+            // no checkbox: a fisheye crop that is set is always saved (grid mode dome)
+        }
+        Label {
+            text: qsTr("Fisheye Crop:")
+        }
+        Label {
+            Layout.fillWidth: true
+            elide: Text.ElideRight
+            text: {
+                const c = mpv.fisheyeCrop;
+                if (!c.enabled)
+                    return qsTr("Off");
+                return qsTr("FOV %1°, yaw/pitch/roll %2°/%3°/%4°, crop %5/%6/%7/%8")
+                    .arg(c.fov.toFixed(1)).arg(c.yaw.toFixed(1)).arg(c.pitch.toFixed(1)).arg(c.roll.toFixed(1))
+                    .arg(c.left.toFixed(4)).arg(c.right.toFixed(4)).arg(c.bottom.toFixed(4)).arg(c.top.toFixed(4));
+            }
         }
         Item {
             Layout.columnSpan: 3

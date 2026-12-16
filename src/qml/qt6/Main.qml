@@ -1184,6 +1184,9 @@ Kirigami.ApplicationWindow {
         id: layerViewGridParams
 
     }
+    MainVideoFisheyeCrop {
+        id: mainVideoFisheyeCrop
+    }
     Footer {
         id: footer
 

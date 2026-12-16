@@ -3590,6 +3590,14 @@ void LayersRendererQtOpenGLObject::renderMpvObject(MpvObject* mpv, int eyeMode, 
     }
     else if (gridMode == 2) {
         // Dome rendering: plain perspective, or one-pass 180-degree fisheye (fulldome).
+        // A fisheye crop draws the wider crop mesh, aimed by the crop's orientation, with
+        // the crop's ROI, and leaves out what is outside the video.
+        const BaseLayer::FisheyeCrop crop = mpv->fisheyeCropData();
+        const bool fisheyeCrop = crop.enabled && m_cropMesh;
+        const glm::vec4 domeRoi = fisheyeCrop ? BaseLayer::fisheyeCropRoi(crop, true) : shownRoi;
+        const QMatrix4x4 cropRotation = fisheyeCrop
+            ? QMatrix4x4(glm::value_ptr(BaseLayer::fisheyeCropRotation(crop))).transposed()
+            : QMatrix4x4();
         if (lensProjection()) {
             m_sv->fisheyePrg->bind();
 
@@ -3606,18 +3614,29 @@ void LayersRendererQtOpenGLObject::renderMpvObject(MpvObject* mpv, int eyeMode, 
             m_sv->fisheyePrg->setUniformValue(m_sv->fisheyeFlipYLoc, true);
             m_sv->fisheyePrg->setUniformValue(m_sv->fisheyeOutsideLoc, 0);
             m_sv->fisheyePrg->setUniformValue(m_sv->fisheyeHalfFovLoc, static_cast<float>(glm::radians(m_meshFov * 0.5)));
-            m_sv->fisheyePrg->setUniformValue(m_sv->fisheyeRoi, shownRoi.x, shownRoi.y, shownRoi.z, shownRoi.w);
+            m_sv->fisheyePrg->setUniformValue(m_sv->fisheyeRoi, domeRoi.x, domeRoi.y, domeRoi.z, domeRoi.w);
 
             // Fulldome output is centered on the zenith, independent of the camera and the
             // dome tilt.
             QMatrix4x4 model;
-            model.rotate(rotateXYZ.z(), 0, 0, 1);   // roll
-            model.rotate(rotateXYZ.x(), 1, 0, 0);   // pitch
-            model.rotate(rotateXYZ.y(), 0, 1, 0);   // yaw
+            if (fisheyeCrop) {
+                model = cropRotation;
+            }
+            else {
+                model.rotate(rotateXYZ.z(), 0, 0, 1);   // roll
+                model.rotate(rotateXYZ.x(), 1, 0, 0);   // pitch
+                model.rotate(rotateXYZ.y(), 0, 1, 0);   // yaw
+            }
             m_sv->fisheyePrg->setUniformValue(m_sv->fisheyeMatrixLoc, model);
 
-            if (m_domeMesh)
+            if (fisheyeCrop) {
+                m_sv->fisheyePrg->setUniformValue(m_sv->fisheyeCropDiscardLoc, 1);
+                m_cropMesh->draw();
+                m_sv->fisheyePrg->setUniformValue(m_sv->fisheyeCropDiscardLoc, 0);
+            }
+            else if (m_domeMesh) {
                 m_domeMesh->draw();
+            }
 
             m_sv->fisheyePrg->release();
         }
@@ -3633,20 +3652,33 @@ void LayersRendererQtOpenGLObject::renderMpvObject(MpvObject* mpv, int eyeMode, 
                 m_sv->meshPrg->setUniformValue(m_sv->meshStereoscopicModeLoc, 0);
             }
 
-            m_sv->meshPrg->setUniformValue(m_sv->meshRoi, shownRoi.x, shownRoi.y, shownRoi.z, shownRoi.w);
+            m_sv->meshPrg->setUniformValue(m_sv->meshRoi, domeRoi.x, domeRoi.y, domeRoi.z, domeRoi.w);
             m_sv->meshPrg->setUniformValue(m_sv->meshAlphaLoc, alpha);
             m_sv->meshPrg->setUniformValue(m_sv->meshFlipYLoc, true);
 
             QMatrix4x4 mvpRot = projectionMatrix * viewMatrix;
             mvpRot.translate(translate);
-            mvpRot.rotate(rotateXYZ.z(), 0, 0, 1);              // roll
-            mvpRot.rotate(rotateXYZ.x() - angle, 1, 0, 0);      // pitch
-            mvpRot.rotate(rotateXYZ.y(), 0, 1, 0);              // yaw
+            if (fisheyeCrop) {
+                // The crop mesh is aimed by the crop's own orientation, in the tilted dome frame.
+                mvpRot.rotate(-angle, 1, 0, 0);
+                mvpRot = mvpRot * cropRotation;
+            }
+            else {
+                mvpRot.rotate(rotateXYZ.z(), 0, 0, 1);              // roll
+                mvpRot.rotate(rotateXYZ.x() - angle, 1, 0, 0);      // pitch
+                mvpRot.rotate(rotateXYZ.y(), 0, 1, 0);              // yaw
+            }
 
             m_sv->meshPrg->setUniformValue(m_sv->meshMatrixLoc, mvpRot);
 
-            if (m_domeMesh)
+            if (fisheyeCrop) {
+                m_sv->meshPrg->setUniformValue(m_sv->meshCropDiscardLoc, 1);
+                m_cropMesh->draw();
+                m_sv->meshPrg->setUniformValue(m_sv->meshCropDiscardLoc, 0);
+            }
+            else if (m_domeMesh) {
                 m_domeMesh->draw();
+            }
 
             m_sv->meshPrg->release();
         }
@@ -3927,12 +3959,14 @@ void LayersRendererQtOpenGLObject::renderLayers(float angle,
     }
 
     // A fully visible main video hides everything behind it, also while a file loads or
-    // nothing is loaded (same as on the nodes). A plane does not cover the background.
+    // nothing is loaded (same as on the nodes). A plane, or a dome video with a fisheye
+    // crop, does not cover the background.
     const bool mediaFullyVisible = m_mpvObject && SyncHelper::instance().variables.alpha >= 1.f;
     int mediaGridMode = m_mpvObject ? m_mpvObject->gridToMapOn() : 0;
     if (mediaGridMode == 0)
         mediaGridMode = SyncHelper::instance().variables.gridToMapOnBg;
-    const bool mediaCoversBackground = mediaFullyVisible && mediaGridMode != 1;
+    const bool mediaCropped = mediaGridMode == 2 && m_mpvObject && m_mpvObject->fisheyeCropData().enabled;
+    const bool mediaCoversBackground = mediaFullyVisible && mediaGridMode != 1 && !mediaCropped;
 
     // Render background color: fill the current viewport, faded by the background visibility
     if (!mediaCoversBackground && SyncHelper::instance().variables.backgroundMode == 1
@@ -3997,8 +4031,8 @@ void LayersRendererQtOpenGLObject::renderLayers(float angle,
         }
     };
 
-    // Like on the nodes, BACK layers only show through a partly visible main video.
-    if (!mediaFullyVisible)
+    // Like on the nodes, BACK layers only show through a partly visible or cropped main video.
+    if (!mediaFullyVisible || mediaCropped)
         renderMasterLayers(BaseLayer::LayerHierarchy::BACK);
 
     // Render MPV video layer

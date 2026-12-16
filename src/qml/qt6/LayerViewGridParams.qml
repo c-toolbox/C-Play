@@ -10,7 +10,6 @@ import QtQuick.Window
 import QtQuick.Layouts
 import QtQuick.Controls
 import QtQuick.Dialogs
-import QtQml.Models
 
 import org.kde.kirigami as Kirigami
 import org.ctoolbox.cplay
@@ -707,22 +706,6 @@ Kirigami.ApplicationWindow {
 
                 readonly property var fisheyeCrop: layerView.layerItem.layerFisheyeCrop
                 readonly property bool cropOn: fisheyeCrop.enabled === true
-
-                function applyFisheyeWindows(windows) {
-                    if (windows.length === 0) {
-                        fisheyeImportStatus.text = qsTr("No fisheye windows with yaw, pitch and roll found in that config.");
-                    } else if (windows.length === 1) {
-                        applyFisheyeWindow(windows[0]);
-                    } else {
-                        fisheyeWindowMenu.windows = windows;
-                        fisheyeWindowMenu.popup(fisheyeImportButton, 0, fisheyeImportButton.height);
-                    }
-                }
-
-                function applyFisheyeWindow(w) {
-                    layerView.layerItem.layerFisheyeCrop = w;
-                    fisheyeImportStatus.text = qsTr("Imported %1.").arg(w.name);
-                }
                 Layout.alignment: Qt.AlignHCenter | Qt.AlignTop
                 columnSpacing: 2
                 columns: 3
@@ -809,174 +792,14 @@ Kirigami.ApplicationWindow {
                 }
             }
 
-            Label {
-                text: qsTr("Fisheye crop:")
-                Layout.alignment: Qt.AlignRight
-            }
-            RowLayout {
-                Layout.columnSpan: 2
-
-                CheckBox {
-                    text: qsTr("Enabled")
-                    checked: domeGridLayout.cropOn
-                    onToggled: layerView.layerItem.setLayerFisheyeCropValue("enabled", checked)
-
-                    ToolTip.text: qsTr("The video is a rectangle cut from a fisheye image aimed in any direction. It is placed back where it belongs on the dome, and the layer is transparent outside it.")
-                    ToolTip.visible: hovered
-                    ToolTip.delay: 500
-                }
-                Item {
-                    Layout.fillWidth: true
-                }
-                Button {
-                    id: fisheyeImportButton
-                    text: qsTr("Import from SGCT config...")
-                    onClicked: {
-                        fisheyeImportStatus.text = "";
-                        fisheyeImportDialog.open();
-                    }
-
-                    ToolTip.text: qsTr("Read the field of view, orientation and crop of a FisheyeProjection window in an SGCT config file.")
-                    ToolTip.visible: hovered
-                    ToolTip.delay: 500
-                }
-            }
-
-            Label {
-                visible: domeGridLayout.cropOn
-                text: qsTr("Field of view:")
-                Layout.alignment: Qt.AlignRight
-            }
-            RowLayout {
-                visible: domeGridLayout.cropOn
-                Layout.columnSpan: 2
-
-                DecimalSpinBox {
-                    realFrom: 1
-                    realStepSize: 0.1
-                    realTo: 360
-                    realValue: domeGridLayout.fisheyeCrop.fov
-                    onRealValueModified: (newValue) => layerView.layerItem.setLayerFisheyeCropValue("fov", newValue)
-                }
-                Label {
-                    text: qsTr("deg")
-                    Layout.fillWidth: true
-                }
-            }
-
-            Label {
-                visible: domeGridLayout.cropOn
-                text: qsTr("Yaw / pitch / roll:")
-                Layout.alignment: Qt.AlignRight
-            }
-            RowLayout {
-                visible: domeGridLayout.cropOn
-                Layout.columnSpan: 2
-
-                Repeater {
-                    model: ["yaw", "pitch", "roll"]
-                    DecimalSpinBox {
-                        required property string modelData
-                        realFrom: -360
-                        realStepSize: 0.1
-                        realTo: 360
-                        realValue: domeGridLayout.fisheyeCrop[modelData]
-                        onRealValueModified: (newValue) => layerView.layerItem.setLayerFisheyeCropValue(modelData, newValue)
-                    }
-                }
-                Label {
-                    text: qsTr("deg")
-                    Layout.fillWidth: true
-                }
-            }
-
-            Label {
-                visible: domeGridLayout.cropOn
-                text: qsTr("Crop left / right:")
-                Layout.alignment: Qt.AlignRight
-            }
-            RowLayout {
-                visible: domeGridLayout.cropOn
-                Layout.columnSpan: 2
-
-                Repeater {
-                    model: ["left", "right"]
-                    DecimalSpinBox {
-                        required property string modelData
-                        decimals: 4
-                        realFrom: 0
-                        realStepSize: 0.001
-                        realTo: 1
-                        realValue: domeGridLayout.fisheyeCrop[modelData]
-                        onRealValueModified: (newValue) => layerView.layerItem.setLayerFisheyeCropValue(modelData, newValue)
-                    }
-                }
-                Item {
-                    Layout.fillWidth: true
-                }
-            }
-
-            Label {
-                visible: domeGridLayout.cropOn
-                text: qsTr("Crop bottom / top:")
-                Layout.alignment: Qt.AlignRight
-            }
-            RowLayout {
-                visible: domeGridLayout.cropOn
-                Layout.columnSpan: 2
-
-                Repeater {
-                    model: ["bottom", "top"]
-                    DecimalSpinBox {
-                        required property string modelData
-                        decimals: 4
-                        realFrom: 0
-                        realStepSize: 0.001
-                        realTo: 1
-                        realValue: domeGridLayout.fisheyeCrop[modelData]
-                        onRealValueModified: (newValue) => layerView.layerItem.setLayerFisheyeCropValue(modelData, newValue)
-                    }
-                }
-                Item {
-                    Layout.fillWidth: true
-                }
-            }
-
-            Label {
-                id: fisheyeImportStatus
-                visible: text !== ""
+            FisheyeCropEditor {
                 Layout.columnSpan: 3
                 Layout.fillWidth: true
-                wrapMode: Text.WordWrap
-                font.italic: true
-            }
-
-            CPlayFileDialog {
-                id: fisheyeImportDialog
-
-                parentWindow: root
-                fileMode: CPlayFileDialog.OpenFile
-                title: qsTr("Import fisheye crop from SGCT config")
-                nameFilters: ["SGCT config (*.json)", "All files (*)"]
-
-                onAccepted: domeGridLayout.applyFisheyeWindows(layerView.layerItem.fisheyeWindowsInSgctConfig(fisheyeImportDialog.selectedFile))
-            }
-
-            Menu {
-                id: fisheyeWindowMenu
-
-                property var windows: []
-
-                Instantiator {
-                    model: fisheyeWindowMenu.windows
-                    delegate: MenuItem {
-                        required property var modelData
-                        text: modelData.name
-                        onTriggered: domeGridLayout.applyFisheyeWindow(modelData)
-                    }
-                    onObjectAdded: (index, object) => fisheyeWindowMenu.insertItem(index, object)
-                    onObjectRemoved: (index, object) => fisheyeWindowMenu.removeItem(object)
-                }
+                crop: domeGridLayout.fisheyeCrop
+                readSgctConfig: function (url) { return layerView.layerItem.fisheyeWindowsInSgctConfig(url); }
+                dialogParent: root
+                onValueEdited: (key, value) => layerView.layerItem.setLayerFisheyeCropValue(key, value)
+                onCropImported: (values) => layerView.layerItem.layerFisheyeCrop = values
             }
         }
         GridLayout {

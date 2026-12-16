@@ -10,6 +10,7 @@
 #include "_debug.h"
 #include "locationsettings.h"
 #include "layers/baselayer.h"
+#include "utils/fisheyecrop.h"
 #include "utils/pathutils.h"
 #include "utils/textencoding.h"
 #include <algorithm>
@@ -141,6 +142,10 @@ PlayListItemData::PlanePlacement PlayListItemData::planePlacement() const {
 
 bool PlayListItemData::savePlanePlacement() const {
     return m_savePlanePlacement;
+}
+
+BaseLayer::FisheyeCrop PlayListItemData::fisheyeCrop() const {
+    return m_fisheyeCrop;
 }
 
 namespace {
@@ -489,6 +494,14 @@ void PlayListItem::setSavePlanePlacement(bool value) {
     m_data.m_savePlanePlacement = value;
 }
 
+BaseLayer::FisheyeCrop PlayListItem::fisheyeCropData() const {
+    return m_data.m_fisheyeCrop;
+}
+
+void PlayListItem::setFisheyeCropData(const BaseLayer::FisheyeCrop &value) {
+    m_data.m_fisheyeCrop = value;
+}
+
 bool PlayListItem::isPlaying() const {
     return m_data.m_isPlaying;
 }
@@ -671,6 +684,9 @@ QJsonDocument PlayListItem::asJSONPlayFileDocument(const QStringList &pathsToCon
     if (m_data.m_savePlanePlacement && gridIdx == BaseLayer::GridMode::Plane)
         obj.insert(QStringLiteral("plane"), planePlacementToJson(m_data.m_planePlacement));
 
+    if (gridIdx == BaseLayer::GridMode::Dome && FisheyeCropUtils::isSet(m_data.m_fisheyeCrop))
+        obj.insert(QStringLiteral("fisheyeCrop"), FisheyeCropUtils::toJson(m_data.m_fisheyeCrop));
+
     QJsonArray sectionsArray;
     for (int i = 0; i < m_data.m_sections.size(); i++) {
         QJsonObject item_data;
@@ -791,6 +807,9 @@ void PlayListItem::asJSON(QJsonObject& obj) {
 
     if (m_data.m_savePlanePlacement && gridIdx == BaseLayer::GridMode::Plane)
         obj.insert(QStringLiteral("plane"), planePlacementToJson(m_data.m_planePlacement));
+
+    if (gridIdx == BaseLayer::GridMode::Dome && FisheyeCropUtils::isSet(m_data.m_fisheyeCrop))
+        obj.insert(QStringLiteral("fisheyeCrop"), FisheyeCropUtils::toJson(m_data.m_fisheyeCrop));
 
     QJsonArray sectionsArray;
     for (int i = 0; i < m_data.m_sections.size(); i++) {
@@ -1032,6 +1051,9 @@ void PlayListItem::loadJSONPlayfile() {
                                                      m_data.m_planePlacement));
         setSavePlanePlacement(true);
     }
+
+    if (obj.value(QStringLiteral("fisheyeCrop")).isObject())
+        setFisheyeCropData(FisheyeCropUtils::fromJson(obj.value(QStringLiteral("fisheyeCrop")).toObject()));
 
     if (obj.contains(QStringLiteral("stereoscopic"))) {
         QString stereo = obj.value(QStringLiteral("stereoscopic")).toString();

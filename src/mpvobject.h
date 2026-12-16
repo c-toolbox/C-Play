@@ -225,6 +225,13 @@ public:
                            WRITE setRotate
                                NOTIFY rotateChanged)
 
+    // Fisheye crop of the main video (Dome grid): enabled, fov, yaw, pitch, roll, left,
+    // right, bottom, top. See BaseLayer::FisheyeCrop.
+    Q_PROPERTY(QVariantMap fisheyeCrop
+                   READ fisheyeCrop
+                       WRITE setFisheyeCrop
+                           NOTIFY fisheyeCropChanged)
+
     Q_PROPERTY(QVector3D translate
                    MEMBER m_translate
                        READ translate
@@ -430,6 +437,15 @@ public:
     QVector3D rotate();
     void setRotate(QVector3D value);
 
+    QVariantMap fisheyeCrop() const;
+    // Sets the keys present in m, keeps the others.
+    void setFisheyeCrop(const QVariantMap &m);
+    Q_INVOKABLE void setFisheyeCropValue(const QString &key, const QVariant &value);
+    const BaseLayer::FisheyeCrop &fisheyeCropData() const;
+    void setFisheyeCropData(const BaseLayer::FisheyeCrop &c);
+    // The FisheyeProjection windows of an SGCT config file (see FisheyeCropUtils).
+    Q_INVOKABLE QVariantList fisheyeWindowsInSgctConfig(const QUrl &file) const;
+
     QVector3D translate();
     void setTranslate(QVector3D value);
 
@@ -606,6 +622,7 @@ Q_SIGNALS:
     void fovChanged();
     void angleChanged();
     void rotateChanged();
+    void fisheyeCropChanged();
     void translateChanged();
     void planeChanged();
     void surfaceTransitionTimeChanged();
@@ -674,6 +691,7 @@ private:
     double m_fov;
     double m_angle;
     QVector3D m_rotate;
+    BaseLayer::FisheyeCrop m_fisheyeCrop;
     QVector3D m_translate;
     double m_planeWidth;
     double m_planeHeight;

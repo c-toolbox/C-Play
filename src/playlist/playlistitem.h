@@ -14,6 +14,7 @@
 #include <QString>
 #include <QVariantMap>
 #include <QtQml/qqmlregistration.h>
+#include <layers/baselayer.h>
 
 class PlayListItemData {
 public:
@@ -75,6 +76,9 @@ public:
     };
     PlanePlacement planePlacement() const;
     bool savePlanePlacement() const;
+    // Main video fisheye crop (grid mode dome), saved as the "fisheyeCrop" block of a C-Play
+    // file once it is set.
+    BaseLayer::FisheyeCrop fisheyeCrop() const;
     QList<PlayListItemData::Section> sections() const;
 
     bool isPlaying() const;
@@ -104,6 +108,7 @@ public:
     bool m_saveOrientation{false};
     PlanePlacement m_planePlacement;
     bool m_savePlanePlacement{false};
+    BaseLayer::FisheyeCrop m_fisheyeCrop;
     int m_listStereoMode{0};
     bool m_useListStereoMode{false};
     int m_listGridMode{0};
@@ -237,6 +242,9 @@ public:
 
     Q_INVOKABLE bool savePlanePlacement() const;
     Q_INVOKABLE void setSavePlanePlacement(bool value);
+
+    BaseLayer::FisheyeCrop fisheyeCropData() const;
+    void setFisheyeCropData(const BaseLayer::FisheyeCrop &value);
 
     Q_INVOKABLE bool isPlaying() const;
     Q_INVOKABLE void setIsPlaying(bool isPlaying);

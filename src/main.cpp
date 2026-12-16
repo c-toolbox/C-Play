@@ -323,6 +323,17 @@ static void preSync() {
     }
 }
 
+// The main video's fisheye crop as the master synced it.
+static BaseLayer::FisheyeCrop mainVideoFisheyeCrop() {
+    const auto &v = SyncHelper::instance().variables;
+    BaseLayer::FisheyeCrop c;
+    c.enabled = v.fisheyeCropEnabled;
+    c.fov = v.fisheyeCropFov;
+    c.orientation = glm::vec3(v.fisheyeCropYaw, v.fisheyeCropPitch, v.fisheyeCropRoll);
+    c.crop = glm::vec4(v.fisheyeCropLeft, v.fisheyeCropRight, v.fisheyeCropBottom, v.fisheyeCropTop);
+    return c;
+}
+
 static std::vector<std::byte> encode() {
     std::vector<std::byte> data;
 
@@ -442,6 +453,17 @@ static std::vector<std::byte> encode() {
             serializeObject(data, SyncHelper::instance().variables.planeHorizontal);
             serializeObject(data, SyncHelper::instance().variables.planeVertical);
             serializeObject(data, SyncHelper::instance().variables.planeConsiderAspectRatio);
+            serializeObject(data, SyncHelper::instance().variables.fisheyeCropEnabled);
+            if (SyncHelper::instance().variables.fisheyeCropEnabled) {
+                serializeObject(data, SyncHelper::instance().variables.fisheyeCropFov);
+                serializeObject(data, SyncHelper::instance().variables.fisheyeCropYaw);
+                serializeObject(data, SyncHelper::instance().variables.fisheyeCropPitch);
+                serializeObject(data, SyncHelper::instance().variables.fisheyeCropRoll);
+                serializeObject(data, SyncHelper::instance().variables.fisheyeCropLeft);
+                serializeObject(data, SyncHelper::instance().variables.fisheyeCropRight);
+                serializeObject(data, SyncHelper::instance().variables.fisheyeCropBottom);
+                serializeObject(data, SyncHelper::instance().variables.fisheyeCropTop);
+            }
 
             SyncHelper::instance().variables.circularEnabled = GridSettings::circularEnabled();
             serializeObject(data, SyncHelper::instance().variables.circularEnabled);
@@ -866,6 +888,18 @@ static void decode(const std::vector<std::byte> &data) {
             deserializeObject(data, pos, SyncHelper::instance().variables.planeHorizontal);
             deserializeObject(data, pos, SyncHelper::instance().variables.planeVertical);
             deserializeObject(data, pos, SyncHelper::instance().variables.planeConsiderAspectRatio);
+            deserializeObject(data, pos, SyncHelper::instance().variables.fisheyeCropEnabled);
+            if (SyncHelper::instance().variables.fisheyeCropEnabled) {
+                if (!safeToRead(8 * sizeof(float))) return;
+                deserializeObject(data, pos, SyncHelper::instance().variables.fisheyeCropFov);
+                deserializeObject(data, pos, SyncHelper::instance().variables.fisheyeCropYaw);
+                deserializeObject(data, pos, SyncHelper::instance().variables.fisheyeCropPitch);
+                deserializeObject(data, pos, SyncHelper::instance().variables.fisheyeCropRoll);
+                deserializeObject(data, pos, SyncHelper::instance().variables.fisheyeCropLeft);
+                deserializeObject(data, pos, SyncHelper::instance().variables.fisheyeCropRight);
+                deserializeObject(data, pos, SyncHelper::instance().variables.fisheyeCropBottom);
+                deserializeObject(data, pos, SyncHelper::instance().variables.fisheyeCropTop);
+            }
 
             deserializeObject(data, pos, SyncHelper::instance().variables.circularEnabled);
             if (SyncHelper::instance().variables.circularEnabled) {
@@ -1730,8 +1764,11 @@ static void postSyncPreDraw() {
         // A fully visible main video hides it, also while a file loads or nothing is loaded,
         // so it never shows through between loads. A plane does not cover the background.
         // In color mode, draw() fills the viewport with the color instead of rendering the image.
+        // A dome video with a fisheye crop covers only part of the dome: what is behind it shows.
+        const bool mainVideoCropped = SyncHelper::instance().variables.gridToMapOn == 2
+            && SyncHelper::instance().variables.fisheyeCropEnabled;
         const bool backgroundShown = !masterNdiActive &&
-            (SyncHelper::instance().variables.alpha < 1.f || SyncHelper::instance().variables.gridToMapOn == 1) &&
+            (SyncHelper::instance().variables.alpha < 1.f || SyncHelper::instance().variables.gridToMapOn == 1 || mainVideoCropped) &&
             SyncHelper::instance().variables.alphaBg > 0.f;
         nodeBackgroundColorShown = backgroundShown && SyncHelper::instance().variables.backgroundMode == 1;
         if (backgroundShown && SyncHelper::instance().variables.backgroundMode == 0 &&
@@ -1759,7 +1796,7 @@ static void postSyncPreDraw() {
                     if (!layer->ready()) {
                         layer->update(false);
                     }
-                    else if (layer->ready() && (layer->alpha() > 0.f) && SyncHelper::instance().variables.alpha < 1.f) {
+                    else if (layer->ready() && (layer->alpha() > 0.f) && (SyncHelper::instance().variables.alpha < 1.f || mainVideoCropped)) {
                         layer->update();
                         layer->setTranslate(translateXYZ);
                         layerRender->addLayer(layer);
@@ -1782,6 +1819,7 @@ static void postSyncPreDraw() {
                 mainVideoLayer->setStereoMode(static_cast<uint8_t>(SyncHelper::instance().variables.stereoscopicMode));
                 mainVideoLayer->setRotate(rotXYZ);
                 mainVideoLayer->setTranslate(translateXYZ);
+                mainVideoLayer->setFisheyeCrop(mainVideoFisheyeCrop());
                 layerRender->addLayer(mainVideoLayer);
 
                 //Add subtitle if exists

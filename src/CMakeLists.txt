@@ -179,6 +179,8 @@ set(SOURCE_FILES
     utils/texturesubdivision.h
     utils/spheregrid.cpp
     utils/spheregrid.h
+    utils/fisheyecrop.cpp
+    utils/fisheyecrop.h
     utils/imagesequenceutils.cpp
     utils/imagesequenceutils.h
     utils/logfilewriter.cpp
@@ -446,6 +448,7 @@ set(QML_SRC_FILES
     qml/qt6/Components/DeferredSpinBox.qml
     qml/qt6/Components/EasingCurveThumb.qml
     qml/qt6/Components/EffectPreviewTile.qml
+    qml/qt6/Components/FisheyeCropEditor.qml
     qml/qt6/Components/GpuTimelineChart.qml
     qml/qt6/Components/ImageAdjustmentSlider.qml
     qml/qt6/Components/LabelWithTooltip.qml
@@ -501,6 +504,7 @@ set(QML_SRC_FILES
     qml/qt6/LayersItemCompact.qml
     qml/qt6/LayerView.qml
     qml/qt6/LayerViewGridParams.qml
+    qml/qt6/MainVideoFisheyeCrop.qml
     qml/qt6/MediaMTXEditor.qml
     qml/qt6/VdoNinjaRoomsEditor.qml
     qml/qt6/AudioMappingDialog.qml

@@ -15,6 +15,7 @@ import org.kde.kirigami as Kirigami
 import org.ctoolbox.cplay
 
 import "Menus"
+import "Components/WindowHelpers.js" as WindowHelpers
 
 ToolBar {
     id: root
@@ -1554,6 +1555,24 @@ ToolBar {
                             spinTimerYaw.stop();
                             spinTimerRoll.stop();
                             mpv.resetOrientation();
+                        }
+                    }
+                    ToolButton {
+                        Layout.alignment: Qt.AlignHCenter | Qt.AlignVCenter
+                        Layout.columnSpan: 2
+                        enabled: mpv.gridToMapOn === 2
+                        focusPolicy: Qt.NoFocus
+                        icon.color: mpv.fisheyeCrop.enabled ? "lime" : Kirigami.Theme.textColor
+                        icon.name: "transform-crop"
+                        text: qsTr("Fisheye Crop...")
+
+                        onClicked: {
+                            spinMenu.close();
+                            WindowHelpers.showWindow(mainVideoFisheyeCrop);
+                        }
+
+                        ToolTip {
+                            text: qsTr("The main video is a rectangle cut from a fisheye image (Dome grid)")
                         }
                     }
                 }

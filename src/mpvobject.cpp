@@ -31,6 +31,7 @@
 #include "webrtc/moviepreviewstreamer.h"
 #endif
 #include "utils/autosave.h"
+#include "utils/fisheyecrop.h"
 #include "utils/logfilewriter.h"
 #include "utils/mediasizeprobe.h"
 #include "utils/nodemediafolder.h"
@@ -1090,6 +1091,46 @@ void MpvObject::setRotate(QVector3D value) {
     Q_EMIT rotateChanged();
 }
 
+QVariantMap MpvObject::fisheyeCrop() const {
+    return FisheyeCropUtils::toMap(m_fisheyeCrop);
+}
+
+void MpvObject::setFisheyeCrop(const QVariantMap &m) {
+    BaseLayer::FisheyeCrop c = m_fisheyeCrop;
+    if (FisheyeCropUtils::applyMap(m, c))
+        setFisheyeCropData(c);
+}
+
+void MpvObject::setFisheyeCropValue(const QString &key, const QVariant &value) {
+    setFisheyeCrop({ { key, value } });
+}
+
+const BaseLayer::FisheyeCrop &MpvObject::fisheyeCropData() const {
+    return m_fisheyeCrop;
+}
+
+void MpvObject::setFisheyeCropData(const BaseLayer::FisheyeCrop &c) {
+    if (FisheyeCropUtils::equal(c, m_fisheyeCrop))
+        return;
+    m_fisheyeCrop = c;
+    auto &v = SyncHelper::instance().variables;
+    v.fisheyeCropEnabled = c.enabled;
+    v.fisheyeCropFov = c.fov;
+    v.fisheyeCropYaw = c.orientation.x;
+    v.fisheyeCropPitch = c.orientation.y;
+    v.fisheyeCropRoll = c.orientation.z;
+    v.fisheyeCropLeft = c.crop.x;
+    v.fisheyeCropRight = c.crop.y;
+    v.fisheyeCropBottom = c.crop.z;
+    v.fisheyeCropTop = c.crop.w;
+    v.mpvNeedSync = true;
+    Q_EMIT fisheyeCropChanged();
+}
+
+QVariantList MpvObject::fisheyeWindowsInSgctConfig(const QUrl &file) const {
+    return FisheyeCropUtils::windowsInSgctConfig(file.isLocalFile() ? file.toLocalFile() : file.toString());
+}
+
 QVector3D MpvObject::translate() {
     return m_translate;
 }
@@ -1680,6 +1721,7 @@ void MpvObject::setLoadedAsCurrentEditItem() {
     newCurrentItem.setRotateY(m_rotate.y());
     newCurrentItem.setRotateZ(m_rotate.z());
     newCurrentItem.setPlanePlacementData(currentPlanePlacement());
+    newCurrentItem.setFisheyeCropData(m_fisheyeCrop);
 
     // Set multi-video config file if we're in multi-video mode
     if (SyncHelper::instance().variables.multiVideoEnabled && !m_multiVideoConfigPath.isEmpty()) {
@@ -1786,6 +1828,7 @@ void MpvObject::loadItem(int playListIndex, bool updateLastPlayedFile) {
                 setStereoscopicMode(pld.m_stereoVideo);
             if (pld.eofMode() >= 0)
                 setEofMode(pld.eofMode());
+            setFisheyeCropData(pld.fisheyeCrop());
 
             m_playSectionsModel->updateCurrentEditItem(*item);
             Q_EMIT playSectionsModelChanged();
@@ -1894,6 +1937,9 @@ void MpvObject::loadItem(PlayListItemData itemData, bool updateLastPlayedFile, Q
             resetPlanePlacement();
             m_planePlacedByFile = false;
         }
+
+        // Every file sets the crop: one without a crop turns it off.
+        setFisheyeCropData(itemData.fisheyeCrop());
 
         if (itemData.eofMode() >= 0)
             setEofMode(itemData.eofMode());
