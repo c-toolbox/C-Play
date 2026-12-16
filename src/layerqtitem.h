@@ -18,6 +18,9 @@
 #include <QElapsedTimer>
 #include <QPointF>
 #include <QPointer>
+#include <QUrl>
+#include <QVariantList>
+#include <QVariantMap>
 #include <layers/baselayer.h>
 #include <memory>
 #include <mutex>
@@ -131,6 +134,8 @@ class LayerQtItem : public QQuickItem {
     Q_PROPERTY(double layerRotatePitch READ layerRotatePitch WRITE setLayerRotatePitch NOTIFY layerValueChanged)
     Q_PROPERTY(double layerRotateYaw READ layerRotateYaw WRITE setLayerRotateYaw NOTIFY layerValueChanged)
     Q_PROPERTY(double layerRotateRoll READ layerRotateRoll WRITE setLayerRotateRoll NOTIFY layerValueChanged)
+    // Fisheye crop (Dome grid): enabled, fov, yaw, pitch, roll, left, right, bottom, top.
+    Q_PROPERTY(QVariantMap layerFisheyeCrop READ layerFisheyeCrop WRITE setLayerFisheyeCrop NOTIFY layerValueChanged)
     Q_PROPERTY(double layerPlaneWidth READ layerPlaneWidth WRITE setLayerPlaneWidth NOTIFY layerValueChanged)
     Q_PROPERTY(double layerPlaneHeight READ layerPlaneHeight WRITE setLayerPlaneHeight NOTIFY layerValueChanged)
     Q_PROPERTY(int layerPlaneAspectRatio READ layerPlaneAspectRatio WRITE setLayerPlaneAspectRatio NOTIFY layerValueChanged)
@@ -347,6 +352,14 @@ public:
 
     double layerRotateRoll() const;
     void setLayerRotateRoll(double z);
+
+    QVariantMap layerFisheyeCrop() const;
+    // Sets the keys present in c, keeps the others.
+    void setLayerFisheyeCrop(const QVariantMap &c);
+    Q_INVOKABLE void setLayerFisheyeCropValue(const QString &key, const QVariant &value);
+    // The FisheyeProjection windows of an SGCT config file, each as a layerFisheyeCrop map
+    // plus "name" (node and window).
+    Q_INVOKABLE QVariantList fisheyeWindowsInSgctConfig(const QUrl &file) const;
 
     double layerPlaneWidth() const;
     void setLayerPlaneWidth(double pW);

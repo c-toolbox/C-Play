@@ -78,6 +78,49 @@
 
 namespace {
 
+// A layer's fisheye crop in the same JSON shape as a composition entry's "fisheyeCrop".
+QJsonObject fisheyeCropToJson(const BaseLayer::FisheyeCrop &c) {
+    // Rounded so the float values save as typed (0.141, not 0.14100000262260437).
+    const auto v = [](float f) { return std::round(double(f) * 1e7) / 1e7; };
+    QJsonObject orientation;
+    orientation.insert(QStringLiteral("yaw"), v(c.orientation.x));
+    orientation.insert(QStringLiteral("pitch"), v(c.orientation.y));
+    orientation.insert(QStringLiteral("roll"), v(c.orientation.z));
+    QJsonObject crop;
+    crop.insert(QStringLiteral("left"), v(c.crop.x));
+    crop.insert(QStringLiteral("right"), v(c.crop.y));
+    crop.insert(QStringLiteral("bottom"), v(c.crop.z));
+    crop.insert(QStringLiteral("top"), v(c.crop.w));
+    QJsonObject o;
+    o.insert(QStringLiteral("enabled"), c.enabled);
+    o.insert(QStringLiteral("fov"), v(c.fov));
+    o.insert(QStringLiteral("orientation"), orientation);
+    o.insert(QStringLiteral("crop"), crop);
+    return o;
+}
+
+BaseLayer::FisheyeCrop fisheyeCropFromJson(const QJsonObject &o) {
+    BaseLayer::FisheyeCrop c;
+    c.enabled = o.value(QStringLiteral("enabled")).toBool(true);
+    c.fov = static_cast<float>(o.value(QStringLiteral("fov")).toDouble(180.0));
+    const QJsonObject r = o.value(QStringLiteral("orientation")).toObject();
+    c.orientation = glm::vec3(static_cast<float>(r.value(QStringLiteral("yaw")).toDouble()),
+                              static_cast<float>(r.value(QStringLiteral("pitch")).toDouble()),
+                              static_cast<float>(r.value(QStringLiteral("roll")).toDouble()));
+    const QJsonObject k = o.value(QStringLiteral("crop")).toObject();
+    c.crop = glm::vec4(static_cast<float>(k.value(QStringLiteral("left")).toDouble()),
+                       static_cast<float>(k.value(QStringLiteral("right")).toDouble()),
+                       static_cast<float>(k.value(QStringLiteral("bottom")).toDouble()),
+                       static_cast<float>(k.value(QStringLiteral("top")).toDouble()));
+    return c;
+}
+
+// Saved only once it differs from the default, so files without a crop stay unchanged.
+bool fisheyeCropIsSet(const BaseLayer::FisheyeCrop &c) {
+    const BaseLayer::FisheyeCrop d;
+    return c.enabled != d.enabled || c.fov != d.fov || c.orientation != d.orientation || c.crop != d.crop;
+}
+
 using cplay::anim::PostEffects;
 
 // Map key of each post effect's bool, its flag and the keys of its parameters.
@@ -2270,6 +2313,8 @@ int LayersModel::decodeLayerFromJSON(const QJsonObject &o, const QStringList &fo
                                 rot.z = static_cast<float>(ro.value(QStringLiteral("roll")).toDouble());
                             sub->setRotate(rot);
                         }
+                        if (subObj.value(QStringLiteral("fisheyeCrop")).isObject())
+                            sub->setFisheyeCrop(fisheyeCropFromJson(subObj.value(QStringLiteral("fisheyeCrop")).toObject()));
                     }
                 }
             }
@@ -2449,6 +2494,8 @@ int LayersModel::decodeLayerFromJSON(const QJsonObject &o, const QStringList &fo
                         domeRotation.y = static_cast<float>(domeYaw);
                         m_layers[idx].first->setRotate(domeRotation);
                     }
+                    if (po.value(QStringLiteral("fisheyeCrop")).isObject())
+                        m_layers[idx].first->setFisheyeCrop(fisheyeCropFromJson(po.value(QStringLiteral("fisheyeCrop")).toObject()));
                 }
             }
             else if ((grid == BaseLayer::GridMode::Sphere_EQR || grid == BaseLayer::GridMode::Sphere_EAC) 
@@ -2770,6 +2817,8 @@ QJsonObject LayersModel::encodeLayerToJSON(const std::shared_ptr<BaseLayer> &lay
                     rotObj.insert(QStringLiteral("yaw"), QJsonValue(static_cast<double>(sub->rotate().y)));
                     rotObj.insert(QStringLiteral("roll"), QJsonValue(static_cast<double>(sub->rotate().z)));
                     subData.insert(QStringLiteral("rotate"), rotObj);
+                    if (fisheyeCropIsSet(sub->fisheyeCrop()))
+                        subData.insert(QStringLiteral("fisheyeCrop"), fisheyeCropToJson(sub->fisheyeCrop()));
                 }
                 subLayersArray.push_back(subData);
             }
@@ -3007,6 +3056,8 @@ QJsonObject LayersModel::encodeLayerToJSON(const std::shared_ptr<BaseLayer> &lay
         QJsonArray domeArray;
         QJsonObject domeData;
         domeData.insert(QStringLiteral("yaw"), QJsonValue(layer->rotate().y));
+        if (fisheyeCropIsSet(layer->fisheyeCrop()))
+            domeData.insert(QStringLiteral("fisheyeCrop"), fisheyeCropToJson(layer->fisheyeCrop()));
         domeArray.push_back(QJsonValue(domeData));
         layerData.insert(QString(QStringLiteral("dome")), QJsonValue(domeArray));
     }
