@@ -61,6 +61,16 @@ struct MultiVideoEntry {
     bool      roiEnabled = false;
     glm::vec4 roi        = glm::vec4(0.f, 0.f, 1.f, 1.f);
 
+    // Fisheye crop (Dome grid): the video is the crop rectangle of a fisheye image with
+    // field of view fisheyeFov, aimed by fisheyeOrientation (yaw, pitch, roll). See
+    // BaseLayer::FisheyeCrop. JSON:
+    //   "fisheyeCrop": { "fov": 180, "orientation": { "yaw": 0, "pitch": -90, "roll": 0 },
+    //                    "crop": { "left": 0.16, "right": 0.16, "bottom": 0.5, "top": 0.14 } }
+    bool      fisheyeCropEnabled = false;
+    float     fisheyeFov         = 180.f;
+    glm::vec3 fisheyeOrientation = glm::vec3(0.f);  // yaw, pitch, roll
+    glm::vec4 fisheyeCrop        = glm::vec4(0.f);  // left, right, bottom, top
+
     // Per-node file paths: nodeId -> relative file path
     std::map<std::string, std::string> paths;
 

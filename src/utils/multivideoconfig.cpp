@@ -140,6 +140,24 @@ bool MultiVideoConfig::loadFromString(const std::string& jsonStr) {
                 entry.roi.w = static_cast<float>(r.value("h", 1.0));
             }
 
+            if (v.contains("fisheyeCrop") && v["fisheyeCrop"].is_object()) {
+                const auto& f = v["fisheyeCrop"];
+                const auto number = [](const nlohmann::json& o, const char* key, double fallback) {
+                    return (o.is_object() && o.contains(key) && o[key].is_number()) ? o[key].get<double>() : fallback;
+                };
+                entry.fisheyeCropEnabled = f.value("enabled", true);
+                entry.fisheyeFov = static_cast<float>(number(f, "fov", 180.0));
+                const nlohmann::json o = f.contains("orientation") ? f["orientation"] : nlohmann::json::object();
+                entry.fisheyeOrientation = glm::vec3(static_cast<float>(number(o, "yaw", 0.0)),
+                                                     static_cast<float>(number(o, "pitch", 0.0)),
+                                                     static_cast<float>(number(o, "roll", 0.0)));
+                const nlohmann::json c = f.contains("crop") ? f["crop"] : nlohmann::json::object();
+                entry.fisheyeCrop = glm::vec4(static_cast<float>(number(c, "left", 0.0)),
+                                              static_cast<float>(number(c, "right", 0.0)),
+                                              static_cast<float>(number(c, "bottom", 0.0)),
+                                              static_cast<float>(number(c, "top", 0.0)));
+            }
+
             // Per-node paths: a plain path string, or an object with "file" and
             // optional per-node "audio" / "audioFile" overrides.
             if (v.contains("paths") && v["paths"].is_object()) {

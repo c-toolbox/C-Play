@@ -50,7 +50,7 @@ Open the composer with **File → Multi-Video Composer...**. You can also open i
 
 File paths are shown in a warning color when they do not exist on this computer. That is fine for files that only exist on a node.
 
-**Save and Play** saves the composition and loads it on the master and all nodes. Fields the composer does not edit (`plane`, `rotate`, `translate`, `roi`) are kept when you save the file, and are listed below the entry.
+**Save and Play** saves the composition and loads it on the master and all nodes. Fields the composer does not edit (`plane`, `rotate`, `translate`, `roi`, `fisheyeCrop`) are kept when you save the file, and are listed below the entry.
 
 ### Common setups
 
@@ -187,6 +187,7 @@ The `videos` array contains one entry per video stream to play on each node:
 | `rotate` | array | Optional. Rotation as `[x, y, z]` floats. Used for non-plane grid modes. Defaults to `[0, 0, 0]`. |
 | `translate` | array | Optional. Translation as `[x, y, z]` floats. Defaults to `[0, 0, 0]`. |
 | `roi` | object | Optional. Region of interest settings. See [ROI Parameters](#roi-parameters) below. |
+| `fisheyeCrop` | object | Optional. With `gridMode` `"Dome"`: the video is a rectangle cut from a fisheye image, and is placed back where it belongs on the dome. See [Fisheye Crop Parameters](#fisheye-crop-parameters) below. |
 | `pathTemplate` | string | Optional. Fallback path template with `{nodeId}` placeholder, used when a direct lookup in `paths` is missing or empty. |
 
 #### Grid Mode Values
@@ -338,6 +339,42 @@ Region of interest settings allow displaying only a portion of the video:
 | `y` | number | Y offset in normalized coordinates [0, 1] (default: 0) |
 | `w` | number | Width in normalized coordinates [0, 1] (default: 1) |
 | `h` | number | Height in normalized coordinates [0, 1] (default: 1) |
+
+### Fisheye Crop Parameters
+
+Some video sets split a fulldome show into several files. Each file is a rectangle cut from a
+fisheye image aimed in its own direction, for example one file per projector region. With
+`fisheyeCrop`, a `"Dome"` entry places such a file back where it belongs on the dome. Each node
+can then play its own part of the dome from a smaller file, through the normal dome rendering,
+warping and blending of the cluster configuration.
+
+```json
+{
+  "name": "front",
+  "gridMode": "Dome",
+  "fisheyeCrop": {
+    "fov": 180,
+    "orientation": { "yaw": 0, "pitch": -90, "roll": 0 },
+    "crop": { "left": 0.1606, "right": 0.1606, "bottom": 0.5, "top": 0.141 }
+  },
+  "paths": { "Node1": "/media/show/front.mkv" }
+}
+```
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `enabled` | boolean | Optional. Defaults to `true` when `fisheyeCrop` is present. |
+| `fov` | number | Field of view of the fisheye image in degrees (equidistant). Defaults to `180`. |
+| `orientation` | object | `yaw`, `pitch` and `roll` in degrees that aim the fisheye, the same as the `orientation` of an SGCT `FisheyeProjection`. All zero looks at the zenith with the front at the bottom of the image, like a standard fulldome master. A fisheye aimed at the horizon in front has `pitch` `-90`. `yaw` turns it to the right. |
+| `crop` | object | `left`, `right`, `bottom` and `top`: the fractions of the fisheye image cut off at each side, the same as the `crop` of an SGCT `FisheyeProjection`. The video shows what is left. |
+
+These are the parameters of the SGCT `FisheyeProjection` window that rendered the file. A file
+made by C-Slice from such a window plays back with the window's `fov`, `orientation` and `crop`.
+
+The layer is transparent outside its video, so entries can cover different parts of the dome on
+one node, or overlap with the same content. The fisheye's angles are placed on the dome as they
+are; the dome's field of view setting does not stretch them, while the dome tilt applies as
+for other dome content. `rotate` and `roi` are not used while `fisheyeCrop` is enabled.
 
 ### nodes.json
 

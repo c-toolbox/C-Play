@@ -49,6 +49,7 @@ uniform bool flipY;
 uniform mat4 quadMatrix;
 
 out vec2 tr_uv;
+out vec2 crop_uv;
 out vec2 mask_uv;
 
 void main() {
@@ -56,6 +57,7 @@ void main() {
     mask_uv = in_texCoord;
     tr_uv = flipY ? vec2(in_texCoord.x, 1.0-in_texCoord.y) : in_texCoord;
     tr_uv = (tr_uv * roi.zw) + roi.xy;
+    crop_uv = tr_uv;
 
     if(eye==2) { //Right Eye
         if(stereoscopicMode==1) { //Side-by-side
@@ -98,6 +100,7 @@ uniform vec4 roi;
 uniform bool flipY;
 
 out vec2 tr_uv;
+out vec2 crop_uv;
 out vec3 tr_normals;
 out vec2 mask_uv;
 
@@ -115,6 +118,7 @@ void main() {
     mask_uv = in_texCoord;
     tr_uv = flipY ? vec2(in_texCoord.x, 1.0-in_texCoord.y) : in_texCoord;
     tr_uv = (tr_uv * roi.zw) + roi.xy;
+    crop_uv = tr_uv;
     tr_normals = in_normal;
 
     if(eye==2) { //Right Eye
@@ -151,8 +155,11 @@ constexpr const char* VideoFragHead = R"(
 uniform sampler2D tex;
 uniform float alpha;
 uniform bool outside;
+// Fisheye crop: the layer has no video outside 0..1 of crop_uv.
+uniform bool cropDiscard;
 
 in vec2 tr_uv;
+in vec2 crop_uv;
 in vec3 tr_normals;
 in vec2 mask_uv;
 out vec4 out_color;
@@ -160,6 +167,8 @@ out vec4 out_color;
 
 constexpr const char* VideoFragMain = R"(
 void main() {
+    if (cropDiscard && (any(lessThan(crop_uv, vec2(0.0))) || any(greaterThan(crop_uv, vec2(1.0)))))
+        discard;
     vec2 texCoods = tr_uv;
     if(outside){
         texCoods = vec2(1.0-tr_uv.x, tr_uv.y);
@@ -549,6 +558,8 @@ uniform float alpha;
 uniform bool outside;
 uniform bool flipY;
 uniform vec4 roi;
+// Fisheye crop: the layer has no video outside 0..1 after the ROI.
+uniform bool cropDiscard;
 
 in vec2 tr_texCoord;
 in float tr_radius;
@@ -567,6 +578,9 @@ void main() {
         uv.y = 1.0 - uv.y;
 
     uv = (uv * roi.zw) + roi.xy;
+
+    if (cropDiscard && (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))))
+        discard;
 
     if(outside)
         uv.x = 1.0 - uv.x;
@@ -2134,6 +2148,7 @@ LayersRendererQtOpenGLObject::~LayersRendererQtOpenGLObject() {
         variant.fisheyeEACPrg.reset();
     }
     m_domeMesh.reset();
+    m_cropMesh.reset();
     m_domeMaskMesh.reset();
     m_sphereMesh.reset();
     m_particles.release(QOpenGLContext::currentContext());
@@ -2717,6 +2732,7 @@ void LayersRendererQtOpenGLObject::createShaderVariant(bool postEffects) {
     m_sv->meshFlipYLoc = m_sv->meshPrg->uniformLocation("flipY");
     m_sv->meshStereoscopicModeLoc = m_sv->meshPrg->uniformLocation("stereoscopicMode");
     m_sv->meshRoi = m_sv->meshPrg->uniformLocation("roi");
+    m_sv->meshCropDiscardLoc = m_sv->meshPrg->uniformLocation("cropDiscard");
     m_sv->meshAlphaLoc = m_sv->meshPrg->uniformLocation("alpha");
     m_sv->meshOutsideLoc = m_sv->meshPrg->uniformLocation("outside");
     m_sv->meshMaskLocs.locate([this](const char *n) { return m_sv->meshPrg->uniformLocation(n); });
@@ -2762,6 +2778,7 @@ void LayersRendererQtOpenGLObject::createShaderVariant(bool postEffects) {
     m_sv->fisheyeOutsideLoc = m_sv->fisheyePrg->uniformLocation("outside");
     m_sv->fisheyeHalfFovLoc = m_sv->fisheyePrg->uniformLocation("halfFov");
     m_sv->fisheyeRoi = m_sv->fisheyePrg->uniformLocation("roi");
+    m_sv->fisheyeCropDiscardLoc = m_sv->fisheyePrg->uniformLocation("cropDiscard");
     m_sv->fisheyeMaskLocs.locate([this](const char *n) { return m_sv->fisheyePrg->uniformLocation(n); });
     m_sv->fisheyePrg->release();
 
@@ -3150,13 +3167,25 @@ void LayersRendererQtOpenGLObject::renderLayer(const BaseLayer* layer, int eyeMo
 
             // The fulldome image is always centered on the zenith, so the camera and the dome
             // tilt are irrelevant here; only the layer's own orientation matters.
+            const bool fisheyeCrop = layer->fisheyeCropActive() && m_cropMesh;
             QMatrix4x4 model;
-            model.rotate(rot.z, 0, 0, 1);   // roll
-            model.rotate(rot.x, 1, 0, 0);   // pitch
-            model.rotate(rot.y, 0, 1, 0);   // yaw
+            if (fisheyeCrop) {
+                const glm::mat4 r = layer->fisheyeCropRotation();
+                model = QMatrix4x4(glm::value_ptr(r)).transposed();
+            }
+            else {
+                model.rotate(rot.z, 0, 0, 1);   // roll
+                model.rotate(rot.x, 1, 0, 0);   // pitch
+                model.rotate(rot.y, 0, 1, 0);   // yaw
+            }
             m_sv->fisheyePrg->setUniformValue(m_sv->fisheyeMatrixLoc, model);
 
-            if (m_domeMesh) {
+            if (fisheyeCrop) {
+                m_sv->fisheyePrg->setUniformValue(m_sv->fisheyeCropDiscardLoc, 1);
+                m_cropMesh->draw();
+                m_sv->fisheyePrg->setUniformValue(m_sv->fisheyeCropDiscardLoc, 0);
+            }
+            else if (m_domeMesh) {
                 m_domeMesh->draw();
             }
 
@@ -3181,15 +3210,29 @@ void LayersRendererQtOpenGLObject::renderLayer(const BaseLayer* layer, int eyeMo
             m_sv->meshMaskLocs.apply(QtUniformSetter{m_sv->meshPrg.get()}, anim, 2.f, fx);
             m_sv->meshPrg->setUniformValue(m_sv->meshFlipYLoc, layer->renderFlipY());
 
+            const bool fisheyeCrop = layer->fisheyeCropActive() && m_cropMesh;
             QMatrix4x4 mvpRot = projectionMatrix * viewMatrix;
             QVector3D translate(trans.x, trans.y, trans.z);
             mvpRot.translate(translate);
-            mvpRot.rotate(rot.z, 0, 0, 1);           // roll
-            mvpRot.rotate(rot.x - angle, 1, 0, 0);   // pitch
-            mvpRot.rotate(rot.y, 0, 1, 0);           // yaw
+            if (fisheyeCrop) {
+                // The crop mesh is aimed by the crop's own orientation, in the tilted dome frame.
+                mvpRot.rotate(-angle, 1, 0, 0);
+                const glm::mat4 r = layer->fisheyeCropRotation();
+                mvpRot = mvpRot * QMatrix4x4(glm::value_ptr(r)).transposed();
+            }
+            else {
+                mvpRot.rotate(rot.z, 0, 0, 1);           // roll
+                mvpRot.rotate(rot.x - angle, 1, 0, 0);   // pitch
+                mvpRot.rotate(rot.y, 0, 1, 0);           // yaw
+            }
             m_sv->meshPrg->setUniformValue(m_sv->meshMatrixLoc, mvpRot);
 
-            if (m_domeMesh) {
+            if (fisheyeCrop) {
+                m_sv->meshPrg->setUniformValue(m_sv->meshCropDiscardLoc, 1);
+                m_cropMesh->draw();
+                m_sv->meshPrg->setUniformValue(m_sv->meshCropDiscardLoc, 0);
+            }
+            else if (m_domeMesh) {
                 m_domeMesh->draw();
             }
 
@@ -4125,9 +4168,11 @@ void LayersRendererQtOpenGLObject::init() {
         // Recreate meshes here where GL context is guaranteed to be current
         if (m_meshesDirty) {
             m_domeMesh.reset();
+            m_cropMesh.reset();
             m_domeMaskMesh.reset();
             m_sphereMesh.reset();
             m_domeMesh = std::make_unique<DomeGrid>(float(m_meshRadius) / 100.f, float(m_meshFov), 256, 128);
+            m_cropMesh = std::make_unique<DomeGrid>(float(m_meshRadius) / 100.f, BaseLayer::FisheyeCropMeshFov, 256, 192);
             m_domeMaskMesh = std::make_unique<DomeGrid>(float(m_meshRadius) / 100.f, 360.f - float(m_meshFov), 256, 128);
             m_sphereMesh = std::make_unique<SphereGrid>(float(m_meshRadius) / 100.f, 256);
             m_meshesDirty = false;

@@ -122,6 +122,14 @@ void MultiVideoHandler::setConfig(const MultiVideoConfig& config,
         } else {
             sub->setRotate(entry.rotate);
             sub->setTranslate(entry.translate);
+            if (entry.fisheyeCropEnabled) {
+                BaseLayer::FisheyeCrop crop;
+                crop.enabled = true;
+                crop.fov = entry.fisheyeFov;
+                crop.orientation = entry.fisheyeOrientation;
+                crop.crop = entry.fisheyeCrop;
+                sub->setFisheyeCrop(crop);
+            }
         }
 
         if (entry.roiEnabled) {

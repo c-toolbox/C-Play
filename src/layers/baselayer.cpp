@@ -18,6 +18,7 @@
 #include <layers/audiolayer.h>
 #endif
 #include <sgct/opengl.h>
+#include <glm/gtc/matrix_transform.hpp>
 #include <sgct/shareddata.h>
 #include <algorithm>
 #include <chrono>
@@ -1284,6 +1285,14 @@ void BaseLayer::encodeBaseProperties(std::vector<std::byte>& data) const {
         sgct::serializeObject(data, renderData.rotate.x);
         sgct::serializeObject(data, renderData.rotate.y);
         sgct::serializeObject(data, renderData.rotate.z);
+        sgct::serializeObject(data, m_fisheyeCrop.enabled);
+        if (m_fisheyeCrop.enabled) {
+            sgct::serializeObject(data, m_fisheyeCrop.fov);
+            for (int i = 0; i < 3; ++i)
+                sgct::serializeObject(data, m_fisheyeCrop.orientation[i]);
+            for (int i = 0; i < 4; ++i)
+                sgct::serializeObject(data, m_fisheyeCrop.crop[i]);
+        }
     }
 
     sgct::serializeObject(data, m_audioMappingEnabled.load());
@@ -1332,6 +1341,14 @@ void BaseLayer::decodeBaseProperties(const std::vector<std::byte>& data, unsigne
         sgct::deserializeObject(data, pos, renderData.rotate.x);
         sgct::deserializeObject(data, pos, renderData.rotate.y);
         sgct::deserializeObject(data, pos, renderData.rotate.z);
+        sgct::deserializeObject(data, pos, m_fisheyeCrop.enabled);
+        if (m_fisheyeCrop.enabled) {
+            sgct::deserializeObject(data, pos, m_fisheyeCrop.fov);
+            for (int i = 0; i < 3; ++i)
+                sgct::deserializeObject(data, pos, m_fisheyeCrop.orientation[i]);
+            for (int i = 0; i < 4; ++i)
+                sgct::deserializeObject(data, pos, m_fisheyeCrop.crop[i]);
+        }
     }
 
     bool audioMapping = true;
@@ -2105,7 +2122,51 @@ glm::vec4 BaseLayer::aspectCorrectedRoi(const glm::vec4 &roi, int width, int hei
     return r;
 }
 
+const BaseLayer::FisheyeCrop &BaseLayer::fisheyeCrop() const {
+    return m_fisheyeCrop;
+}
+
+void BaseLayer::setFisheyeCrop(const FisheyeCrop &c) {
+    m_fisheyeCrop = c;
+    setNeedSync();
+}
+
+bool BaseLayer::fisheyeCropActive() const {
+    return m_fisheyeCrop.enabled && renderData.gridMode == GridMode::Dome;
+}
+
+glm::mat4 BaseLayer::fisheyeCropRotation() const {
+    // As an SGCT FisheyeProjection orientation: yaw about the zenith, then pitch, then roll.
+    // The crop mesh, like the dome mesh, has the zenith up and the front at the bottom of
+    // its texture, which is also how SGCT's fisheye sees a zero orientation.
+    const glm::vec3 &o = m_fisheyeCrop.orientation; // yaw, pitch, roll
+    glm::mat4 m(1.f);
+    m = glm::rotate(m, glm::radians(-o.x), glm::vec3(0.f, 1.f, 0.f));
+    m = glm::rotate(m, glm::radians(o.y), glm::vec3(1.f, 0.f, 0.f));
+    m = glm::rotate(m, glm::radians(-o.z), glm::vec3(0.f, 0.f, 1.f));
+    return m;
+}
+
+glm::vec4 BaseLayer::fisheyeCropRoi() const {
+    // The crop mesh spreads FisheyeCropMeshFov over its texture, the fisheye spreads fov:
+    // fisheye coordinate = 0.5 + (mesh coordinate - 0.5) * k. The video is the crop
+    // rectangle of the fisheye, so video = (fisheye - start) / (end - start).
+    const FisheyeCrop &c = m_fisheyeCrop;
+    const float k = FisheyeCropMeshFov / std::max(c.fov, 1.f);
+    const float x0 = c.crop.x, x1 = 1.f - c.crop.y;
+    const float y0 = c.crop.z, y1 = 1.f - c.crop.w;
+    const float w = k / std::max(x1 - x0, 1e-6f);
+    const float h = k / std::max(y1 - y0, 1e-6f);
+    const float x = (0.5f - 0.5f * k - x0) / std::max(x1 - x0, 1e-6f);
+    const float y = (0.5f - 0.5f * k - y0) / std::max(y1 - y0, 1e-6f);
+    // The shaders flip the mesh coordinate before the ROI when flipY is set, so express the
+    // vertical mapping for the flipped coordinate: v = 1 - (y + (1 - f) * h) = f * h + (1 - h - y).
+    return renderFlipY() ? glm::vec4(x, 1.f - h - y, w, h) : glm::vec4(x, y, w, h);
+}
+
 glm::vec4 BaseLayer::renderRoi() const {
+    if (fisheyeCropActive())
+        return fisheyeCropRoi();
     const glm::vec4 roi = renderData.roiEnabled ? renderData.roi : glm::vec4(0.f, 0.f, 1.f, 1.f);
     if (!autoAspectRoiEnabled(isMaster()))
         return roi;

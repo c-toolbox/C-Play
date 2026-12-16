@@ -25,6 +25,7 @@ constexpr std::string_view VideoVert = R"(
   uniform mat4 quadMatrix;
 
   out vec2 tr_uv;
+  out vec2 crop_uv;
   out vec2 mask_uv;
 
   void main() {
@@ -32,6 +33,7 @@ constexpr std::string_view VideoVert = R"(
     mask_uv = in_texCoord;
     tr_uv = flipY ? vec2(in_texCoord.x, 1.0-in_texCoord.y) : in_texCoord;
     tr_uv = (tr_uv * roi.zw) + roi.xy;
+    crop_uv = tr_uv;
 
     if(eye==2) { //Right Eye
         if(stereoscopicMode==1) { //Side-by-side
@@ -74,6 +76,7 @@ constexpr std::string_view MeshVert = R"(
   uniform bool flipY;
 
   out vec2 tr_uv;
+  out vec2 crop_uv;
   out vec3 tr_normals;
   out vec2 mask_uv;
 
@@ -91,6 +94,7 @@ void main() {
     mask_uv = in_texCoord;
     tr_uv = flipY ? vec2(in_texCoord.x, 1.0-in_texCoord.y) : in_texCoord;
     tr_uv = (tr_uv * roi.zw) + roi.xy;
+    crop_uv = tr_uv;
     tr_normals = in_normal;
 
     if(eye==2) { //Right Eye
@@ -127,8 +131,11 @@ constexpr std::string_view VideoFragHead = R"(
   uniform sampler2D tex;
   uniform float alpha;
   uniform bool outside;
+  // Fisheye crop: the layer has no video outside 0..1 of crop_uv.
+  uniform bool cropDiscard;
 
   in vec2 tr_uv;
+  in vec2 crop_uv;
   in vec3 tr_normals;
   in vec2 mask_uv;
   out vec4 out_color;
@@ -136,6 +143,8 @@ constexpr std::string_view VideoFragHead = R"(
 
 constexpr std::string_view VideoFragMain = R"(
   void main() {
+    if (cropDiscard && (any(lessThan(crop_uv, vec2(0.0))) || any(greaterThan(crop_uv, vec2(1.0)))))
+        discard;
     vec2 texCoods = tr_uv;
     if(outside){
         texCoods = vec2(1.0-tr_uv.x, tr_uv.y);
@@ -398,6 +407,7 @@ LayersRenderer::LayersRenderer() : meshRadius(0),
 LayersRenderer::~LayersRenderer() {
     layers2render.clear();
     domeMesh.reset();
+    cropMesh.reset();
     sphereMesh.reset();
 }
 
@@ -430,6 +440,7 @@ void LayersRenderer::initializeGL(double radius, double fov) {
             sv->meshFlipYLoc = glGetUniformLocation(sv->meshPrg->id(), "flipY");
             sv->meshStereoscopicModeLoc = glGetUniformLocation(sv->meshPrg->id(), "stereoscopicMode");
             sv->meshRoi = glGetUniformLocation(sv->meshPrg->id(), "roi");
+            sv->meshCropDiscardLoc = glGetUniformLocation(sv->meshPrg->id(), "cropDiscard");
             sv->meshAlphaLoc = glGetUniformLocation(sv->meshPrg->id(), "alpha");
             sv->meshOutsideLoc = glGetUniformLocation(sv->meshPrg->id(), "outside");
             sv->meshMaskLocs.locate([this](const char *n) { return glGetUniformLocation(sv->meshPrg->id(), n); });
@@ -477,6 +488,7 @@ void LayersRenderer::updateMeshes(double radius, double fov) {
         meshRadius = radius;
         meshFov = fov;
         domeMesh = std::make_unique<DomeGrid>(float(meshRadius) / 100.f, float(meshFov), 256, 128);
+        cropMesh = std::make_unique<DomeGrid>(float(meshRadius) / 100.f, BaseLayer::FisheyeCropMeshFov, 256, 192);
         sphereMesh = std::make_unique<SphereGrid>(float(meshRadius) / 100.f, 256);
     }
 }
@@ -672,12 +684,27 @@ void LayersRenderer::renderLayer(const sgct::RenderData& data, const BaseLayer* 
 
         const sgct::mat4 mvp = data.modelViewProjectionMatrix;
         glm::mat4 MVP_transformed_rot = glm::translate(glm::make_mat4(mvp.values.data()), trans);
-        MVP_transformed_rot = glm::rotate(MVP_transformed_rot, glm::radians(rot.z), glm::vec3(0.0f, 0.0f, 1.0f));         // roll
-        MVP_transformed_rot = glm::rotate(MVP_transformed_rot, glm::radians(rot.x - angle), glm::vec3(1.0f, 0.0f, 0.0f)); // pitch
-        MVP_transformed_rot = glm::rotate(MVP_transformed_rot, glm::radians(rot.y), glm::vec3(0.0f, 1.0f, 0.0f));         // yaw
+        const bool fisheyeCrop = layer->fisheyeCropActive() && cropMesh;
+        if (fisheyeCrop) {
+            // The crop mesh is aimed by the crop's own orientation, in the tilted dome frame.
+            MVP_transformed_rot = glm::rotate(MVP_transformed_rot, glm::radians(-angle), glm::vec3(1.0f, 0.0f, 0.0f));
+            MVP_transformed_rot = MVP_transformed_rot * layer->fisheyeCropRotation();
+        }
+        else {
+            MVP_transformed_rot = glm::rotate(MVP_transformed_rot, glm::radians(rot.z), glm::vec3(0.0f, 0.0f, 1.0f));         // roll
+            MVP_transformed_rot = glm::rotate(MVP_transformed_rot, glm::radians(rot.x - angle), glm::vec3(1.0f, 0.0f, 0.0f)); // pitch
+            MVP_transformed_rot = glm::rotate(MVP_transformed_rot, glm::radians(rot.y), glm::vec3(0.0f, 1.0f, 0.0f));         // yaw
+        }
         glUniformMatrix4fv(sv->meshMatrixLoc, 1, GL_FALSE, &MVP_transformed_rot[0][0]);
 
-        domeMesh->draw();
+        if (fisheyeCrop) {
+            glUniform1i(sv->meshCropDiscardLoc, 1);
+            cropMesh->draw();
+            glUniform1i(sv->meshCropDiscardLoc, 0);
+        }
+        else {
+            domeMesh->draw();
+        }
 
         sv->meshPrg->unbind();
 

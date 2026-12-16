@@ -228,6 +228,7 @@ private:
         int meshOutsideLoc = -1;
         int meshStereoscopicModeLoc = -1;
         int meshRoi = -1;
+        int meshCropDiscardLoc = -1;
 
         // Shader uniform locations - EAC
         int EACAlphaLoc = -1;
@@ -250,6 +251,7 @@ private:
         int fisheyeOutsideLoc = -1;
         int fisheyeHalfFovLoc = -1;
         int fisheyeRoi = -1;
+        int fisheyeCropDiscardLoc = -1;
 
         // Shader uniform locations - fisheye EAC
         int fisheyeEACAlphaLoc = -1;
@@ -278,6 +280,8 @@ private:
     void resetAnimUniforms();
     // Meshes
     std::unique_ptr<DomeGrid> m_domeMesh;
+    // Wider dome mesh for fisheye-crop layers (BaseLayer::FisheyeCropMeshFov).
+    std::unique_ptr<DomeGrid> m_cropMesh;
     std::unique_ptr<DomeGrid> m_domeMaskMesh;
     std::unique_ptr<SphereGrid> m_sphereMesh;
     bool m_meshesDirty = false;

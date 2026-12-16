@@ -152,6 +152,22 @@ public:
         glm::vec4 screenRect = glm::vec4(0.f, 0.f, 1.f, 1.f);
     };
 
+    // Maps a video that is a crop of a fisheye image back onto the dome (Dome grid only).
+    // The fisheye has field of view fov (degrees, equidistant) and is aimed by orientation
+    // (yaw, pitch, roll in degrees, as an SGCT FisheyeProjection orientation: all zero looks
+    // at the zenith with the front at the bottom of the image). The video shows the crop
+    // rectangle of that fisheye image: the fractions cut off its left, right, bottom and top.
+    // The layer is transparent outside the video.
+    struct FisheyeCrop {
+        bool enabled = false;
+        float fov = 180.f;
+        glm::vec3 orientation = glm::vec3(0.f); // yaw, pitch, roll
+        glm::vec4 crop = glm::vec4(0.f);        // left, right, bottom, top
+    };
+    // Field of view of the dome mesh fisheye-crop layers are drawn on. It is wider than a
+    // dome, so crops that reach past 90 degrees from the fisheye axis are covered.
+    static constexpr float FisheyeCropMeshFov = 240.f;
+
     struct PlaneParams {
         double azimuth = 0.0;
         double elevation = 0.0;
@@ -502,7 +518,18 @@ public:
     // The ROI the renderers use: roi() when enabled, else the whole texture. When the
     // grid setting "auto-fix aspect ratio with ROI" is on, it is cropped around its centre
     // so each eye shows 1:1 on the dome and 2:1 on the equirectangular sphere.
+    // For an active fisheye crop it is the crop's mapping from the crop mesh (see below).
     glm::vec4 renderRoi() const;
+
+    const FisheyeCrop &fisheyeCrop() const;
+    void setFisheyeCrop(const FisheyeCrop &c);
+    // Enabled, and the layer uses the Dome grid.
+    bool fisheyeCropActive() const;
+    // Rotation from the crop mesh (a dome mesh of FisheyeCropMeshFov) to the dome.
+    glm::mat4 fisheyeCropRotation() const;
+    // The ROI that maps the crop mesh's texture coordinates to the video. Outside 0..1 the
+    // layer has no video, which the renderers draw as transparent.
+    glm::vec4 fisheyeCropRoi() const;
     // That grid setting: the master's own, synced to the nodes.
     static bool autoAspectRoiEnabled(bool master);
     // roi cropped around its centre so each eye of a width x height texture shows the
@@ -792,6 +819,7 @@ protected:
 
     RenderParams renderData;
     PlaneParams planeData;
+    FisheyeCrop m_fisheyeCrop;
 
     // Called from the constructor of a layer that receives a live texture: enables the QR /
     // division layer operations. The layer feeds m_subdivision with its frames and syncs it

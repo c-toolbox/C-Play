@@ -30,6 +30,14 @@ Choose the mapping that matches the source:
 This option can be changed for the current video in the master header UI:
 ![Grid Mode UI](/assets/ui/gridMode.png)
 
+#### Fisheye crop (Dome grid)
+
+A Dome layer can also show a video that is only a rectangle cut from a fisheye image aimed in
+any direction, such as one part of a fulldome show split into several files. Its
+**fisheye crop** gives the fisheye's field of view, its orientation and the crop rectangle, and
+C-Play places the video back where it belongs on the dome. Outside the video the layer is
+transparent. It is set per entry in a [multi-video composition](/media/cplaymulti#fisheye-crop-parameters).
+
 ### Stereoscopic mode
 
 There are various modes for C-Play to determine how you have mapped your 3D content of your video (or if it is not 3D).

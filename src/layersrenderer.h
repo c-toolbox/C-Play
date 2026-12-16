@@ -65,6 +65,7 @@ private:
         int meshOutsideLoc = -1;
         int meshStereoscopicModeLoc = -1;
         int meshRoi = -1;
+        int meshCropDiscardLoc = -1;
         // EAC
         int EACAlphaLoc = -1;
         int EACFlipYLoc = -1;
@@ -89,6 +90,8 @@ private:
     ShaderVariant *sv = &variants[0];
 
     std::unique_ptr<DomeGrid> domeMesh;
+    // Wider dome mesh for fisheye-crop layers (BaseLayer::FisheyeCropMeshFov).
+    std::unique_ptr<DomeGrid> cropMesh;
     std::unique_ptr<SphereGrid> sphereMesh;
 
     // Particle entrance/exit effects, per window (OpenGL context).
