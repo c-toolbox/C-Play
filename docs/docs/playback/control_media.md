@@ -13,6 +13,19 @@ Start by selecting an audio track in **Audio → Audio Track** in the menu bar. 
 
 *"Note: In the Audio Settings, you can enable loading all external audio tracks alongside the video file. Embedded tracks are always loaded."*
 
+### Crossfade between playlist videos
+
+1. While the current video plays, single-click the next playlist item. Click **Prepare** in the selected row to load that video paused and silent.
+2. The **Prepare** picture-in-picture appears in the upper right of the master's main view. Drag its timeline and release to choose a start frame, or type seconds or `hh:mm:ss.sss` in **Start at** and press Enter. The live video keeps playing. The preview and its controls stay off the program output.
+3. Check the paused picture. With playback sync enabled, C-Play waits for the connected nodes to confirm the new start position before enabling **Fade**. Changing the start invalidates any previous Take for that cue, including one prepared in the movie web view.
+4. Click **Fade** in the preview. Picture and sound blend over the playback fade duration. Transport controls now follow the incoming video.
+
+Use the cancel button to discard a preparation, or select another row and prepare it. If loading fails or times out after 30 seconds, the current video stays on air. Double-clicking a row still loads it directly.
+
+For a specific section, audio track or paused arrival, use **Prepare** in the [movie view](../remote-control/web-views.md). Crossfades use two decoders simultaneously. Test the intended resolutions and audio output together before a show. Use matching video layouts for a consistent projection. Separate overlays and subtitles switch when the new item goes live. Multi-video compositions (`*.cplaymulti`) use direct loading.
+
+Install the same build on the master and all nodes. The playback sync data now includes the standby player and the fade progress.
+
 ### Video/image mapping
 
 If the video or image is not correctly mapped, the correct media mapping most likely has not been set for that particular media.

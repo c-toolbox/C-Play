@@ -188,6 +188,9 @@ public:
 
     // Stop playback and clear all loaded media, so that ready()/loadedFile() report nothing loaded.
     void unload();
+    // The outgoing main deck keeps playing against its own clock during a dissolve.
+    void setFreeRunning(bool enabled) { m_data.freeRunning = enabled; }
+    void setLoadStart(double seconds) { m_loadStart = seconds; }
 
     void start();
     void stop();
@@ -298,6 +301,7 @@ protected:
     // Per-file options of the loadfile command for filePath ("key=value"). Default: the
     // separate audio file (audio-file=). VulkanVideoLayer uses it for its audio-only mpv.
     virtual std::vector<std::string> loadFileOptions(const std::string &filePath) const;
+    double m_loadStart = 0.;
 
     mpvData m_data;
     gl_adress_func_v1 m_openglProcAdr;

@@ -507,6 +507,7 @@ set(QML_SRC_FILES
     qml/qt6/MpvVideo.qml
     qml/qt6/Osd.qml
     qml/qt6/PlayList.qml
+    qml/qt6/PreparedVideo.qml
     qml/qt6/PlayListItemCompact.qml
     qml/qt6/VolumeSlider.qml
     qml/qt6/SlideVolumeParameter.qml

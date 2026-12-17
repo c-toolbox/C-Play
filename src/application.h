@@ -722,6 +722,19 @@ public:
         float fisheyeCropTop = 0.f;
     };
 
+    // Master writes under stringsMutex. A take promotes the already decoded standby
+    // identified by takeId in the same frame as the normal main-file metadata.
+    struct MainVideoMix {
+        int prepareId = 0;
+        int seekFromId = 0; // Reuse this paused deck when changing its start time.
+        bool dirty = false;
+        std::string loadedFile, nodeMediaMap, audioTrackFile;
+        double position = 0;
+        int audioId = -1;
+        int takeId = 0;
+        float progress = 1.f;
+    } mix;
+
     struct ConfigurationVariables {
         std::string confAll;
         std::string confMasterOnly;

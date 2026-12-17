@@ -1029,6 +1029,25 @@ Kirigami.ApplicationWindow {
         }
     }
 
+    // Keep the cue outside both the program texture and the 3D renderer.
+    PreparedVideo {
+        player: mpv
+        // Loading a clip can open Sections and shrink the viewport mid-transition.
+        // Keep the cue controls reachable even when the side panels fill the window.
+        readonly property real inset: Kirigami.Units.largeSpacing
+        readonly property real preferredWidth: Math.max(17 * Kirigami.Units.gridUnit,
+                                               Math.min(25 * Kirigami.Units.gridUnit, mpv.width * 0.32))
+        readonly property real rightAlignedX: mpv.x + mpv.width - width - inset
+        anchors.top: mpv.top
+        anchors.topMargin: inset
+        width: Math.max(minimumPanelWidth, Math.min(mpv.width - 2 * inset, preferredWidth))
+        x: Math.min(parent.width - width - inset, Math.max(rightAlignedX,
+                    PlaylistSettings.position === "left" ? mpv.x + inset : inset))
+        maximumHeight: mpv.height - 2 * inset
+        showPreview: !window.hideUI && ConfigModel.isMaster
+        z: 90
+    }
+
     // Cluster node load-failure alert: a compact button in the top-left corner of the main view
     // (above the video/3D area) that appears as soon as any node reports a failed load, so the
     // problem is visible without the OSD. Pressing it opens the Logging window, where the failed

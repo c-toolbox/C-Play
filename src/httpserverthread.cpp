@@ -1596,25 +1596,60 @@ void HttpServerThread::setupMovieRoutes() {
 
     // Loads playlist item index (or keeps the loaded file without it) at section (-1 for none)
     // and/or position (seconds), selects audio track audio, then plays (play=1) or pauses (play=0).
-    registerPost("/movie_cue", [this](const httplib::Request &req, httplib::Response &res) {
-        int index = -1, section = -2, play = -1, audio = -1;
-        double position = -1;
-        if ((req.has_param("index") && !stringToInt(req.get_param_value("index"), index))
-            || (req.has_param("section") && !stringToInt(req.get_param_value("section"), section))
-            || (req.has_param("position") && !stringToDouble(req.get_param_value("position"), position))
-            || (req.has_param("play") && !stringToInt(req.get_param_value("play"), play))
-            || (req.has_param("audio") && !stringToInt(req.get_param_value("audio"), audio))) {
-            res.status = 400;
-            res.set_content("Invalid index, section, position, play or audio parameter", "text/plain");
-            return;
-        }
-        QPointer<MovieController> movie(m_movie);
-        const auto ok = runOnThreadOf<bool>(m_movie, [movie, index, section, position, play, audio]() {
-            return movie && movie->cue(index, section, position, play, audio);
-        });
-        if (ok && !*ok) res.status = 400;
-        sendJson(res, ok ? std::optional<QJsonObject>(QJsonObject{{QStringLiteral("ok"), *ok}}) : std::nullopt);
-    });
+    auto cueHandler = [this](bool prepare) {
+        return [this, prepare](const httplib::Request &req, httplib::Response &res) {
+            int index = -1, section = -2, play = -1, audio = -1;
+            double position = -1;
+            if ((req.has_param("index") && !stringToInt(req.get_param_value("index"), index))
+                || (req.has_param("section") && !stringToInt(req.get_param_value("section"), section))
+                || (req.has_param("position") && !stringToDouble(req.get_param_value("position"), position))
+                || (req.has_param("play") && !stringToInt(req.get_param_value("play"), play))
+                || (req.has_param("audio") && !stringToInt(req.get_param_value("audio"), audio))) {
+                res.status = 400;
+                res.set_content("Invalid index, section, position, play or audio parameter", "text/plain");
+                return;
+            }
+            QPointer<MovieController> movie(m_movie);
+            if (prepare) {
+                const auto id = runOnThreadOf<int>(m_movie, [movie, index, section, position, audio]() {
+                    return movie ? movie->prepare(index, section, position, audio) : 0;
+                });
+                if (id && !*id) res.status = 409;
+                sendJson(res, id ? std::optional<QJsonObject>(QJsonObject{{QStringLiteral("id"), *id}}) : std::nullopt);
+                return;
+            }
+            const auto ok = runOnThreadOf<bool>(m_movie, [movie, index, section, position, play, audio]() {
+                return movie && movie->cue(index, section, position, play, audio);
+            });
+            if (ok && !*ok) res.status = 400;
+            sendJson(res, ok ? std::optional<QJsonObject>(QJsonObject{{QStringLiteral("ok"), *ok}}) : std::nullopt);
+        };
+    };
+    registerPost("/movie_cue", cueHandler(false));
+    registerPost("/movie_prepare", cueHandler(true));
+
+    auto standbyHandler = [this](bool take) {
+        return [this, take](const httplib::Request &req, httplib::Response &res) {
+            int id = 0, play = -1;
+            if (!stringToInt(req.get_param_value("id"), id) || id < 1 ||
+                (req.has_param("play") && !stringToInt(req.get_param_value("play"), play))) {
+                res.status = 400;
+                return;
+            }
+            QPointer<MovieController> movie(m_movie);
+            const auto ok = runOnThreadOf<bool>(m_movie, [movie, id, play, take]() {
+                return movie && (take ? movie->take(id, play) : movie->discard(id));
+            });
+            if (ok && !*ok) {
+                res.status = 409;
+                res.set_content("The prepared video changed or is not ready", "text/plain");
+                return;
+            }
+            sendJson(res, ok ? std::optional<QJsonObject>(QJsonObject{{QStringLiteral("ok"), *ok}}) : std::nullopt);
+        };
+    };
+    registerPost("/movie_take", standbyHandler(true));
+    registerPost("/movie_discard", standbyHandler(false));
 
     svr.Get("/movie_recent", [this](const httplib::Request &, httplib::Response &res) {
         QPointer<MovieController> movie(m_movie);

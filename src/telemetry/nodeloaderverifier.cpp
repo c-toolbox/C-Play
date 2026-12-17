@@ -128,12 +128,12 @@ void NodeLoaderVerifier::handleNodeData(void* data, int length, int /*packageId*
             return;
         }
 
-        // Packet discriminator: only "loadfail", "mainload" and "seekdone" packets belong to
+        // Packet discriminator: only "loadfail", "mainload", "standby" and "seekdone" packets belong to
         // this consumer. Telemetry packets carry no "kind" and are handled by NodeTelemetryManager.
         if (!root.contains("kind") || !root["kind"].is_string())
             return;
         const std::string kind = root["kind"].get<std::string>();
-        if (kind != "loadfail" && kind != "mainload" && kind != "seekdone")
+        if (kind != "loadfail" && kind != "standby" && kind != "mainload" && kind != "seekdone")
             return;
 
         if (!root.contains("node") || !root["node"].is_number_integer())
@@ -142,6 +142,17 @@ void NodeLoaderVerifier::handleNodeData(void* data, int length, int /*packageId*
         if (nodeId < 0)
             return;
 
+        if (kind == "standby") {
+            const int id = root.value("load", 0);
+            const auto state = root.value("state", std::string());
+            const std::lock_guard<std::mutex> lock(m_mutex);
+            auto &report = m_standbyLoad[clientIndex];
+            report.loadId = id;
+            report.nodeId = nodeId;
+            report.progress = state == "ready" ? MpvLayer::LoadProgress::Ready
+                : state == "failed" ? MpvLayer::LoadProgress::Failed : MpvLayer::LoadProgress::Loading;
+            return;
+        }
         if (kind == "mainload") {
             if (!root.contains("load") || !root["load"].is_number_integer())
                 return;
@@ -234,6 +245,7 @@ void NodeLoaderVerifier::handleNodeStatus(bool connected, int clientIndex) {
                 m_nodeLastSeenMs.remove(nodeId);
             }
             // A node that is gone cannot be waited for.
+            m_standbyLoad.remove(clientIndex);
             mainChanged = m_mainLoad.remove(clientIndex);
             mainChanged = m_mainLoadExpected.removeAll(clientIndex) > 0 || mainChanged;
             m_seekDone.remove(clientIndex);
@@ -252,6 +264,7 @@ void NodeLoaderVerifier::handleNodeStatus(bool connected, int clientIndex) {
         const std::lock_guard<std::mutex> lock(m_nodeMutex);
         if (connected && !m_nodeConnected) {
             m_lastSent.clear();
+            m_sentStandbyId = 0;
             m_mainSentLoadId = 0; // the main video progress is sent again too
         }
         m_nodeConnected = connected;
@@ -545,12 +558,32 @@ void NodeLoaderVerifier::collectAndSend(const std::vector<std::shared_ptr<BaseLa
     m_lastSent = std::move(next);
 }
 
-void NodeLoaderVerifier::reportMainVideo(int loadId, MpvLayer::LoadProgress progress) {
+// Standby never holds the live player's transport. Require positive confirmation from
+// every connected node, including nodes that joined while a cue was being prepared.
+MpvLayer::LoadProgress NodeLoaderVerifier::standbyProgress(int id) {
+    using Progress = MpvLayer::LoadProgress;
+    if (!m_isMaster)
+        return Progress::Ready;
+    const std::lock_guard<std::mutex> lock(m_mutex);
+    auto result = Progress::Ready;
+    for (int client : connectedDataTransferClients()) {
+        auto it = m_standbyLoad.constFind(client);
+        if (it == m_standbyLoad.constEnd() || it->loadId != id || it->progress == Progress::Loading)
+            result = Progress::Loading;
+        else if (it->progress == Progress::Failed)
+            return Progress::Failed;
+    }
+    return result;
+}
+
+void NodeLoaderVerifier::reportMainVideo(int loadId, MpvLayer::LoadProgress progress, bool standby) {
+    auto &sentId = standby ? m_sentStandbyId : m_mainSentLoadId;
+    auto &sentProgress = standby ? m_sentStandbyProgress : m_mainSentProgress;
     if (m_isMaster || loadId <= 0)
         return;
     {
         const std::lock_guard<std::mutex> lock(m_nodeMutex);
-        if (loadId == m_mainSentLoadId && progress == m_mainSentProgress)
+        if (loadId == sentId && progress == sentProgress)
             return;
     }
     // transferData drops the packet without a connection; try again on a later frame then.
@@ -559,7 +592,7 @@ void NodeLoaderVerifier::reportMainVideo(int loadId, MpvLayer::LoadProgress prog
 
     json root;
     root["v"] = 1;
-    root["kind"] = "mainload";
+    root["kind"] = standby ? "standby" : "mainload";
     root["node"] = sgct::ClusterManager::instance().thisNodeId();
     root["load"] = loadId;
     root["state"] = progressName(progress);
@@ -571,8 +604,8 @@ void NodeLoaderVerifier::reportMainVideo(int loadId, MpvLayer::LoadProgress prog
         return; // retried on the next frame
     }
     const std::lock_guard<std::mutex> lock(m_nodeMutex);
-    m_mainSentLoadId = loadId;
-    m_mainSentProgress = progress;
+    sentId = loadId;
+    sentProgress = progress;
 }
 
 bool NodeLoaderVerifier::reportSeek(int seekId) {

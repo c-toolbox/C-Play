@@ -10,6 +10,7 @@
 #define MPVOBJECT_H
 
 #include <QQuickFramebufferObject>
+#include <QOpenGLTextureBlitter>
 #include <QElapsedTimer>
 #include <QTimer>
 #include <QVector3D>
@@ -93,6 +94,13 @@ public:
     Q_PROPERTY(bool fadeToHereActive
                    READ fadeToHereActive
                        NOTIFY fadeToHereActiveChanged)
+
+    Q_PROPERTY(QVariantMap standby READ standby NOTIFY standbyChanged)
+    QVariantMap standby() const;
+    Q_INVOKABLE int prepareVideo(int index, int section = -2, double position = -1, int audio = -1);
+    Q_INVOKABLE int seekPreparedVideo(int id, double position);
+    Q_INVOKABLE bool takeVideo(int id, int play = -1);
+    Q_INVOKABLE bool discardVideo(int id);
 
     Q_PROPERTY(bool autoPlay
                    READ autoPlay
@@ -580,6 +588,7 @@ public:
     void updatePlane();
     
 Q_SIGNALS:
+    void standbyChanged();
     void mediaTitleChanged();
     void positionChanged();
     void durationChanged();
@@ -653,6 +662,15 @@ private:
     void loadItem(PlayListItemData itemData, bool updateLastPlayedFile = true, QString flag = QStringLiteral("replace"));
     void applyGuessedGridMode();
 
+    struct SecondDeck;
+    std::unique_ptr<SecondDeck> m_deck;
+    void deckTick();
+    void resetDeck(bool failed = false);
+    void renderSecondDeck(QOpenGLFramebufferObject *target, QOpenGLTextureBlitter &blitter);
+    bool createRenderContext(mpv_handle *handle, mpv_render_context **context, MpvGlSync::FenceTracker &fences);
+    void applyItem(PlayListItemData itemData, bool updateLastPlayedFile, bool promote);
+    void applySection(int index, bool seek);
+    void setNodeMainVideoFiles(const QString &mediaFile, std::string &file, std::string &map);
     mpv_handle *mpv;
     mpv_render_context *mpv_gl;
     // mpv's per-frame vsync fences, which libmpv never deletes itself (see utils/mpvglsync.h).
@@ -717,11 +735,11 @@ private:
     QString m_layoutRememberFile;
     QString m_separateAudioFile;
     QString m_multiVideoConfigPath;  // Stores cplaymulti file path for SaveAsCPlayFile dialog
-    double m_startTime;
-    double m_endTime;
+    double m_startTime = -1;
+    double m_endTime = -1;
     QVariantList m_audioDevices;
-    int m_videoWidth;
-    int m_videoHeight;
+    int m_videoWidth = 0;
+    int m_videoHeight = 0;
     int m_pendingVideoWidth = 0;
     int m_pendingVideoHeight = 0;
     // Armed when a dropped media file is loaded, consumed by the first video reconfig.
@@ -768,6 +786,7 @@ private:
 
     // Logging settings (Settings > Logging)
     bool m_loggingEnabled = false;
+    std::string m_mpvLogLevel;    // mpv log level requested for both main players
     int m_generalLogFileId = -1;  // LogFileWriter id of data/log/cplay_general.log while general logging is on
     bool m_performanceMetricsEnabled = false;
     QTimer *m_perfTimer = nullptr;
@@ -795,6 +814,7 @@ private:
 
     // Logging / performance metrics (Settings > Logging)
     void applyGeneralLogging();
+    void requestLogMessages(const std::string &level);
     void updatePerformanceStats();
 };
 
@@ -807,6 +827,7 @@ class MpvView;
 struct MpvViewLink {
     std::mutex mutex;
     MpvView *view = nullptr;
+    bool preview = false;
 };
 
 class MpvView : public QQuickFramebufferObject {
@@ -833,6 +854,9 @@ Q_SIGNALS:
     void mpvObjectChanged();
     void renderingPriorityChanged();
 
+protected:
+    MpvView(QQuickItem *parent, bool preview);
+
 private:
     friend class MpvRenderer;
     friend class MpvObject;  // Allow MpvObject to access obj for onFrameSwapped
@@ -842,6 +866,14 @@ private:
     int m_renderingPriority;
     std::shared_ptr<MpvViewLink> m_link;
 
+};
+
+// A read-only view of the paused deck. Never used as a program or output view.
+class PreparedVideoView : public MpvView {
+    Q_OBJECT
+    QML_ELEMENT
+public:
+    explicit PreparedVideoView(QQuickItem *parent = nullptr) : MpvView(parent, true) {}
 };
 
 class MpvRenderer : public QQuickFramebufferObject::Renderer {
@@ -857,6 +889,10 @@ public:
     QOpenGLFramebufferObject* createFramebufferObject(const QSize& size);
 
     void render();
+
+private:
+    // The VAO belongs to this view's GL context and must die on its render thread.
+    QOpenGLTextureBlitter m_blitter;
 };
 
 #endif // MPVOBJECT_H

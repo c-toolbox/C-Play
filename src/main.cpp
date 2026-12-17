@@ -157,6 +157,9 @@ std::shared_ptr<VulkanVideoLayer> mainVideoLayer;
 #else
 std::shared_ptr<VideoLayer> mainVideoLayer;
 #endif
+decltype(mainVideoLayer) secondVideoLayer;
+int preparedVideoId = 0;
+bool dissolving = false;
 // Id of the master's main video load that mainVideoLayer opened last (0: none yet).
 int mainVideoLoadId = 0;
 // Id of the master's last waited-for seek this node reported as done (0: none yet), and the
@@ -176,6 +179,49 @@ struct NodeMainVideo {
     bool videoDisabled = false;          // the entry has no video (audio-only node)
 };
 NodeMainVideo nodeMainVideo;
+// In loose sync several packets can arrive between draws. Keep one-shot
+// Prepare and Take commands until the render thread consumes them, while
+// letting the blend follow the most recent packet.
+struct PendingMainVideo {
+    std::mutex mutex;
+    SyncHelper::MainVideoMix mix;
+    bool updated = false;
+    bool paused = true;
+    double timePosition = 0.;
+    bool timeDirty = false;
+    bool load = false;
+    int loadId = 0;
+    int takeId = 0;
+    std::string file, mediaMap;
+
+    void consume() {
+        std::lock_guard lock(mutex);
+        auto &sync = SyncHelper::instance();
+        sync.variables.timeDirty = false;
+        if (!updated)
+            return;
+        updated = false;
+        sync.variables.paused = paused;
+        sync.variables.timePosition = timePosition;
+        sync.variables.timeDirty = timeDirty;
+        timeDirty = false;
+        if (mix.dirty) {
+            sync.mix = mix;
+            mix.dirty = false;
+        } else {
+            sync.mix.prepareId = mix.prepareId;
+            sync.mix.progress = mix.progress;
+        }
+        if (load) {
+            sync.mix.takeId = takeId;
+            sync.variables.loadFile = true;
+            sync.variables.loadFileId = loadId;
+            sync.variables.loadedFile = std::move(file);
+            sync.variables.nodeMediaMap = std::move(mediaMap);
+            load = false;
+        }
+    }
+} pendingMainVideo;
 std::shared_ptr<TextLayer> mainSubtitleLayer;
 
 
@@ -223,8 +269,8 @@ static const std::string& thisNodeMediaId() {
 }
 
 // Resolves what this node opens for the master's main video (see NodeMainVideo).
-static const NodeMainVideo& resolveNodeMainVideo() {
-    const auto& vars = SyncHelper::instance().variables;
+template <typename Source>
+static const NodeMainVideo& resolveNodeMainVideo(NodeMainVideo &nodeMainVideo, const Source &vars) {
     if (nodeMainVideo.loadedFile == vars.loadedFile && nodeMainVideo.nodeMediaMap == vars.nodeMediaMap)
         return nodeMainVideo;
 
@@ -242,7 +288,7 @@ static const NodeMainVideo& resolveNodeMainVideo() {
             Log::Info(std::format("Node media folder: node '{}' plays {}{}", nodeId,
                 r.videoDisabled ? "audio only from " : (r.audioFiles.empty() ? "video only from " : "video + audio from "),
                 r.path));
-            if (!r.audioFiles.empty() && !vars.enableAudioOnNodes)
+            if (!r.audioFiles.empty() && !SyncHelper::instance().variables.enableAudioOnNodes)
                 Log::Warning("Node media folder: audio on nodes is off in the master's audio settings, so this node stays silent");
         } else {
             Log::Info(std::format("Node media folder: no folder for node '{}', playing '{}'", nodeId, r.path));
@@ -385,6 +431,21 @@ static std::vector<std::byte> encode() {
 
     const bool windowOnTop = SyncHelper::instance().variables.windowOnTop.load();
     if (SyncHelper::instance().variables.syncOn) {
+        auto &mix = SyncHelper::instance().mix;
+        serializeObject(data, mix.prepareId);
+        serializeObject(data, mix.takeId);
+        serializeObject(data, mix.progress);
+        serializeObject(data, mix.dirty);
+        if (mix.dirty) {
+            serializeObject(data, mix.seekFromId);
+            serializeObject(data, mix.loadedFile);
+            serializeObject(data, mix.nodeMediaMap);
+            serializeObject(data, mix.position);
+            serializeObject(data, mix.audioId);
+            serializeObject(data, mix.audioTrackFile);
+            mix.dirty = false;
+        }
+
         // Always sync time-related variables
         serializeObject(data, SyncHelper::instance().variables.timePosition);
         serializeObject(data, SyncHelper::instance().variables.timeDirty);
@@ -548,6 +609,7 @@ static std::vector<std::byte> encode() {
             serializeObject(data, SyncHelper::instance().variables.loadFileId);
             serializeObject(data, SyncHelper::instance().variables.nodeMediaMap);
             SyncHelper::instance().variables.loadFile = false;
+            mix.takeId = 0;
         } else if (SyncHelper::instance().variables.overlayFileDirty) { // ID: 1 = overlay image file
             serializeObject(data, 1);
             serializeObject(data, SyncHelper::instance().variables.overlayFileDirty);
@@ -817,8 +879,23 @@ static void decode(const std::vector<std::byte> &data) {
 
     if (SyncHelper::instance().variables.syncOn) {
         // Always synced time-related variables
-        deserializeObject(data, pos, SyncHelper::instance().variables.timePosition);
-        deserializeObject(data, pos, SyncHelper::instance().variables.timeDirty);
+        SyncHelper::MainVideoMix mix;
+        deserializeObject(data, pos, mix.prepareId);
+        deserializeObject(data, pos, mix.takeId);
+        deserializeObject(data, pos, mix.progress);
+        deserializeObject(data, pos, mix.dirty);
+        if (mix.dirty) {
+            deserializeObject(data, pos, mix.seekFromId);
+            deserializeObject(data, pos, mix.loadedFile);
+            deserializeObject(data, pos, mix.nodeMediaMap);
+            deserializeObject(data, pos, mix.position);
+            deserializeObject(data, pos, mix.audioId);
+            deserializeObject(data, pos, mix.audioTrackFile);
+        }
+        double timePosition = 0.;
+        bool timeDirty = false;
+        deserializeObject(data, pos, timePosition);
+        deserializeObject(data, pos, timeDirty);
         if (!safeToRead()) return;
         deserializeObject(data, pos, SyncHelper::instance().variables.seekId);
         deserializeObject(data, pos, SyncHelper::instance().variables.seekTarget);
@@ -832,7 +909,8 @@ static void decode(const std::vector<std::byte> &data) {
             deserializeObject(data, pos, SyncHelper::instance().variables.timeThreshold);
         }
 
-        deserializeObject(data, pos, SyncHelper::instance().variables.paused);
+        bool paused = false;
+        deserializeObject(data, pos, paused);
 
         // MpvObject variables - conditionally synced
         bool mpvSync = false;
@@ -983,16 +1061,34 @@ static void decode(const std::vector<std::byte> &data) {
         int transferedImageId = -1;
         deserializeObject(data, pos, transferedImageId);
 
-        if (transferedImageId == 0) {
-            if (!safeToRead()) return;
-            deserializeObject(data, pos, SyncHelper::instance().variables.loadFile);
-            deserializeObject(data, pos, SyncHelper::instance().variables.loadedFile);
-            deserializeObject(data, pos, SyncHelper::instance().variables.loadFileId);
-            deserializeObject(data, pos, SyncHelper::instance().variables.nodeMediaMap);
+        {
+            auto &pending = pendingMainVideo;
+            std::lock_guard lock(pending.mutex);
+            pending.updated = true;
+            pending.paused = paused;
+            pending.timePosition = timePosition;
+            pending.timeDirty = timeDirty || (pending.timeDirty && transferedImageId != 0);
+            if (transferedImageId == 0) {
+                if (!safeToRead()) return;
+                deserializeObject(data, pos, pending.load);
+                deserializeObject(data, pos, pending.file);
+                deserializeObject(data, pos, pending.loadId);
+                deserializeObject(data, pos, pending.mediaMap);
+                pending.takeId = mix.takeId;
 #ifdef MULTI_VIDEO_LAYER
-            SyncHelper::instance().variables.multiVideoEnabled = false;
+                SyncHelper::instance().variables.multiVideoEnabled = false;
 #endif
-        } else if (transferedImageId == 1) {
+            }
+            if (mix.dirty)
+                pending.mix = std::move(mix);
+            else {
+                if (pending.mix.prepareId != mix.prepareId)
+                    pending.mix.dirty = false;
+                pending.mix.prepareId = mix.prepareId;
+                pending.mix.progress = mix.progress;
+            }
+        }
+        if (transferedImageId == 1) {
             if (!safeToRead()) return;
             deserializeObject(data, pos, SyncHelper::instance().variables.overlayFileDirty);
             deserializeObject(data, pos, SyncHelper::instance().variables.overlayFile);
@@ -1729,13 +1825,72 @@ static void postSyncPreDraw() {
         }
 #endif
 
-        const NodeMainVideo& nodeVideo = resolveNodeMainVideo();
+        pendingMainVideo.consume();
+        auto &mix = SyncHelper::instance().mix;
+        auto &vars = SyncHelper::instance().variables;
+        const bool promote = vars.loadFile && mix.takeId != 0 && mix.takeId == preparedVideoId;
+        if (promote) {
+            // Keep the outgoing layer's placement and clock. Only the new live layer
+            // follows the main transport, plane and section updates below.
+            std::replace(primaryLayers.begin(), primaryLayers.end(),
+                         std::shared_ptr<BaseLayer>(mainVideoLayer), std::shared_ptr<BaseLayer>(secondVideoLayer));
+            std::swap(mainVideoLayer, secondVideoLayer);
+            mainVideoLayer->setLoadStart(0.);
+            secondVideoLayer->setFreeRunning(true);
+            preparedVideoId = 0;
+            dissolving = true;
+        }
+        // A node that has the previous cue can seek in place. A new or
+        // reconnected node still gets the full prepare payload below.
+        if (preparedVideoId && mix.dirty && mix.prepareId && mix.seekFromId == preparedVideoId) {
+            secondVideoLayer->setTimePosition(mix.position, true);
+            preparedVideoId = mix.prepareId;
+            mix.dirty = false;
+        }
+        if (secondVideoLayer && ((dissolving && mix.progress >= 1.f)
+            || (preparedVideoId && preparedVideoId != mix.prepareId))) {
+            secondVideoLayer->setTimePause(true, false);
+            secondVideoLayer->unload();
+            secondVideoLayer->setLoadStart(0.);
+            secondVideoLayer->setFreeRunning(false);
+            dissolving = false;
+            preparedVideoId = 0;
+        }
+        if (mix.prepareId && mix.prepareId != preparedVideoId && mix.dirty && !dissolving) {
+            if (!secondVideoLayer) {
+                secondVideoLayer = std::make_shared<decltype(mainVideoLayer)::element_type>(
+                    get_proc_address_glfw_v1, allowDirectRendering, !logFilePath.empty() || !logLevel.empty(), logLevel);
+                secondVideoLayer->setJackName("cplay-main-b");
+                secondVideoLayer->initializeAndLoad({});
+            }
+            NodeMainVideo standby;
+            resolveNodeMainVideo(standby, mix);
+            preparedVideoId = mix.prepareId;
+            secondVideoLayer->setTimePause(true, false);
+            secondVideoLayer->setVolume(0);
+            secondVideoLayer->setLoopTime(0, 0, false);
+            secondVideoLayer->setAudioFiles(standby.audioFiles);
+            secondVideoLayer->setVideoDisabled(standby.videoDisabled);
+            secondVideoLayer->enableAudio(vars.enableAudioOnNodes && (!standby.fromFolder || !standby.audioFiles.empty()));
+            secondVideoLayer->setLoadAudioInVidFolder(vars.loadAudioInVidFolder);
+            secondVideoLayer->setAudioId(mix.audioId);
+            secondVideoLayer->setAudioTrackByFile(standby.fromFolder, mix.audioTrackFile);
+            // A video seeks on VIDEO_RECONFIG. Audio-only nodes need the same
+            // start time in the load command because no video event will arrive.
+            secondVideoLayer->setLoadStart(standby.videoDisabled ? mix.position : 0.);
+            secondVideoLayer->setTimePosition(mix.position, false);
+            secondVideoLayer->loadFile(standby.path, true);
+            mix.dirty = false;
+        }
+
+        const NodeMainVideo& nodeVideo = resolveNodeMainVideo(nodeMainVideo, vars);
         if (!SyncHelper::instance().variables.loadedFile.empty()) {
             // Node media folder: this node's own video and/or audio files, set before the load.
             mainVideoLayer->setAudioFiles(nodeVideo.fromFolder ? nodeVideo.audioFiles : std::vector<std::string>{});
             mainVideoLayer->setVideoDisabled(nodeVideo.fromFolder && nodeVideo.videoDisabled);
             // Load new MPV file (sub-players already cleared if multi-video was active)
-            mainVideoLayer->loadFile(nodeVideo.path, SyncHelper::instance().variables.loadFile);
+            if (!promote)
+                mainVideoLayer->loadFile(nodeVideo.path, vars.loadFile);
             if (SyncHelper::instance().variables.loadFile)
                 mainVideoLoadId = SyncHelper::instance().variables.loadFileId;
             SyncHelper::instance().variables.loadFile = false;
@@ -1820,6 +1975,13 @@ static void postSyncPreDraw() {
                 mainVideoLayer->setRotate(rotXYZ);
                 mainVideoLayer->setTranslate(translateXYZ);
                 mainVideoLayer->setFisheyeCrop(mainVideoFisheyeCrop());
+                if (dissolving && secondVideoLayer->ready()) {
+                    // Source-over: keep the lower picture opaque at full visibility.
+                    const float incoming = vars.alpha * mix.progress;
+                    secondVideoLayer->setAlpha((vars.alpha - incoming) / (1.f - incoming));
+                    layerRender->addLayer(secondVideoLayer);
+                    mainVideoLayer->setAlpha(incoming);
+                }
                 layerRender->addLayer(mainVideoLayer);
 
                 //Add subtitle if exists
@@ -1968,12 +2130,16 @@ static void postSyncPreDraw() {
         // Multi-video sub-players choose their audio from the composition, so they follow the
         // volume/mute controls whether or not "audio on nodes" is enabled.
         if (SyncHelper::instance().variables.enableAudioOnNodes || mainVideoLayer->hasSubLayers()) {
-            mainVideoLayer->setVolume(SyncHelper::instance().variables.volume);
+            mainVideoLayer->setVolume(static_cast<int>(vars.volume * (dissolving ? std::cbrt(mix.progress) : 1.f)));
+            if (dissolving) {
+                secondVideoLayer->setVolume(static_cast<int>(vars.volume * std::cbrt(1.f - mix.progress)));
+                secondVideoLayer->setVolumeMute(vars.volumeMute);
+            }
             mainVideoLayer->setVolumeMute(SyncHelper::instance().variables.volumeMute);
         }
         mainVideoLayer->setTimePosition(
             SyncHelper::instance().variables.timePosition,
-            SyncHelper::instance().variables.timeDirty);
+            !promote && SyncHelper::instance().variables.timeDirty);
         if (SyncHelper::instance().variables.loopTimeDirty) {
             mainVideoLayer->setLoopTime(
                 SyncHelper::instance().variables.loopTimeA,
@@ -2014,7 +2180,32 @@ static void postSyncPreDraw() {
     }
 
     // Update/render the frame from MPV pipeline
+    // SGCT paces the dissolve. Waiting for each decoder's presentation time
+    // in sequence would delay the whole frame by up to two video periods.
+    // A prepared cue is paused and never waits, so until its dissolve starts
+    // the live video keeps its normal frame timing.
+    mainVideoLayer->setBlockForTargetTime(!dissolving);
     mainVideoLayer->updateFrame();
+    if (preparedVideoId || dissolving) {
+        secondVideoLayer->setBlockForTargetTime(false);
+        secondVideoLayer->updateFrame();
+        if (preparedVideoId && NodeLoaderVerifier::isReady()) {
+            using Progress = MpvLayer::LoadProgress;
+            auto progress = secondVideoLayer->loadProgress();
+            // Confirm a draw after the seek settles. The previous frame can
+            // still be in the FBO when mpv first clears its seeking flag.
+            static int settledId = 0;
+            if (progress == Progress::Ready && (!secondVideoLayer->seekSettledAt(SyncHelper::instance().mix.position)
+                || (secondVideoLayer->renderingIsOn() && !secondVideoLayer->ready()))) {
+                settledId = 0;
+                progress = Progress::Loading;
+            } else if (progress == Progress::Ready && settledId != preparedVideoId) {
+                settledId = preparedVideoId;
+                progress = Progress::Loading;
+            }
+            NodeLoaderVerifier::instance().reportMainVideo(preparedVideoId, progress, true);
+        }
+    }
 }
 
 // The background image the sync test pattern takes its layout (grid mode, stereo mode and
@@ -2281,6 +2472,7 @@ static void cleanup() {
         syncTestLayer.reset();
         foregroundImageLayer.reset();
         overlayImageLayer.reset();
+        secondVideoLayer.reset();
         mainVideoLayer.reset();
         mainSubtitleLayer.reset();
         layerRender.reset();

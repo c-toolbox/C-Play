@@ -590,6 +590,7 @@ void Application::setupAboutData() {
 void Application::registerQmlTypes() {
     qmlRegisterType<MpvObject>("org.ctoolbox.cplay", 1, 0, "MpvObject");
     qmlRegisterType<MpvView>("org.ctoolbox.cplay", 1, 0, "MpvView");
+    qmlRegisterType<PreparedVideoView>("org.ctoolbox.cplay", 1, 0, "PreparedVideoView");
     qmlRegisterType<LayerQtItem>("org.ctoolbox.cplay", 1, 0, "LayerQtItem");
     qmlRegisterType<LayersRendererQtItem>("org.ctoolbox.cplay", 1, 0, "LayersRendererQtItem");
     qmlRegisterType<LayersMirrorQtItem>("org.ctoolbox.cplay", 1, 0, "LayersMirrorQtItem");

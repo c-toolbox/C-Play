@@ -39,6 +39,10 @@ public:
     // Returns false for invalid indices.
     bool cue(int itemIdx, int sectionIdx, double position, int play, int audio = -1);
 
+    int prepare(int index, int section, double position, int audio);
+    bool take(int id, int play);
+    bool discard(int id);
+
     // The media file of playlist item itemIdx, or of the loaded file for -1, as mpv opens it.
     // Empty when there is none.
     QString mediaFile(int itemIdx) const;

@@ -276,6 +276,13 @@ void VideoLayer::cleanup() {
     // is still running, the video track will be deselected.
     if (m_data.mpvInitializedGL) {
         m_data.mpvInitializedGL = false;
+        // Stop while the video output is still valid. Detaching a playing VO
+        // makes mpv try to reinitialize it and report a spurious load failure.
+        if (m_data.mpvInitialized && m_data.handle) {
+            m_data.intentionalStop = true;
+            const char *stop[] = { "stop", nullptr };
+            mpv_command(m_data.handle, stop);
+        }
         mpv_render_context_set_update_callback(m_data.renderContext, nullptr, nullptr);
         {
             MpvGlSync::FreeScope fenceScope(m_mpvFences);
@@ -373,9 +380,11 @@ void VideoLayer::updateFrame() {
 
         mpv_opengl_fbo mpfbo{static_cast<int>(renderTargetFbo), m_data.fboWidth, m_data.fboHeight, GL_RGBA16F};
         int flip_y{1};
+        int block = m_blockForTargetTime;
 
         mpv_render_param params[] = {
             {MPV_RENDER_PARAM_OPENGL_FBO, &mpfbo},
+            {MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, &block},
             {MPV_RENDER_PARAM_FLIP_Y, &flip_y},
             {MPV_RENDER_PARAM_INVALID, nullptr}};
         {

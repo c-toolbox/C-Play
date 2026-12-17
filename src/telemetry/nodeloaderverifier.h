@@ -105,7 +105,8 @@ public:
 
     // Node, render thread (postDraw, every frame): the progress of main video load loadId.
     // Sends a packet only when it changed, or after a DataTransfer reconnect.
-    void reportMainVideo(int loadId, MpvLayer::LoadProgress progress);
+    void reportMainVideo(int loadId, MpvLayer::LoadProgress progress, bool standby = false);
+    MpvLayer::LoadProgress standbyProgress(int id);
 
     // Master, GUI thread: a seek the master waits for starts. Returns its id, to sync to the
     // nodes with the time. The nodes connected over DataTransfer now are waited for; none when
@@ -152,6 +153,9 @@ private:
         int loadId = 0;
         MpvLayer::LoadProgress progress = MpvLayer::LoadProgress::Loading;
     };
+    QHash<int, MainLoadReport> m_standbyLoad;
+    int m_sentStandbyId = 0;
+    MpvLayer::LoadProgress m_sentStandbyProgress = MpvLayer::LoadProgress::Loading;
     QHash<int, MainLoadReport> m_mainLoad;           // DataTransfer client index -> last report
     QList<int> m_mainLoadExpected;                   // clients connected when the load began
     int m_mainLoadId = 0;

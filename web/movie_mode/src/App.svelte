@@ -31,7 +31,7 @@
   ];
 
   let theme = $state<'dark' | 'light'>(load('theme', 'dark'));
-  // Live: every action goes to C-Play at once. Otherwise actions prepare a cue, sent when going live.
+  // Live actions affect playback immediately. Prepare can load the second player.
   let isLive = $state<boolean>(load('live', true));
   let busy = $state(false);
   let message = $state<{ text: string; error: boolean } | null>(null);
@@ -88,6 +88,63 @@
   const nodesLoadingTitle = $derived(nodesLoading ? `Waiting for the nodes to load the file: ${live.mainLoad?.waiting.join(', ')}` : '');
   // Playing is held while the nodes load (pausing is not).
   const playHeld = $derived(nodesLoading && live.paused !== false);
+
+  // The server has one shared standby. Bind Take to the exact request this view
+  // prepared so another operator's selection can never go live by accident.
+  let crossfade = $state(load('crossfade', true));
+  let preparedId = $state(0);
+  let retry = $state(0);
+  let preparing = $state(false);
+  let queue = Promise.resolve();
+  const fading = $derived(s?.standby?.state === 'fading');
+  const dual = $derived(!isLive && !!s?.standby && !cueIsOnAir && crossfade);
+  const preparation = $derived(dual && !fading && !transitionStep
+    ? JSON.stringify({ index: cueIndex, section: cue.section ?? undefined, position: cue.position ?? undefined, audio: cue.audio ?? undefined })
+    : '');
+  const deckState = $derived(fading ? 'fading' : preparing ? 'loading'
+    : preparedId && preparedId === s?.standby?.id ? s.standby.state : 'failed');
+  const cueStatus = $derived.by(() => {
+    if (!cueChanged) return 'Same as on air';
+    if (cueIsOnAir) return 'Jump in on air item';
+    if (!dual) return 'Loads new item';
+    if (fading) return 'Crossfading…';
+    if (deckState === 'ready') return 'Ready';
+    return deckState === 'failed' || deckState === 'idle' ? 'Unavailable' : 'Preparing…';
+  });
+  const takeBlocked = $derived(busy || !live.connected || fading || (dual && (deckState !== 'ready' || !!transitionStep)));
+
+  $effect(() => {
+    const key = preparation;
+    void retry;
+    preparedId = 0;
+    preparing = !!key;
+    if (!key) return;
+    let active = true;
+    let id = 0;
+    const timer = setTimeout(() => {
+      queue = queue.then(async () => {
+        if (!active) return;
+        try {
+          id = await api.prepare(JSON.parse(key));
+          if (active) {
+            preparedId = id;
+            await live.refresh();
+          } else {
+            await api.discard(id);
+          }
+        } catch {
+          if (active) notify('Could not prepare this video. Retry or switch off Crossfade to load it directly.', true);
+        } finally {
+          if (active) preparing = false;
+        }
+      });
+    }, 200);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      if (id) void api.discard(id).catch(() => {});
+    };
+  });
 
   // Step 2 of a transition: the cue when preparing, otherwise the next playlist item. Loaded paused,
   // so it can be faded in when it plays.
@@ -224,11 +281,13 @@
 
   /** Sends what the cue changes to C-Play, then follows C-Play again. */
   async function goLive() {
-    if (isLive || busy) return;
+    if (isLive || takeBlocked) return;
     const request = s ? cue.request(s) : null;
     if (request) {
       busy = true;
-      const ok = await sendCue(request, 'Could not send the cue to C-Play');
+      const ok = dual
+        ? await run(() => api.take(preparedId, request.play), 'Could not take the prepared video')
+        : await sendCue(request, 'Could not send the cue to C-Play');
       busy = false;
       if (!ok) return;
       notify('Cue taken, live');
@@ -593,7 +652,7 @@
         class="live-button"
         class:active={isLive}
         onclick={goLive}
-        disabled={busy || !live.connected}
+        disabled={takeBlocked}
         title={isLive ? 'C-Play follows every action' : cueChanged ? 'Send the cue to C-Play and follow it again (L)' : 'Follow C-Play again (L)'}
       >
         <span class="dot"></span>{!isLive && cueChanged ? 'Take & go live' : 'Live'}
@@ -747,7 +806,7 @@
             {#if s.playing >= 0}<span class="position">{s.playing + 1} / {items.length}</span>{/if}
             <span class="item-title" title={onAirTitle}>{onAirTitle || 'Nothing loaded'}</span>
             <span class="state" class:playing={live.paused === false} title={nodesLoadingTitle}>
-              {live.paused === null ? '' : playHeld ? 'Loading on nodes' : live.paused ? 'Paused' : 'Playing'}
+              {fading ? 'Crossfading…' : live.paused === null ? '' : playHeld ? 'Loading on nodes' : live.paused ? 'Paused' : 'Playing'}
             </span>
           </header>
           <div class="readout">
@@ -818,7 +877,7 @@
               <span class="label">Cue</span>
               {#if cueIndex >= 0}<span class="position">{cueIndex + 1} / {items.length}</span>{/if}
               <span class="item-title" title={cueTitle}>{cueTitle || 'Pick an item in the playlist'}</span>
-              <span class="badge" class:ready={cueChanged}>{cueChanged ? (cueIsOnAir ? 'Jump in on air item' : 'Loads new item') : 'Same as on air'}</span>
+              <span class="badge" class:ready={cueChanged && (!dual || deckState === 'ready')} role="status">{cueStatus}</span>
             </header>
             <Timeline
               duration={cueDuration}
@@ -885,9 +944,18 @@
                 {/each}
               </div>
               <span class="spacer"></span>
+              {#if s.standby}
+                <label class="crossfade">
+                  <input type="checkbox" checked={crossfade} onchange={() => { crossfade = !crossfade; store('crossfade', crossfade); }} />
+                  Crossfade · {fadeSeconds}s
+                </label>
+                {#if dual && !transitionStep && (deckState === 'failed' || deckState === 'idle')}
+                  <button type="button" onclick={() => retry++}>Retry</button>
+                {/if}
+              {/if}
               <button type="button" class="ghost" onclick={() => cue.reset(s)} disabled={!cueChanged} title="Back to what is on air (Esc)">Discard</button>
-              <button type="button" class="take" onclick={goLive} disabled={busy || !live.connected} title="Send the cue to C-Play and go live (Enter)">
-                {busy ? 'Sending…' : cueChanged ? 'Take → Live' : 'Go live'}
+              <button type="button" class="take" onclick={goLive} disabled={takeBlocked} title="Send the cue to C-Play and go live (Enter)">
+                {busy ? 'Sending…' : dual ? 'Crossfade → Live' : cueChanged ? 'Take → Live' : 'Go live'}
               </button>
             </div>
             <SectionList sections={cueSections} playing={cueIsOnAir ? s.section : -1} cued={cue.section !== null && cue.section >= 0 ? cue.section : null} onselect={selectSection} />
@@ -898,7 +966,19 @@
 
     {#if !isLive}
       <div class="prepare-banner" role="status">
-        Prepare mode: C-Play does not follow this view. <strong>Take → Live</strong> sends the cue{cueChanged ? '' : ' (nothing changed yet)'}.
+        {#if dual}
+          {#if deckState === 'ready'}
+            <strong>Ready</strong> · Take blends picture and sound into the prepared video.
+          {:else if deckState === 'loading'}
+            Preparing video on C-Play and connected nodes…
+          {:else if deckState === 'fading'}
+            Crossfading…
+          {:else}
+            Cue unavailable or replaced. Retry to prepare it again or switch off Crossfade to load it directly.
+          {/if}
+        {:else}
+          {cueChanged ? 'Take sends the cue directly.' : 'Select another playlist item to prepare it while playback continues.'}
+        {/if}
       </div>
     {/if}
   {/if}
@@ -1440,6 +1520,20 @@
   .take:hover:not(:disabled) {
     background: var(--next);
     filter: brightness(1.1);
+  }
+
+  .crossfade {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 0.9rem;
+  }
+  .crossfade input {
+    accent-color: var(--next);
+    width: 1.1rem;
+    height: 1.1rem;
   }
 
   .prepare-banner {

@@ -84,6 +84,10 @@ MpvObject {
         rewindAfterFades.start();
     }
     onFileLoaded: {
+        if (mpv.standby.state === "fading") {
+            playItem.stop();
+            rewindAfterFades.stop();
+        }
         loadingIndicatorParent.visible = false;
         header.audioTracks = getProperty("track-list").filter(track => track["type"] === "audio");
         mpv.pause = true;
@@ -158,6 +162,10 @@ MpvObject {
     }
     onSetAudio: {
         setProperty("aid", id);
+    }
+    onStandbyChanged: {
+        if (standby.state === "failed")
+            osd.message(qsTr("Could not prepare playlist item %1").arg(standby.index + 1));
     }
 
     Timer {

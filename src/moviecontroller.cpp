@@ -167,6 +167,7 @@ QJsonObject MovieController::state() const {
         {QStringLiteral("playing"), playing},
         {QStringLiteral("section"), sectionsModel ? sectionsModel->getPlayingSection() : -1},
         {QStringLiteral("autoPlay"), m_mpv->autoPlay()},
+        {QStringLiteral("standby"), QJsonObject::fromVariantMap(m_mpv->standby())},
         {QStringLiteral("loaded"), loaded.isEmpty() ? QJsonValue() : QJsonValue(loaded)},
         {QStringLiteral("items"), items}};
 }
@@ -209,6 +210,24 @@ QJsonObject MovieController::mediaInfo(const QJsonObject &source) {
         known.insert(key, info);
     }
     return info;
+}
+
+int MovieController::prepare(int index, int section, double position, int audio) {
+    return m_mpv ? m_mpv->prepareVideo(index, section, position, audio) : 0;
+}
+
+bool MovieController::take(int id, int play) {
+    if (!m_mpv || play < -1 || play > 1)
+        return false;
+    const auto standby = m_mpv->standby();
+    if (standby.value(QStringLiteral("id")).toInt() != id || standby.value(QStringLiteral("state")) != QStringLiteral("ready"))
+        return false;
+    disconnect(m_pendingCue);
+    return m_mpv->takeVideo(id, play);
+}
+
+bool MovieController::discard(int id) {
+    return m_mpv && m_mpv->discardVideo(id);
 }
 
 bool MovieController::cue(int itemIdx, int sectionIdx, double position, int play, int audio) {

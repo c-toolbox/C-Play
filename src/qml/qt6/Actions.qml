@@ -866,8 +866,8 @@ QtObject {
         Component.onCompleted: list["volumeDownAction"] = volumeDownAction
         function updateShortcuts() { shortcut = root.isPrimary ? qaction.shortcutName() : qaction.alternateName() }
         onTriggered: {
-            mpv.command(["add", "volume", -AudioSettings.volumeStep]);
-            osd.message(`Volume: ${parseInt(mpv.getProperty("volume"))}`);
+            mpv.volume = Math.max(0, mpv.volume - AudioSettings.volumeStep);
+            osd.message(`Volume: ${mpv.volume}`);
         }
     }
     property Action volumeFadeDownAction: Action {
@@ -912,8 +912,8 @@ QtObject {
         Component.onCompleted: list["volumeUpAction"] = volumeUpAction
         function updateShortcuts() { shortcut = root.isPrimary ? qaction.shortcutName() : qaction.alternateName() }
         onTriggered: {
-            mpv.command(["add", "volume", AudioSettings.volumeStep]);
-            osd.message(`Volume: ${parseInt(mpv.getProperty("volume"))}`);
+            mpv.volume = Math.min(100, mpv.volume + AudioSettings.volumeStep);
+            osd.message(`Volume: ${mpv.volume}`);
         }
     }
 

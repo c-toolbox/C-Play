@@ -19,6 +19,7 @@ ItemDelegate {
     property string iconName: "kt-set-max-upload-speed"
     property int iconWidth: 0
     property string rowNumber: (index + 1).toString()
+    property bool showPrepare: false
 
     // Drag state for visual feedback
     property bool dragging: false
@@ -50,6 +51,7 @@ ItemDelegate {
     font.pointSize: 9
     implicitWidth: ListView.view.width
     padding: 0
+    rightPadding: dragHandleRect.width + Kirigami.Units.smallSpacing
 
     background: Rectangle {
         anchors.fill: parent
@@ -66,15 +68,32 @@ ItemDelegate {
             return Kirigami.Theme.backgroundColor;
         }
     }
-    contentItem: Kirigami.IconTitleSubtitle {
-        anchors.fill: parent
-        color: root.hovered || root.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
-        icon.color: color
-        icon.name: iconName
-        icon.width: iconWidth
-        selected: root.down
-        subtitle: subText()
-        title: mainText()
+    contentItem: RowLayout {
+        spacing: Kirigami.Units.smallSpacing
+        Kirigami.IconTitleSubtitle {
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            color: root.hovered || root.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+            icon.color: color
+            icon.name: root.iconName
+            icon.width: root.iconWidth
+            selected: root.down
+            subtitle: root.subText()
+            title: root.mainText()
+        }
+        Button {
+            objectName: "playlistPrepare"
+            visible: root.showPrepare && !root.dragging
+            enabled: mpv.standby.state !== "fading"
+            text: qsTr("Prepare")
+            onClicked: {
+                if (!mpv.prepareVideo(index))
+                    osd.message(qsTr("Cannot prepare this playlist item"))
+            }
+            ToolTip.text: qsTr("Load this video while playback continues")
+            ToolTip.visible: hovered
+            ToolTip.delay: Kirigami.Units.toolTipDelay
+        }
     }
 
     // Drag handle area: small right-side handle to avoid blocking interactive controls.
@@ -232,6 +251,10 @@ ItemDelegate {
     }
 
     Connections {
+        function onStandbyChanged() {
+            if (mpv.standby.state === "fading")
+                playItem.stop();
+        }
         function onPauseChanged() {
             if (model.isPlaying) {
                 if (mpv.pause) {
