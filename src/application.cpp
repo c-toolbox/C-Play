@@ -7,6 +7,7 @@
  */
 
 #include "application.h"
+#include "buildinfo.h"
 #include "cplayfiledialog.h"
 #include "utils/multivideocomposer.h"
 #include "configmodel.h"
@@ -559,9 +560,18 @@ void Application::setupWorkerThread() {
 }
 
 void Application::setupAboutData() {
+    // Builds from a beta branch also name the build date, branch and commit, so testers can
+    // tell which build they are running.
+    QString aboutVersion = Application::version();
+    const QString gitBranch = QString::fromUtf8(BuildInfo::gitBranch());
+    if (gitBranch.contains(QStringLiteral("beta"), Qt::CaseInsensitive)) {
+        aboutVersion += QStringLiteral(" (built %1, %2 @ %3)")
+                            .arg(QString::fromUtf8(BuildInfo::buildDate()), gitBranch,
+                                 QString::fromUtf8(BuildInfo::gitSha()));
+    }
     m_aboutData = new KAboutData(QStringLiteral("C-Play"),
                              QStringLiteral("C-Play"),
-                             Application::version());
+                             aboutVersion);
     m_aboutData->setShortDescription(QStringLiteral("A media player for immersive content and cluster environments."));
     m_aboutData->setLicense(KAboutLicense::GPL_V3);
     m_aboutData->setCopyrightStatement(QString::fromUtf8("(c) Erik Sundén 2021-2026"));

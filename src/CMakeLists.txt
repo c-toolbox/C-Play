@@ -430,6 +430,22 @@ if(WIN32)
     endif()
 endif()
 
+# Build date and git branch/commit, shown in the About dialog on beta branches. Regenerated
+# on every build (not only at configure time); the file only changes when the values do.
+find_package(Git QUIET)
+set(CPLAY_BUILDINFO_CPP "${CMAKE_CURRENT_BINARY_DIR}/buildinfo.cpp")
+add_custom_target(${TARGET_NAME}-buildinfo
+    COMMAND ${CMAKE_COMMAND}
+        -DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}/..
+        -DOUTPUT=${CPLAY_BUILDINFO_CPP}
+        -DGIT_EXECUTABLE=${GIT_EXECUTABLE}
+        -P ${CMAKE_CURRENT_SOURCE_DIR}/../cmake/CPlayBuildInfo.cmake
+    BYPRODUCTS ${CPLAY_BUILDINFO_CPP}
+    COMMENT "Updating C-Play build info"
+    VERBATIM)
+target_sources(${TARGET_NAME} PRIVATE buildinfo.h ${CPLAY_BUILDINFO_CPP})
+add_dependencies(${TARGET_NAME} ${TARGET_NAME}-buildinfo)
+
 source_group(TREE ${CMAKE_CURRENT_SOURCE_DIR} PREFIX "Cpp" FILES ${SOURCE_FILES}) 
 
 find_package(QT NAMES Qt6)
