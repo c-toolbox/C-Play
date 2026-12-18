@@ -226,8 +226,6 @@ LayersModel::LayersModel(QObject *parent)
     : QAbstractListModel(parent),
     m_layerTypeModel(new LayersTypeModel(this)),
     m_layerHierachy(BaseLayer::LayerHierarchy::FRONT),
-    m_needSync(false),
-    m_syncIteration(0),
     m_layersName(QStringLiteral("Untitled")),
     m_layersPath(QStringLiteral("")) {
     // Owned by C++ (QSharedPointer in SlidesModel); prevent the QML engine from deleting it.
@@ -431,16 +429,11 @@ int LayersModel::numberOfLayers() {
 }
 
 bool LayersModel::needsSync() {
-    return m_needSync;
+    return m_syncRequest.pending();
 }
 
-void LayersModel::setHasSynced() {
-    if (m_syncIteration > 0) {
-        m_syncIteration--;
-    }
-    else {
-        m_needSync = false;
-    }
+bool LayersModel::consumeSyncRequest() {
+    return m_syncRequest.consume();
 }
 
 BaseLayer *LayersModel::layer(int i) {
@@ -3407,8 +3400,7 @@ QHash<int, QByteArray> LayersTypeModel::roleNames() const {
 }
 
 void LayersModel::setNeedSync() {
-    m_needSync = true;
-    m_syncIteration = PresentationSettings::networkSyncIterations();
+    m_syncRequest.request(PresentationSettings::networkSyncIterations());
 }
 
 void LayersModel::markAllLayersNeedSync() {

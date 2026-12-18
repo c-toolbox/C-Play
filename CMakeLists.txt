@@ -511,6 +511,7 @@ endif()
 
 add_subdirectory(data)
 add_subdirectory(help)
+include(CTest)
 add_subdirectory(src)
 if(BUILD_CPLAY_WEB_VIEWS)
     add_subdirectory(web)

@@ -64,6 +64,7 @@ public:
     void applyEofMode(int eofMode);
     void applyLoopTime(double A, double B, bool enabled);
     void applyValue(const std::string& param, int val);
+    void applySpeed(double speed);
     void applyVolume(int volume);
     void applyMute(bool mute);
 

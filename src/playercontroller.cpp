@@ -924,7 +924,7 @@ float PlayerController::backgroundVisibility() {
 }
 
 void PlayerController::setBackgroundVisibility(float value) {
-    SyncHelper::instance().variables.alphaBg = value;
+    SyncHelper::instance().update([&](auto& v) { v.alphaBg = value; });
 
     Q_EMIT backgroundVisibilityChanged();
 }
@@ -944,8 +944,10 @@ QUrl PlayerController::backgroundImageFileUrl() {
 void PlayerController::setBackgroundImageFile(const QString &path) {
     if (path.isEmpty()) {
         m_backgroundFile = QStringLiteral("");
-        SyncHelper::instance().setString(SyncHelper::instance().variables.bgImageFile, "");
-        SyncHelper::instance().variables.bgImageFileDirty = true;
+        SyncHelper::instance().update([&](auto& v) {
+            v.bgImageFile = "";
+            v.bgImageFileDirty = true;
+        });
         if (backgroundMode() == 0)
             setBackgroundVisibility(0.f);
         Q_EMIT backgroundImageChanged();
@@ -962,8 +964,10 @@ void PlayerController::setBackgroundImageFile(const QString &path) {
 
     std::string str = absolutePath.toStdString();
     if (SyncHelper::instance().variables.bgImageFile != str) {
-        SyncHelper::instance().setString(SyncHelper::instance().variables.bgImageFile, str);
-        SyncHelper::instance().variables.bgImageFileDirty = true;
+        SyncHelper::instance().update([&](auto& v) {
+            v.bgImageFile = str;
+            v.bgImageFileDirty = true;
+        });
         setBackgroundVisibility(1.f);
     }
 
@@ -975,8 +979,7 @@ int PlayerController::backgroundGridMode() {
 }
 
 void PlayerController::setBackgroundGridMode(int value) {
-    SyncHelper::instance().variables.gridToMapOnBg = value;
-    SyncHelper::instance().variables.playerControllerNeedSync = true;
+    SyncHelper::instance().updateController([&](auto& v) { v.gridToMapOnBg = value; });
 }
 
 int PlayerController::backgroundStereoMode() {
@@ -984,8 +987,7 @@ int PlayerController::backgroundStereoMode() {
 }
 
 void PlayerController::setBackgroundStereoMode(int value) {
-    SyncHelper::instance().variables.stereoscopicModeBg = value;
-    SyncHelper::instance().variables.playerControllerNeedSync = true;
+    SyncHelper::instance().updateController([&](auto& v) { v.stereoscopicModeBg = value; });
 }
 
 int PlayerController::backgroundMode() {
@@ -995,8 +997,7 @@ int PlayerController::backgroundMode() {
 void PlayerController::setBackgroundMode(int value) {
     if (value != 0 && value != 1)
         return;
-    SyncHelper::instance().variables.backgroundMode = value;
-    SyncHelper::instance().variables.playerControllerNeedSync = true;
+    SyncHelper::instance().updateController([&](auto& v) { v.backgroundMode = value; });
     Q_EMIT backgroundModeChanged();
 
     // Like loading a background image: show the new background when there is one to show.
@@ -1013,8 +1014,7 @@ void PlayerController::setBackgroundColor(const QString &color) {
         c = QColor(QStringLiteral("#") + color); // Allow "RRGGBB" without '#', e.g. from a URL parameter
     if (!c.isValid())
         return;
-    SyncHelper::instance().variables.bgColor = static_cast<int>(c.rgb() & 0xFFFFFF);
-    SyncHelper::instance().variables.playerControllerNeedSync = true;
+    SyncHelper::instance().updateController([&](auto& v) { v.bgColor = static_cast<int>(c.rgb() & 0xFFFFFF); });
     Q_EMIT backgroundColorChanged();
 }
 
@@ -1023,7 +1023,7 @@ float PlayerController::foregroundVisibility() {
 }
 
 void PlayerController::setForegroundVisibility(float value) {
-    SyncHelper::instance().variables.alphaFg = value;
+    SyncHelper::instance().update([&](auto& v) { v.alphaFg = value; });
 
     Q_EMIT foregroundVisibilityChanged();
 }
@@ -1043,8 +1043,10 @@ QUrl PlayerController::foregroundImageFileUrl() {
 void PlayerController::setForegroundImageFile(const QString &path) {
     if (path.isEmpty()) {
         m_foregroundFile = QStringLiteral("");
-        SyncHelper::instance().setString(SyncHelper::instance().variables.fgImageFile, "");
-        SyncHelper::instance().variables.fgImageFileDirty = true;
+        SyncHelper::instance().update([&](auto& v) {
+            v.fgImageFile = "";
+            v.fgImageFileDirty = true;
+        });
         Q_EMIT foregroundImageChanged();
         return;
     }
@@ -1059,8 +1061,10 @@ void PlayerController::setForegroundImageFile(const QString &path) {
 
     std::string str = absolutePath.toStdString();
     if (SyncHelper::instance().variables.fgImageFile != str) {
-        SyncHelper::instance().setString(SyncHelper::instance().variables.fgImageFile, str);
-        SyncHelper::instance().variables.fgImageFileDirty = true;
+        SyncHelper::instance().update([&](auto& v) {
+            v.fgImageFile = str;
+            v.fgImageFileDirty = true;
+        });
     }
 
     Q_EMIT foregroundImageChanged();
@@ -1071,8 +1075,7 @@ int PlayerController::foregroundGridMode() {
 }
 
 void PlayerController::setForegroundGridMode(int value) {
-    SyncHelper::instance().variables.gridToMapOnFg = value;
-    SyncHelper::instance().variables.playerControllerNeedSync = true;
+    SyncHelper::instance().updateController([&](auto& v) { v.gridToMapOnFg = value; });
 }
 
 int PlayerController::foregroundStereoMode() {
@@ -1080,8 +1083,7 @@ int PlayerController::foregroundStereoMode() {
 }
 
 void PlayerController::setForegroundStereoMode(int value) {
-    SyncHelper::instance().variables.stereoscopicModeFg = value;
-    SyncHelper::instance().variables.playerControllerNeedSync = true;
+    SyncHelper::instance().updateController([&](auto& v) { v.stereoscopicModeFg = value; });
 }
 
 QString PlayerController::noSignalImageForCapture() {
@@ -1134,21 +1136,23 @@ void PlayerController::applyNoSignalImages() {
     auto resolve = [this](const QString &stored) {
         return stored.isEmpty() ? std::string() : checkAndCorrectPath(stored).toStdString();
     };
-    auto &vars = SyncHelper::instance().variables;
 #ifdef CAPTURE_SUPPORT
     const std::string capture = resolve(ImageSettings::noSignalImageForCapture());
     BaseLayer::setNoSignalImageFile(BaseLayer::CAPTURE, capture);
-    vars.noSignalImageCapture = capture;
-    vars.noSignalImageCaptureDirty = true;
+    SyncHelper::instance().update([&](auto& v) {
+        v.noSignalImageCapture = capture;
+        v.noSignalImageCaptureDirty = true;
+    });
 #endif
 #ifdef DIRECTSHOW_SUPPORT
     const std::string directShow = resolve(ImageSettings::noSignalImageForDirectShow());
     BaseLayer::setNoSignalImageFile(BaseLayer::DIRECTSHOW, directShow);
-    vars.noSignalImageDirectShow = directShow;
-    vars.noSignalImageDirectShowDirty = true;
+    SyncHelper::instance().update([&](auto& v) {
+        v.noSignalImageDirectShow = directShow;
+        v.noSignalImageDirectShowDirty = true;
+    });
 #endif
     (void)resolve;
-    (void)vars;
 }
 
 float PlayerController::backgroundVisibilityOnMaster() {
@@ -1183,8 +1187,7 @@ int PlayerController::getViewModeOnMaster() {
 void PlayerController::setViewModeOnClients(int value) {
     // 0 = Auto 2D/3D switch
     // 1 = Force 2D for all
-    SyncHelper::instance().variables.viewMode = value;
-    SyncHelper::instance().variables.playerControllerNeedSync = true;
+    SyncHelper::instance().updateController([&](auto& v) { v.viewMode = value; });
 
     Q_EMIT viewModeOnClientsChanged();
 }
@@ -1202,8 +1205,7 @@ void PlayerController::setMasterNdiOnNodes(int value) {
     if (SyncHelper::instance().variables.masterNdiOnNodes == value)
         return;
 
-    SyncHelper::instance().variables.masterNdiOnNodes = value;
-    SyncHelper::instance().variables.playerControllerNeedSync = true;
+    SyncHelper::instance().updateController([&](auto& v) { v.masterNdiOnNodes = value; });
 
     Q_EMIT masterNdiOnNodesChanged();
 }
@@ -1218,8 +1220,7 @@ void PlayerController::setMasterNdiName(const QString &value) {
     if (SyncHelper::instance().variables.masterNdiName == name)
         return;
 
-    SyncHelper::instance().setString(SyncHelper::instance().variables.masterNdiName, name);
-    SyncHelper::instance().variables.playerControllerNeedSync = true;
+    SyncHelper::instance().updateController([&](auto& v) { v.masterNdiName = name; });
 
     Q_EMIT masterNdiNameChanged();
 }
@@ -1249,8 +1250,7 @@ void PlayerController::setNodeWindowsOnTop(bool value) {
         value = false;
     }
 
-    SyncHelper::instance().variables.windowOnTop.store(value);
-    SyncHelper::instance().variables.playerControllerNeedSync = true;
+    SyncHelper::instance().updateController([&](auto& v) { v.windowOnTop.store(value); });
 
     Q_EMIT nodeWindowOnTopChanged();
 }
@@ -1269,8 +1269,7 @@ void PlayerController::setNodeWindowsOpacity(float value) {
         value = 1.0f;
     }
 
-    SyncHelper::instance().variables.windowOpacity = value;
-    SyncHelper::instance().variables.playerControllerNeedSync = true;
+    SyncHelper::instance().updateController([&](auto& v) { v.windowOpacity = value; });
 
     Q_EMIT nodeWindowOpacityChanged();
 }
@@ -1280,8 +1279,7 @@ bool PlayerController::nodeWindowOpacityContentBased() {
 }
 
 void PlayerController::setNodeWindowOpacityContentBased(bool value) {
-    SyncHelper::instance().variables.windowOpacityContentBased = value;
-    SyncHelper::instance().variables.playerControllerNeedSync = true;
+    SyncHelper::instance().updateController([&](auto& v) { v.windowOpacityContentBased = value; });
 
     Q_EMIT nodeWindowOpacityContentBasedChanged();
 }
@@ -1293,8 +1291,7 @@ bool PlayerController::nodeWindowsHideInsteadOfFade() {
 void PlayerController::setNodeWindowsHideInsteadOfFade(bool value) {
     // Unlike the opacity mode this applies at once: nodes switch between hiding and window
     // transparency on the next synced frame, no restart needed.
-    SyncHelper::instance().variables.windowHideInsteadOfFade = value;
-    SyncHelper::instance().variables.playerControllerNeedSync = true;
+    SyncHelper::instance().updateController([&](auto& v) { v.windowHideInsteadOfFade = value; });
 
     Q_EMIT nodeWindowsHideInsteadOfFadeChanged();
 }
@@ -1321,13 +1318,14 @@ void PlayerController::setSyncProperties(bool value) {
 }
 
 void PlayerController::takeNodeScreenshot(const QString& screenshotPath) {
-    SyncHelper::instance().setString(SyncHelper::instance().variables.screenshotPath, screenshotPath.toStdString());
-    SyncHelper::instance().variables.takeScreenshot = true;
-    SyncHelper::instance().variables.playerControllerNeedSync = true;
+    SyncHelper::instance().updateController([&](auto& v) {
+        v.screenshotPath = screenshotPath.toStdString();
+        v.takeScreenshot = true;
+    });
 }
 
 void PlayerController::setCaptureBackBuffer(bool backBuffer) {
-    SyncHelper::instance().variables.captureBackBuffer = backBuffer;
+    SyncHelper::instance().update([&](auto& v) { v.captureBackBuffer = backBuffer; });
 }
 
 QVariantList PlayerController::nodeTelemetry() const {

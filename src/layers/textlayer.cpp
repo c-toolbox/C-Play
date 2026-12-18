@@ -106,10 +106,11 @@ void TextLayer::updateFrame() {
 
     // If new text and rendered text is the same, we do not need to update
     const bool dirty = m_renderDirty.exchange(false);
-    if (!dirty && text() == m_data.text) {
+    auto currentText = text();
+    if (!dirty && currentText == m_data.text) {
         return;
     }
-    m_data.text = text();
+    m_data.text = std::move(currentText);
 
 #ifdef SGCT_HAS_TEXT
     if (m_fontName.empty()) {
@@ -214,6 +215,7 @@ void TextLayer::updateFrame() {
 }
 
 bool TextLayer::ready() const {
+    std::lock_guard lock(m_textMutex);
     return m_data.fboCreated && !m_text.empty();
 }
 
@@ -226,11 +228,13 @@ bool TextLayer::hasText() const {
 }
 
 std::string TextLayer::text() const {
+    std::lock_guard lock(m_textMutex);
     return m_text;
 }
 
 void TextLayer::setText(std::string t) {
-    m_text = t;
+    std::lock_guard lock(m_textMutex);
+    m_text = std::move(t);
     m_textIsChanged = true;
 }
 
@@ -361,6 +365,7 @@ void TextLayer::setFitToTexture(bool fit) {
 }
 
 void TextLayer::encodeTypeAlways(std::vector<std::byte>& data) {
+    std::lock_guard lock(m_textMutex);
     sgct::serializeObject(data, m_textIsChanged);
     if (m_textIsChanged) {
         sgct::serializeObject(data, m_text);
@@ -369,6 +374,7 @@ void TextLayer::encodeTypeAlways(std::vector<std::byte>& data) {
 }
 
 void TextLayer::decodeTypeAlways(const std::vector<std::byte>& data, unsigned int& pos) {
+    std::lock_guard lock(m_textMutex);
     sgct::deserializeObject(data, pos, m_textIsChanged);
     if (m_textIsChanged) {
         sgct::deserializeObject(data, pos, m_text);

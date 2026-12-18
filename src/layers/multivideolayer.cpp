@@ -149,6 +149,7 @@ void MultiVideoLayer::applyCompositionOnNode() {
         if (m_subVolume >= 0)
             m_handler->applyVolume(m_subVolume);
         m_handler->applyMute(m_subMute);
+        m_handler->applySpeed(m_subSpeed);
     }
 
     m_compositionPendingApply = false;
@@ -244,6 +245,13 @@ void MultiVideoLayer::setVolumeMute(bool v) {
     if (m_handler && m_handler->isActive()) {
         m_handler->applyMute(v);
     }
+}
+
+void MultiVideoLayer::setSpeed(double speed) {
+    MultiVideoBaseLayer::setSpeed(speed);
+    m_subSpeed = speed;
+    if (m_handler && m_handler->isActive())
+        m_handler->applySpeed(speed);
 }
 
 void MultiVideoLayer::setValue(std::string param, int val) {

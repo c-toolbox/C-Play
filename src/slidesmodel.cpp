@@ -399,8 +399,6 @@ SlidesModel::SlidesModel(QObject *parent)
     m_masterSlide(new LayersModel(this)),
     m_dummySlide(new LayersModel(this))
     , m_visibilityModel(new SlideVisibilityModel(&m_slides, this))
-    , m_needSync(false)
-    , m_syncIteration(0)
     , m_slideFadeTime(0)
     , m_slidesName(QStringLiteral(""))
     , m_slidesPath(QStringLiteral("")) {
@@ -564,7 +562,7 @@ int SlidesModel::numberOfSlides() {
 }
 
 bool SlidesModel::needsSync() {
-    return m_needSync;
+    return m_syncRequest.pending();
 }
 
 void SlidesModel::setNeedsSync(bool value) {
@@ -572,7 +570,7 @@ void SlidesModel::setNeedsSync(bool value) {
         setNeedSync();
     }
     else {
-        m_needSync = false;
+        m_syncRequest.clear();
     }
     Q_EMIT needsSyncChanged();
 }
@@ -582,15 +580,6 @@ void SlidesModel::markAllLayersNeedSync() {
     for (auto& slide : m_slides) {
         if (slide)
             slide->markAllLayersNeedSync();
-    }
-}
-
-void SlidesModel::setHasSynced() {
-    if (m_syncIteration > 0) {
-        m_syncIteration--;
-    }
-    else {
-        m_needSync = false;
     }
 }
 
@@ -826,10 +815,12 @@ QList<QSharedPointer<LayersModel>> SlidesModel::snapshotSlides() {
     return m_slides;
 }
 
-bool SlidesModel::trySnapshotSlides(QList<QSharedPointer<LayersModel>>& out) {
+bool SlidesModel::trySnapshotSlides(QList<QSharedPointer<LayersModel>>& out, bool* consumeSync) {
     std::unique_lock<std::recursive_mutex> lock(m_slidesMutex, std::try_to_lock);
     if (!lock.owns_lock())
         return false;
+    if (consumeSync)
+        *consumeSync = m_syncRequest.consume();
     out = m_slides;
     return true;
 }
@@ -1922,8 +1913,7 @@ void SlidesModel::runRenderOnLayersThatShouldUpdate(bool updateRendering) {
 }
 
 void SlidesModel::setNeedSync() {
-    m_needSync = true;
-    m_syncIteration = PresentationSettings::networkSyncIterations();
+    m_syncRequest.request(PresentationSettings::networkSyncIterations());
 }
 
 void SlidesModel::updateRecentLoadedPresentations(QString path) {

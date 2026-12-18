@@ -10,6 +10,7 @@
 
 #include <client.h>
 #include <layers/baselayer.h>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
@@ -36,7 +37,7 @@ public:
         // Accessed only by this layer's MPV event thread.
         bool generalLoggingApplied = false;
         bool mediaIsPaused = true;
-        bool mediaShouldPause = true;
+        std::atomic_bool mediaShouldPause = true;
         std::string logLevel = "info";
         std::string loadedFile = "";
         bool updateRendering = true;
@@ -115,6 +116,7 @@ public:
         double loopTimeB_Dec = 0.0;
         double mediaDuration = 0.0;
         double timePos = 0;
+        std::mutex seekMutex;
         double timeToSet = 0;
         int timeThresholdSetSkips = 0;
         bool timeIsDirty = false;

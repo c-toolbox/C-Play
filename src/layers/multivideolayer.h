@@ -79,6 +79,9 @@ public:
     void setGridMode(uint8_t gridMode);
     void setStereoMode(uint8_t stereoMode);
 
+    // Forward master speed changes. MpvLayer's internal frame corrections stay local.
+    void setSpeed(double speed);
+
     // --- MpvLayer overrides — forward to sub-players when active ---
     void setTimePosition(double timePos, bool updateTime = true) override;
     void setTimePause(bool paused, bool updateTime = true) override;
@@ -115,6 +118,7 @@ private:
     // Last volume/mute from the master, applied to sub-players created later. -1 = not set yet.
     int m_subVolume = -1;
     bool m_subMute = false;
+    double m_subSpeed = 1.0;
 
     // Stored for passing to handler.setConfig()
     bool m_allowDirectRendering = false;

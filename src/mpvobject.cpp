@@ -341,10 +341,12 @@ MpvObject::~MpvObject() {
         }
     }
 
-    if (SyncHelper::instance().variables.subtitleText) {
-        delete SyncHelper::instance().variables.subtitleText;
-        SyncHelper::instance().variables.subtitleText = nullptr;
-    }
+    SyncHelper::instance().update([&](auto& v) {
+        if (v.subtitleText) {
+            delete v.subtitleText;
+            v.subtitleText = nullptr;
+        }
+    });
 
     // Make sure the general logging file is closed even if it was still enabled at shutdown.
     if (m_generalLogFileId >= 0) {
@@ -416,8 +418,10 @@ double MpvObject::position() {
 }
 
 void MpvObject::setPosition(double value) {
-    SyncHelper::instance().variables.timePosition = value;
-    SyncHelper::instance().variables.timeDirty = true;
+    SyncHelper::instance().update([&](auto& v) {
+        v.timePosition = value;
+        v.timeDirty = true;
+    });
     m_lastSetPosition = value;
     if (value == position()) {
         return;
@@ -454,7 +458,7 @@ void MpvObject::setPause(bool value) {
     }
     m_playWhenNodesReady = false;
 
-    SyncHelper::instance().variables.paused = value;
+    SyncHelper::instance().update([&](auto& v) { v.paused = value; });
     setProperty(QStringLiteral("pause"), value);
     Q_EMIT pauseChanged();
 
@@ -492,29 +496,12 @@ bool MpvObject::nodesLoadTimedOut() const {
     return NodeLoaderVerifier::instance().mainVideoLoadState().value(QStringLiteral("timedOut")).toBool();
 }
 
-void MpvObject::syncMainVideoLoad() {
-    // The nodes only get the file while playback sync is on.
-    auto &verifier = NodeLoaderVerifier::instance();
-    SyncHelper::instance().variables.loadFileId =
-        verifier.beginMainVideoLoad(SyncHelper::instance().variables.syncOn);
-    SyncHelper::instance().variables.loadFile = true;
-    // Already playing (e.g. the next playlist item): hold the new file until the nodes have it.
-    if (!verifier.mainVideoReady() && !pause()) {
-        setPause(true);
-        m_playWhenNodesReady = true;
-    }
-}
-
-void MpvObject::setNodeMainVideoFiles(const QString &mediaFile) {
+void MpvObject::syncMainVideoLoad(const QString& mediaFile, const QString& overlayFile) {
     // _NODE file: one replacement file for all nodes. Must exist on the master's own disk.
     QFileInfo mediaFileInfo(mediaFile);
     QString nodeSeparateMediaFile = mediaFile;
     nodeSeparateMediaFile.replace(mediaFileInfo.fileName(), mediaFileInfo.baseName() + QStringLiteral("_NODE.") + mediaFileInfo.completeSuffix());
-    if (QFileInfo::exists(nodeSeparateMediaFile)) {
-        SyncHelper::instance().setString(SyncHelper::instance().variables.loadedFile, nodeSeparateMediaFile.toStdString());
-    } else {
-        SyncHelper::instance().setString(SyncHelper::instance().variables.loadedFile, mediaFile.toStdString());
-    }
+    const QString& nodeFile = QFileInfo::exists(nodeSeparateMediaFile) ? nodeSeparateMediaFile : mediaFile;
 
     // <name>_NODES folder: files per node. Nodes without a folder there use loadedFile above.
     const std::string nodeMediaMap = NodeMediaFolder::buildMapJson(mediaFile);
@@ -522,7 +509,24 @@ void MpvObject::setNodeMainVideoFiles(const QString &mediaFile) {
         sgct::Log::Info(std::format("Main video: node media folder '{}'",
             NodeMediaFolder::folderFor(mediaFile).toStdString()));
     }
-    SyncHelper::instance().setString(SyncHelper::instance().variables.nodeMediaMap, nodeMediaMap);
+
+    auto& verifier = NodeLoaderVerifier::instance();
+    const int id = verifier.beginMainVideoLoad(SyncHelper::instance().variables.syncOn);
+    SyncHelper::instance().update([&](auto& v) {
+        v.loadedFile = nodeFile.toStdString();
+        v.nodeMediaMap = nodeMediaMap;
+        v.overlayFile = overlayFile.toStdString();
+        v.overlayFileDirty = true;
+        v.loadFileId = id;
+        v.loadFile = true;
+        v.multiVideoEnabled = false;
+        v.multiVideoConfigDirty = false;
+    });
+    // Already playing (e.g. the next playlist item): hold the new file until the nodes have it.
+    if (!verifier.mainVideoReady() && !pause()) {
+        setPause(true);
+        m_playWhenNodesReady = true;
+    }
 }
 
 void MpvObject::syncAudioTrackFile() {
@@ -533,8 +537,7 @@ void MpvObject::syncAudioTrackFile() {
     }
     if (fileName == SyncHelper::instance().variables.audioTrackFile)
         return;
-    SyncHelper::instance().setString(SyncHelper::instance().variables.audioTrackFile, fileName);
-    SyncHelper::instance().variables.mpvNeedSync = true;
+    SyncHelper::instance().updateMpv([&](auto& v) { v.audioTrackFile = fileName; });
 }
 
 bool MpvObject::autoPlay() {
@@ -578,7 +581,7 @@ void MpvObject::performRewind() {
 void MpvObject::seek(int timeInSec) {
     setPause(true);
     command(QStringList() << QStringLiteral("seek") << QString::number(timeInSec) << QStringLiteral("exact"));
-    SyncHelper::instance().variables.timeDirty = true;
+    SyncHelper::instance().update([&](auto& v) { v.timeDirty = true; });
 }
 
 // --- Fade to here ---------------------------------------------------------------------------
@@ -677,14 +680,14 @@ void MpvObject::cancelFadeToHere() {
     const float black = std::clamp(SyncHelper::instance().variables.blackFade, 0.f, 1.f);
     if (black < 1.f) {
         setVisibility(int(std::lround(visibility() * black)));
-        SyncHelper::instance().variables.blackFade = 1.f;
+        SyncHelper::instance().update([&](auto& v) { v.blackFade = 1.f; });
     }
 }
 
 void MpvObject::fadeToHereSeek() {
     setFadeToHereStage(FadeToHereStage::Seek);
     // All black: the visibility to play at can be set without being seen.
-    SyncHelper::instance().variables.blackFade = 0.f;
+    SyncHelper::instance().update([&](auto& v) { v.blackFade = 0.f; });
     if (visibility() != m_fthVisibilityLevel)
         setVisibility(m_fthVisibilityLevel);
     if (m_fthAudio)
@@ -695,8 +698,10 @@ void MpvObject::fadeToHereSeek() {
     // The nodes report back once their main video shows the target (see main.cpp); the target
     // goes first, so a sync frame never carries the new id with an old target.
     m_fthSeekId = NodeLoaderVerifier::instance().beginSeek(SyncHelper::instance().variables.syncOn);
-    SyncHelper::instance().variables.seekTarget = m_fthTarget;
-    SyncHelper::instance().variables.seekId = m_fthSeekId;
+    SyncHelper::instance().update([&](auto& v) {
+        v.seekTarget = m_fthTarget;
+        v.seekId = m_fthSeekId;
+    });
     // A section seeks to its start itself, and sets its loop.
     if (m_fthSection >= 0 && m_fthSection < m_playSectionsModel->getNumberOfSections())
         loadSection(m_fthSection);
@@ -725,7 +730,7 @@ void MpvObject::fadeToHereTick() {
     case FadeToHereStage::Idle:
         return;
     case FadeToHereStage::FadeOut:
-        SyncHelper::instance().variables.blackFade = float(m_fthFromBlack * (1.0 - t));
+        SyncHelper::instance().update([&](auto& v) { v.blackFade = float(m_fthFromBlack * (1.0 - t)); });
         if (m_fthAudio)
             setVolume(int(std::lround(m_fthFromVolume * (1.0 - t))));
         if (t >= 1.0)
@@ -752,7 +757,7 @@ void MpvObject::fadeToHereTick() {
         return;
     }
     case FadeToHereStage::FadeIn:
-        SyncHelper::instance().variables.blackFade = float(m_fthFromBlack + (1.0 - m_fthFromBlack) * t);
+        SyncHelper::instance().update([&](auto& v) { v.blackFade = float(m_fthFromBlack + (1.0 - m_fthFromBlack) * t); });
         if (m_fthAudio)
             setVolume(int(std::lround(m_fthFromVolume + (m_fthVolumeLevel - m_fthFromVolume) * t)));
         if (t >= 1.0)
@@ -770,8 +775,7 @@ void MpvObject::setVolume(int value) {
         return;
     }
     setProperty(QStringLiteral("volume"), value);
-    SyncHelper::instance().variables.volume = value;
-    SyncHelper::instance().variables.mpvNeedSync = true;
+    SyncHelper::instance().updateMpv([&](auto& v) { v.volume = value; });
     Q_EMIT volumeChanged();
     Q_EMIT volumeUpdate(value);
 }
@@ -796,8 +800,7 @@ void MpvObject::setMute(bool value) {
     // A multi-video composition can play audio on nodes regardless of "audio on nodes".
     const bool nodesMayPlayAudio = AudioSettings::enableAudioOnNodes() || SyncHelper::instance().variables.multiVideoEnabled;
     if (nodesMayPlayAudio) {
-        SyncHelper::instance().variables.volumeMute = value;
-        SyncHelper::instance().variables.mpvNeedSync = true;
+        SyncHelper::instance().updateMpv([&](auto& v) { v.volumeMute = value; });
     }
     if (AudioSettings::enableAudioOnMaster() || nodesMayPlayAudio) {
         Q_EMIT muteChanged();
@@ -831,8 +834,7 @@ void MpvObject::setAudioId(int value) {
         setProperty(QStringLiteral("aid"), value);
     }
 
-    SyncHelper::instance().variables.audioId = value;
-    SyncHelper::instance().variables.mpvNeedSync = true;
+    SyncHelper::instance().updateMpv([&](auto& v) { v.audioId = value; });
     Q_EMIT audioIdChanged();
 }
 
@@ -859,9 +861,10 @@ int MpvObject::contrast() {
 }
 
 void MpvObject::setContrast(int value) {
-    SyncHelper::instance().variables.eqContrast = value;
-    SyncHelper::instance().variables.eqDirty = true;
-    SyncHelper::instance().variables.mpvNeedSync = true;
+    SyncHelper::instance().updateMpv([&](auto& v) {
+        v.eqContrast = value;
+        v.eqDirty = true;
+    });
     if (value == contrast()) {
         return;
     }
@@ -874,9 +877,10 @@ int MpvObject::brightness() {
 }
 
 void MpvObject::setBrightness(int value) {
-    SyncHelper::instance().variables.eqBrightness = value;
-    SyncHelper::instance().variables.eqDirty = true;
-    SyncHelper::instance().variables.mpvNeedSync = true;
+    SyncHelper::instance().updateMpv([&](auto& v) {
+        v.eqBrightness = value;
+        v.eqDirty = true;
+    });
     if (value == brightness()) {
         return;
     }
@@ -889,9 +893,10 @@ int MpvObject::gamma() {
 }
 
 void MpvObject::setGamma(int value) {
-    SyncHelper::instance().variables.eqGamma = value;
-    SyncHelper::instance().variables.eqDirty = true;
-    SyncHelper::instance().variables.mpvNeedSync = true;
+    SyncHelper::instance().updateMpv([&](auto& v) {
+        v.eqGamma = value;
+        v.eqDirty = true;
+    });
     if (value == gamma()) {
         return;
     }
@@ -904,9 +909,10 @@ int MpvObject::saturation() {
 }
 
 void MpvObject::setSaturation(int value) {
-    SyncHelper::instance().variables.eqSaturation = value;
-    SyncHelper::instance().variables.eqDirty = true;
-    SyncHelper::instance().variables.mpvNeedSync = true;
+    SyncHelper::instance().updateMpv([&](auto& v) {
+        v.eqSaturation = value;
+        v.eqDirty = true;
+    });
     if (value == saturation()) {
         return;
     }
@@ -919,9 +925,10 @@ double MpvObject::speed() {
 }
 
 void MpvObject::setSpeed(double factor) {
-    SyncHelper::instance().variables.playbackSpeed = factor;
-    SyncHelper::instance().variables.speedDirty = true;
-    SyncHelper::instance().variables.mpvNeedSync = true;
+    SyncHelper::instance().updateMpv([&](auto& v) {
+        v.playbackSpeed = factor;
+        v.speedDirty = true;
+    });
     if (factor == speed()) {
         return;
     }
@@ -972,7 +979,7 @@ int MpvObject::visibility() {
 }
 
 void MpvObject::setVisibility(int value) {
-    SyncHelper::instance().variables.alpha = float(value) / 100.f;
+    SyncHelper::instance().update([&](auto& v) { v.alpha = float(value) / 100.f; });
     Q_EMIT visibilityChanged();
 }
 
@@ -981,8 +988,7 @@ int MpvObject::eofMode() {
 }
 
 void MpvObject::setEofMode(int value) {
-    SyncHelper::instance().variables.eofMode = value;
-    SyncHelper::instance().variables.mpvNeedSync = true;
+    SyncHelper::instance().updateMpv([&](auto& v) { v.eofMode = value; });
 
     if (value == 0) { // Pause
         setProperty(QStringLiteral("loop-file"), QStringLiteral("no"));
@@ -1002,8 +1008,7 @@ int MpvObject::stereoscopicMode() {
 }
 
 void MpvObject::setStereoscopicMode(int value) {
-    SyncHelper::instance().variables.stereoscopicMode = value;
-    SyncHelper::instance().variables.mpvNeedSync = true;
+    SyncHelper::instance().updateMpv([&](auto& v) { v.stereoscopicMode = value; });
     Q_EMIT stereoscopicModeChanged();
     rememberMediaLayout();
 }
@@ -1014,8 +1019,7 @@ int MpvObject::gridToMapOn() {
 
 void MpvObject::setGridToMapOn(int value) {
     if (SyncHelper::instance().variables.gridToMapOn != value) {
-        SyncHelper::instance().variables.gridToMapOn = value;
-        SyncHelper::instance().variables.mpvNeedSync = true;
+        SyncHelper::instance().updateMpv([&](auto& v) { v.gridToMapOn = value; });
         Q_EMIT gridToMapOnChanged();
         rememberMediaLayout();
     }
@@ -1038,8 +1042,7 @@ double MpvObject::radius() {
 }
 
 void MpvObject::setRadius(double value) {
-    SyncHelper::instance().variables.radius = value;
-    SyncHelper::instance().variables.mpvNeedSync = true;
+    SyncHelper::instance().updateMpv([&](auto& v) { v.radius = value; });
     if (m_radius == value) {
         return;
     }
@@ -1052,8 +1055,7 @@ double MpvObject::fov() {
 }
 
 void MpvObject::setFov(double value) {
-    SyncHelper::instance().variables.fov = value;
-    SyncHelper::instance().variables.mpvNeedSync = true;
+    SyncHelper::instance().updateMpv([&](auto& v) { v.fov = value; });
     if (m_fov == value) {
         return;
     }
@@ -1069,8 +1071,7 @@ void MpvObject::setAngle(double value) {
     if (qFuzzyCompare(m_angle, value)) {
         return;
     }
-    SyncHelper::instance().variables.angle = value;
-    SyncHelper::instance().variables.mpvNeedSync = true;
+    SyncHelper::instance().updateMpv([&](auto& v) { v.angle = value; });
     m_angle = value;
     Q_EMIT angleChanged();
 }
@@ -1084,10 +1085,11 @@ void MpvObject::setRotate(QVector3D value) {
         return;
     }
     m_rotate = value;
-    SyncHelper::instance().variables.rotateX = value.x();
-    SyncHelper::instance().variables.rotateY = value.y();
-    SyncHelper::instance().variables.rotateZ = value.z();
-    SyncHelper::instance().variables.mpvNeedSync = true;
+    SyncHelper::instance().updateMpv([&](auto& v) {
+        v.rotateX = value.x();
+        v.rotateY = value.y();
+        v.rotateZ = value.z();
+    });
     Q_EMIT rotateChanged();
 }
 
@@ -1113,17 +1115,17 @@ void MpvObject::setFisheyeCropData(const BaseLayer::FisheyeCrop &c) {
     if (FisheyeCropUtils::equal(c, m_fisheyeCrop))
         return;
     m_fisheyeCrop = c;
-    auto &v = SyncHelper::instance().variables;
-    v.fisheyeCropEnabled = c.enabled;
-    v.fisheyeCropFov = c.fov;
-    v.fisheyeCropYaw = c.orientation.x;
-    v.fisheyeCropPitch = c.orientation.y;
-    v.fisheyeCropRoll = c.orientation.z;
-    v.fisheyeCropLeft = c.crop.x;
-    v.fisheyeCropRight = c.crop.y;
-    v.fisheyeCropBottom = c.crop.z;
-    v.fisheyeCropTop = c.crop.w;
-    v.mpvNeedSync = true;
+    SyncHelper::instance().updateMpv([&](auto& v) {
+        v.fisheyeCropEnabled = c.enabled;
+        v.fisheyeCropFov = c.fov;
+        v.fisheyeCropYaw = c.orientation.x;
+        v.fisheyeCropPitch = c.orientation.y;
+        v.fisheyeCropRoll = c.orientation.z;
+        v.fisheyeCropLeft = c.crop.x;
+        v.fisheyeCropRight = c.crop.y;
+        v.fisheyeCropBottom = c.crop.z;
+        v.fisheyeCropTop = c.crop.w;
+    });
     Q_EMIT fisheyeCropChanged();
 }
 
@@ -1140,10 +1142,11 @@ void MpvObject::setTranslate(QVector3D value) {
         return;
     }
     m_translate = value;
-    SyncHelper::instance().variables.translateX = value.x();
-    SyncHelper::instance().variables.translateY = value.y();
-    SyncHelper::instance().variables.translateZ = value.z();
-    SyncHelper::instance().variables.mpvNeedSync = true;
+    SyncHelper::instance().updateMpv([&](auto& v) {
+        v.translateX = value.x();
+        v.translateY = value.y();
+        v.translateZ = value.z();
+    });
     Q_EMIT translateChanged();
 }
 
@@ -1174,11 +1177,12 @@ double MpvObject::planeElevation() {
 }
 
 void MpvObject::setPlaneElevation(double value) {
-    SyncHelper::instance().variables.planeElevation = value;
-    SyncHelper::instance().variables.mpvNeedSync = true;
-    if (SyncHelper::instance().variables.subtitleText) {
-        SyncHelper::instance().variables.subtitleText->setPlaneElevation(value + SubtitleSettings::subtitlePlaneElevationDegrees());
-    }
+    SyncHelper::instance().updateMpv([&](auto& v) {
+        v.planeElevation = value;
+        if (v.subtitleText) {
+            v.subtitleText->setPlaneElevation(value + SubtitleSettings::subtitlePlaneElevationDegrees());
+        }
+    });
     const bool changed = m_planeElevation != value;
     m_planeElevation = value;
     if (changed)
@@ -1190,11 +1194,12 @@ double MpvObject::planeDistance() {
 }
 
 void MpvObject::setPlaneDistance(double value) {
-    SyncHelper::instance().variables.planeDistance = value;
-    SyncHelper::instance().variables.mpvNeedSync = true;
-    if (SyncHelper::instance().variables.subtitleText) {
-        SyncHelper::instance().variables.subtitleText->setPlaneDistance(value + SubtitleSettings::subtitlePlaneDistanceCM());
-    }
+    SyncHelper::instance().updateMpv([&](auto& v) {
+        v.planeDistance = value;
+        if (v.subtitleText) {
+            v.subtitleText->setPlaneDistance(value + SubtitleSettings::subtitlePlaneDistanceCM());
+        }
+    });
     const bool changed = m_planeDistance != value;
     m_planeDistance = value;
     if (changed)
@@ -1246,11 +1251,12 @@ double MpvObject::planeAzimuth() {
 }
 
 void MpvObject::setPlaneAzimuth(double value) {
-    SyncHelper::instance().variables.planeAzimuth = value;
-    SyncHelper::instance().variables.mpvNeedSync = true;
-    // The subtitles stay on the main video plane: same azimuth and offsets.
-    if (SyncHelper::instance().variables.subtitleText)
-        SyncHelper::instance().variables.subtitleText->setPlaneAzimuth(value);
+    SyncHelper::instance().updateMpv([&](auto& v) {
+        v.planeAzimuth = value;
+        // The subtitles stay on the main video plane: same azimuth and offsets.
+        if (v.subtitleText)
+            v.subtitleText->setPlaneAzimuth(value);
+    });
     if (m_planeAzimuth == value)
         return;
     m_planeAzimuth = value;
@@ -1262,10 +1268,11 @@ double MpvObject::planeHorizontal() {
 }
 
 void MpvObject::setPlaneHorizontal(double value) {
-    SyncHelper::instance().variables.planeHorizontal = value;
-    SyncHelper::instance().variables.mpvNeedSync = true;
-    if (SyncHelper::instance().variables.subtitleText)
-        SyncHelper::instance().variables.subtitleText->setPlaneHorizontal(value);
+    SyncHelper::instance().updateMpv([&](auto& v) {
+        v.planeHorizontal = value;
+        if (v.subtitleText)
+            v.subtitleText->setPlaneHorizontal(value);
+    });
     if (m_planeHorizontal == value)
         return;
     m_planeHorizontal = value;
@@ -1277,10 +1284,11 @@ double MpvObject::planeVertical() {
 }
 
 void MpvObject::setPlaneVertical(double value) {
-    SyncHelper::instance().variables.planeVertical = value;
-    SyncHelper::instance().variables.mpvNeedSync = true;
-    if (SyncHelper::instance().variables.subtitleText)
-        SyncHelper::instance().variables.subtitleText->setPlaneVertical(value);
+    SyncHelper::instance().updateMpv([&](auto& v) {
+        v.planeVertical = value;
+        if (v.subtitleText)
+            v.subtitleText->setPlaneVertical(value);
+    });
     if (m_planeVertical == value)
         return;
     m_planeVertical = value;
@@ -1379,13 +1387,11 @@ void MpvObject::updateAudioOutput() {
 }
 
 void MpvObject::enableAudioOnNodes(bool enabled) {
-    SyncHelper::instance().variables.enableAudioOnNodes = enabled;
-    SyncHelper::instance().variables.mpvNeedSync = true;
+    SyncHelper::instance().updateMpv([&](auto& v) { v.enableAudioOnNodes = enabled; });
 }
 
 void MpvObject::setLoadAudioInVidFolder(bool enabled) {
-    SyncHelper::instance().variables.loadAudioInVidFolder = enabled;
-    SyncHelper::instance().variables.mpvNeedSync = true;
+    SyncHelper::instance().updateMpv([&](auto& v) { v.loadAudioInVidFolder = enabled; });
 
     QString loadAudioInVidFolder = enabled ? QStringLiteral("all") : QStringLiteral("no");
     setProperty(QStringLiteral("audio-file-auto"), loadAudioInVidFolder);
@@ -1421,10 +1427,6 @@ void MpvObject::loadFile(const QString &file, bool updateLastPlayedFile, bool gu
     // Reset list file start/end times when loading a standalone file
     m_startTime = -1.0;
     m_endTime = -1.0;
-
-    if (SyncHelper::instance().variables.multiVideoEnabled) {
-        SyncHelper::instance().variables.multiVideoEnabled = false;
-    }
 
     QString ext = fileInfo.suffix();
     if (ext == QStringLiteral("cplayfile") || ext == QStringLiteral("cplay_file") || ext == QStringLiteral("fdv")) {
@@ -1462,10 +1464,7 @@ void MpvObject::loadFile(const QString &file, bool updateLastPlayedFile, bool gu
         m_loadedFileStructure = fileToLoad;
         m_separateAudioFile = QStringLiteral("");
 
-        setNodeMainVideoFiles(fileToLoad);
-        SyncHelper::instance().setString(SyncHelper::instance().variables.overlayFile, "");
-        syncMainVideoLoad();
-        SyncHelper::instance().variables.overlayFileDirty = true;
+        syncMainVideoLoad(fileToLoad);
 
         // setProperty("lavfi-complex", "");
         setAudioId(-1);
@@ -1645,18 +1644,18 @@ void MpvObject::loadMultiVideo(const QString &jsonPath, bool updateLastPlayedFil
     // load any file into their main mpv instance. Clear the regular-file load state
     // (which may be stale from a previously played video) to avoid loading an
     // unrelated file and leaking its audio on the nodes.
-    SyncHelper::instance().setString(SyncHelper::instance().variables.loadedFile, "");
-    SyncHelper::instance().setString(SyncHelper::instance().variables.nodeMediaMap, "");
-    SyncHelper::instance().setString(SyncHelper::instance().variables.overlayFile, "");
-    SyncHelper::instance().variables.loadFile    = false;
-    // The nodes do not report the per-node sub-players; do not hold playback for them.
+    SyncHelper::instance().updateMpv([&](auto& v) {
+        v.loadedFile.clear();
+        v.nodeMediaMap.clear();
+        v.overlayFile.clear();
+        v.overlayFileDirty = true;
+        v.loadFile = false;
+        v.multiVideoConfig = jsonContent;
+        v.multiVideoConfigDirty = true;
+        v.multiVideoEnabled = true;
+    });
+    // The nodes do not report the per-node sub-players.
     NodeLoaderVerifier::instance().beginMainVideoLoad(false);
-
-    // Broadcast the composition JSON to nodes via SyncHelper
-    SyncHelper::instance().setString(SyncHelper::instance().variables.multiVideoConfig, jsonContent);
-    SyncHelper::instance().variables.multiVideoConfigDirty  = true;
-    SyncHelper::instance().variables.multiVideoEnabled      = true;
-    SyncHelper::instance().variables.mpvNeedSync            = true;
 #else
     (void)jsonPath;
 #endif
@@ -1739,11 +1738,12 @@ void MpvObject::loadSection(int playSectionsIndex) {
         if (playSectionsIndex < 0 || playSectionsIndex >= m_playSectionsModel->getNumberOfSections()) {
             m_currentSection = PlayListItemData::Section(QStringLiteral(""), 0, 0, 0);
             if (SyncHelper::instance().variables.loopTimeEnabled) {
-                SyncHelper::instance().variables.loopTimeA = 0;
-                SyncHelper::instance().variables.loopTimeB = 0;
-                SyncHelper::instance().variables.loopTimeEnabled = false;
-                SyncHelper::instance().variables.loopTimeDirty = true;
-                SyncHelper::instance().variables.mpvNeedSync = true;
+                SyncHelper::instance().updateMpv([&](auto& v) {
+                    v.loopTimeA = 0;
+                    v.loopTimeB = 0;
+                    v.loopTimeEnabled = false;
+                    v.loopTimeDirty = true;
+                });
                 setProperty(QStringLiteral("ab-loop-a"), QStringLiteral("no"));
                 setProperty(QStringLiteral("ab-loop-b"), QStringLiteral("no"));
             }
@@ -1755,19 +1755,21 @@ void MpvObject::loadSection(int playSectionsIndex) {
         m_currentSection = m_playSectionsModel->currentEditItem()->getSection(playSectionsIndex);
         setPosition(m_currentSection.startTime);
         if (m_currentSection.eosMode == 4) {
-            SyncHelper::instance().variables.loopTimeA = m_currentSection.startTime;
-            SyncHelper::instance().variables.loopTimeB = m_currentSection.endTime;
-            SyncHelper::instance().variables.loopTimeEnabled = true;
-            SyncHelper::instance().variables.loopTimeDirty = true;
-            SyncHelper::instance().variables.mpvNeedSync = true;
+            SyncHelper::instance().updateMpv([&](auto& v) {
+                v.loopTimeA = m_currentSection.startTime;
+                v.loopTimeB = m_currentSection.endTime;
+                v.loopTimeEnabled = true;
+                v.loopTimeDirty = true;
+            });
             setProperty(QStringLiteral("ab-loop-a"), m_currentSection.startTime);
             setProperty(QStringLiteral("ab-loop-b"), m_currentSection.endTime);
         } else if (SyncHelper::instance().variables.loopTimeEnabled) {
-            SyncHelper::instance().variables.loopTimeA = 0;
-            SyncHelper::instance().variables.loopTimeB = 0;
-            SyncHelper::instance().variables.loopTimeEnabled = false;
-            SyncHelper::instance().variables.loopTimeDirty = true;
-            SyncHelper::instance().variables.mpvNeedSync = true;
+            SyncHelper::instance().updateMpv([&](auto& v) {
+                v.loopTimeA = 0;
+                v.loopTimeB = 0;
+                v.loopTimeEnabled = false;
+                v.loopTimeDirty = true;
+            });
             setProperty(QStringLiteral("ab-loop-a"), QStringLiteral("no"));
             setProperty(QStringLiteral("ab-loop-b"), QStringLiteral("no"));
         }
@@ -1858,10 +1860,6 @@ void MpvObject::loadItem(PlayListItemData itemData, bool updateLastPlayedFile, Q
         m_gridGuessPlaylistItem.clear();
         setAudioId(-1);
 
-        // A normal file ends a running multi-video composition. The nodes drop their
-        // per-node players when they receive the new file (see main.cpp).
-        SyncHelper::instance().variables.multiVideoEnabled = false;
-
         // Apply list audio file override if enabled
         QString audioFile = (itemData.useListAudioFile() && !itemData.listAudioFile().isEmpty())
             ? itemData.listAudioFile()
@@ -1903,11 +1901,7 @@ void MpvObject::loadItem(PlayListItemData itemData, bool updateLastPlayedFile, Q
 
         command(newCommand, true);
 
-        setNodeMainVideoFiles(itemData.mediaFile());
-
-        SyncHelper::instance().setString(SyncHelper::instance().variables.overlayFile, itemData.separateOverlayFile().toStdString());
-        syncMainVideoLoad();
-        SyncHelper::instance().variables.overlayFileDirty = true;
+        syncMainVideoLoad(itemData.mediaFile(), itemData.separateOverlayFile());
         m_separateAudioFile = audioFile;
 
         if (itemData.gridToMapOn() >= 0)
@@ -2368,9 +2362,11 @@ void MpvObject::eventHandler() {
             break;
         }
         case MPV_EVENT_FILE_LOADED: {
-            if (SyncHelper::instance().variables.subtitleText) {
-                static_cast<TextLayer*>(SyncHelper::instance().variables.subtitleText)->setText("");
-            }
+            SyncHelper::instance().update([&](auto& v) {
+                if (v.subtitleText) {
+                    static_cast<TextLayer*>(v.subtitleText)->setText("");
+                }
+            });
             setLoadedAsCurrentEditItem();
             if (m_startTime >= 0.0) {
                 setPosition(m_startTime);
@@ -2416,11 +2412,14 @@ void MpvObject::eventHandler() {
             } else if (strcmp(prop->name, "time-pos") == 0) {
                 if (prop->format == MPV_FORMAT_DOUBLE) {
                     double latestPosition = *reinterpret_cast<double *>(prop->data);
-                    SyncHelper::instance().variables.timePosition = latestPosition;
-                    SyncHelper::instance().variables.paused = pause();
-                    SyncHelper::instance().variables.timeThreshold = double(PlaybackSettings::thresholdToSyncTimePosition()) / 1000.0;
-                    if (SyncHelper::instance().variables.paused)
-                        SyncHelper::instance().variables.timeDirty = true;
+                    const bool paused = pause();
+                    SyncHelper::instance().update([&](auto& v) {
+                        v.timePosition = latestPosition;
+                        v.paused = paused;
+                        v.timeThreshold = double(PlaybackSettings::thresholdToSyncTimePosition()) / 1000.0;
+                        if (v.paused)
+                            v.timeDirty = true;
+                    });
                     sectionPositionCheck(latestPosition);
                     Q_EMIT positionChanged();
                 }
@@ -2449,9 +2448,12 @@ void MpvObject::eventHandler() {
                     if (eofReached.toBool()) {
                         Q_EMIT endFile(QStringLiteral("eof"));
                     }
-                    SyncHelper::instance().variables.paused = pause();
-                    if (SyncHelper::instance().variables.paused)
-                        SyncHelper::instance().variables.timeDirty = true;
+                    const bool paused = pause();
+                    SyncHelper::instance().update([&](auto& v) {
+                        v.paused = paused;
+                        if (v.paused)
+                            v.timeDirty = true;
+                    });
                     Q_EMIT pauseChanged();
                 }
             } else if (strcmp(prop->name, "chapter") == 0) {
@@ -2507,16 +2509,18 @@ void MpvObject::eventHandler() {
                     Q_EMIT planeChanged();
                 }
             } else if (strcmp(prop->name, "sub-text") == 0) {
-                if (prop->format == MPV_FORMAT_STRING && SyncHelper::instance().variables.subtitleText) {
-                    char* subtitleText = *reinterpret_cast<char**>(prop->data);
-                    if (subtitleText) {
-                        std::string newSub = std::string(subtitleText);
-                        static_cast<TextLayer*>(SyncHelper::instance().variables.subtitleText)->setText(newSub);
+                SyncHelper::instance().update([&](auto& v) {
+                    if (prop->format == MPV_FORMAT_STRING && v.subtitleText) {
+                        char* subtitleText = *reinterpret_cast<char**>(prop->data);
+                        if (subtitleText) {
+                            std::string newSub = std::string(subtitleText);
+                            static_cast<TextLayer*>(v.subtitleText)->setText(newSub);
+                        }
+                        else {
+                            static_cast<TextLayer*>(v.subtitleText)->setText("");
+                        }
                     }
-                    else {
-                        static_cast<TextLayer*>(SyncHelper::instance().variables.subtitleText)->setText("");
-                    }
-                }
+                });
             }
 
             break;
@@ -2532,51 +2536,65 @@ void MpvObject::performSurfaceTransition() {
 }
 
 void MpvObject::setSubtitleFont(const QString& subFont) {
-    if (SyncHelper::instance().variables.subtitleText) {
-        TextLayer* subLayer = static_cast<TextLayer*>(SyncHelper::instance().variables.subtitleText);  
-        subLayer->setFont(subFont.toStdString());
-    }
+    SyncHelper::instance().update([&](auto& v) {
+        if (v.subtitleText) {
+            TextLayer* subLayer = static_cast<TextLayer*>(v.subtitleText);
+            subLayer->setFont(subFont.toStdString());
+        }
+    });
 }
 
 void MpvObject::setSubtitleFontSize(int subSize) {
-    if (SyncHelper::instance().variables.subtitleText) {
-        TextLayer* subLayer = static_cast<TextLayer*>(SyncHelper::instance().variables.subtitleText);
-        subLayer->setFontSize(subSize);
-    }
+    SyncHelper::instance().update([&](auto& v) {
+        if (v.subtitleText) {
+            TextLayer* subLayer = static_cast<TextLayer*>(v.subtitleText);
+            subLayer->setFontSize(subSize);
+        }
+    });
 }
 
 void MpvObject::setSubtitleTextureSize(int width, int height) {
-    if (SyncHelper::instance().variables.subtitleText) {
-        TextLayer* subLayer = static_cast<TextLayer*>(SyncHelper::instance().variables.subtitleText);
-        subLayer->setTextureSize(width, height);
-    }
+    SyncHelper::instance().update([&](auto& v) {
+        if (v.subtitleText) {
+            TextLayer* subLayer = static_cast<TextLayer*>(v.subtitleText);
+            subLayer->setTextureSize(width, height);
+        }
+    });
 }
 
 void MpvObject::setSubtitleAlignment(int alignment) {
-    if (SyncHelper::instance().variables.subtitleText) {
-        TextLayer* subLayer = static_cast<TextLayer*>(SyncHelper::instance().variables.subtitleText);
-        subLayer->setAlignment(alignment);
-    }
+    SyncHelper::instance().update([&](auto& v) {
+        if (v.subtitleText) {
+            TextLayer* subLayer = static_cast<TextLayer*>(v.subtitleText);
+            subLayer->setAlignment(alignment);
+        }
+    });
 }
 
 QString MpvObject::setSubtitleColor(const QColor& subColor) {
-    if (SyncHelper::instance().variables.subtitleText) {
-        TextLayer* subLayer = static_cast<TextLayer*>(SyncHelper::instance().variables.subtitleText);
-        subLayer->setColor(subColor.name().toStdString(), subColor.redF(), subColor.greenF(), subColor.blueF());
-    }
+    SyncHelper::instance().update([&](auto& v) {
+        if (v.subtitleText) {
+            TextLayer* subLayer = static_cast<TextLayer*>(v.subtitleText);
+            subLayer->setColor(subColor.name().toStdString(), subColor.redF(), subColor.greenF(), subColor.blueF());
+        }
+    });
     return subColor.name();
 }
 
 void MpvObject::setSubtitleRelativePlaneElevation(double value) {
-    if (SyncHelper::instance().variables.subtitleText) {
-        SyncHelper::instance().variables.subtitleText->setPlaneElevation(value + SyncHelper::instance().variables.planeElevation);
-    }
+    SyncHelper::instance().update([&](auto& v) {
+        if (v.subtitleText) {
+            v.subtitleText->setPlaneElevation(value + v.planeElevation);
+        }
+    });
 }
 
 void MpvObject::setSubtitleRelativePlaneDistance(double value) {
-    if (SyncHelper::instance().variables.subtitleText) {
-        SyncHelper::instance().variables.subtitleText->setPlaneDistance(value + SyncHelper::instance().variables.planeDistance);
-    }
+    SyncHelper::instance().update([&](auto& v) {
+        if (v.subtitleText) {
+            v.subtitleText->setPlaneDistance(value + v.planeDistance);
+        }
+    });
 }
 
 bool MpvObject::renderApiOpenglNextSupported() const {
@@ -2612,23 +2630,25 @@ int MpvObject::commandLineApiType() const {
 }
 
 void MpvObject::updatePlaybackThresholdSettings() {
-    SyncHelper::instance().variables.timeThreshold = double(PlaybackSettings::thresholdToSyncTimePosition()) / 1000.0;
-    SyncHelper::instance().variables.timeThresholdDirty = true;
-    SyncHelper::instance().variables.timeThresholdSetSkips = PlaybackSettings::thresholdToSyncTimeSkipSets() - 1;
-    SyncHelper::instance().variables.timeThresholdEnabled = PlaybackSettings::useThresholdToSyncTimePosition();
-    SyncHelper::instance().variables.timeThresholdOnLoopOnly = PlaybackSettings::applyThresholdSyncOnLoopOnly();
-    SyncHelper::instance().variables.timeThresholdOnLoopCheckTime = PlaybackSettings::timeToCheckThresholdSyncAfterLoop() / 1000.0;
-    SyncHelper::instance().variables.mpvNeedSync = true;
+    SyncHelper::instance().updateMpv([&](auto& v) {
+        v.timeThreshold = double(PlaybackSettings::thresholdToSyncTimePosition()) / 1000.0;
+        v.timeThresholdDirty = true;
+        v.timeThresholdSetSkips = PlaybackSettings::thresholdToSyncTimeSkipSets() - 1;
+        v.timeThresholdEnabled = PlaybackSettings::useThresholdToSyncTimePosition();
+        v.timeThresholdOnLoopOnly = PlaybackSettings::applyThresholdSyncOnLoopOnly();
+        v.timeThresholdOnLoopCheckTime = PlaybackSettings::timeToCheckThresholdSyncAfterLoop() / 1000.0;
+    });
 }
 
 void MpvObject::updateFrameSyncSettings() {
-    SyncHelper::instance().variables.frameSyncEnabled = PlaybackSettings::useFrameSyncCorrection();
-    SyncHelper::instance().variables.frameSyncDirty = true;
-    SyncHelper::instance().variables.frameSyncSeekThreshold = PlaybackSettings::frameSyncSeekThreshold();
-    SyncHelper::instance().variables.frameSyncSpeedAdjustThreshold = PlaybackSettings::frameSyncSpeedAdjustThreshold();
-    SyncHelper::instance().variables.frameSyncMaxSpeedAdjust = PlaybackSettings::frameSyncMaxSpeedAdjust();
-    SyncHelper::instance().variables.frameSyncInitialOffset = PlaybackSettings::frameSyncInitialOffset();
-    SyncHelper::instance().variables.mpvNeedSync = true;
+    SyncHelper::instance().updateMpv([&](auto& v) {
+        v.frameSyncEnabled = PlaybackSettings::useFrameSyncCorrection();
+        v.frameSyncDirty = true;
+        v.frameSyncSeekThreshold = PlaybackSettings::frameSyncSeekThreshold();
+        v.frameSyncSpeedAdjustThreshold = PlaybackSettings::frameSyncSpeedAdjustThreshold();
+        v.frameSyncMaxSpeedAdjust = PlaybackSettings::frameSyncMaxSpeedAdjust();
+        v.frameSyncInitialOffset = PlaybackSettings::frameSyncInitialOffset();
+    });
 
     m_frameSyncController.configure(
         SyncHelper::instance().variables.frameSyncSeekThreshold,
@@ -2758,10 +2778,11 @@ void MpvObject::onFrameSwapped() {
 }
 
 void MpvObject::updatePlane() {
-    SyncHelper::instance().variables.planeWidth = m_planeWidth;
-    SyncHelper::instance().variables.planeHeight = m_planeHeight;
-    SyncHelper::instance().variables.planeConsiderAspectRatio = m_planeConsiderAspectRatio;
-    SyncHelper::instance().variables.mpvNeedSync = true;
+    SyncHelper::instance().updateMpv([&](auto& v) {
+        v.planeWidth = m_planeWidth;
+        v.planeHeight = m_planeHeight;
+        v.planeConsiderAspectRatio = m_planeConsiderAspectRatio;
+    });
 
     int texW = fboWidth();
     int texH = fboHeight();

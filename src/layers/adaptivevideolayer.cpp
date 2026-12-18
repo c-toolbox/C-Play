@@ -428,21 +428,11 @@ void AdaptiveVideoLayer::encodeTypeAlways(std::vector<std::byte>& data) {
 }
 
 void AdaptiveVideoLayer::decodeTypeAlways(const std::vector<std::byte>& data, unsigned int& pos) {
-    // Same wire format as MpvLayer/MdkLayer (mediaShouldPause, timeToSet/position, timeIsDirty).
-    bool mediaShouldPause = false;
-    double timeToSet = 0.0;
-    bool timeIsDirty = false;
-
-    sgct::deserializeObject(data, pos, mediaShouldPause);
-    sgct::deserializeObject(data, pos, timeToSet);
-    sgct::deserializeObject(data, pos, timeIsDirty);
-
-    // Apply to both sub-layers so the active one (whichever library ends up playing)
-    // has correct state. Both implementations are safe no-ops when uninitialized.
-    mpvVideoLayer->setTimePause(mediaShouldPause, false);
-    mpvVideoLayer->setTimePosition(timeToSet, timeIsDirty);
-    mdkVideoLayer->setTimePause(mediaShouldPause, false);
-    mdkVideoLayer->setTimePosition(timeToSet, timeIsDirty);
+    // Each player stages the same command until its own update(). The codec
+    // decision may still change which player is active before the draw.
+    unsigned int mpvPos = pos;
+    mpvVideoLayer->decodeTypeAlways(data, mpvPos);
+    mdkVideoLayer->decodeTypeAlways(data, pos);
 }
 
 BaseLayer* AdaptiveVideoLayer::activeSubLayer() const {

@@ -3814,7 +3814,7 @@ void LayersRendererQtOpenGLObject::updateLayers() {
     // The exact paths the nodes load: a round trip through a QML url string dropped relative
     // paths and file names with '#' or '%', so the master showed no image where nodes did.
     {
-        std::lock_guard<std::recursive_mutex> lock(SyncHelper::instance().stringsMutex);
+        std::lock_guard<std::recursive_mutex> lock(SyncHelper::instance().stateMutex);
         const auto& vars = SyncHelper::instance().variables;
         if (m_backgroundImageFile != vars.bgImageFile) {
             m_backgroundImageFile = vars.bgImageFile;
@@ -3852,7 +3852,7 @@ void LayersRendererQtOpenGLObject::updateLayers() {
     if (m_mpvObject && m_overlayImageLayer) {
         std::string overlayFile;
         {
-            std::lock_guard<std::recursive_mutex> lock(SyncHelper::instance().stringsMutex);
+            std::lock_guard<std::recursive_mutex> lock(SyncHelper::instance().stateMutex);
             overlayFile = SyncHelper::instance().variables.overlayFile;
         }
         bool overlayUpdated = false;

@@ -625,8 +625,8 @@ public:
         double frameSyncInitialOffset;
         bool frameSyncDirty;
         double frameSyncSyncInterval;
-        bool syncOn;
-        bool terminateNodes;
+        std::atomic_bool syncOn;
+        std::atomic_bool terminateNodes;
         float alpha;
         float alphaBg;
         float alphaFg;
@@ -737,21 +737,36 @@ public:
 
     static SyncHelper &instance();
 
-    // Guards the strings of variables that the GUI thread writes while the render threads
-    // read them (master encode(), Qt render thread): file paths, NDI name, screenshot path
-    // and multi-video config. Write them with setString().
-    std::recursive_mutex stringsMutex;
-    void setString(std::string &variable, std::string value) {
-        std::lock_guard<std::recursive_mutex> lock(stringsMutex);
-        variable = std::move(value);
+    // The GUI publishes a change and its dirty flags together. The SGCT
+    // render thread holds this same lock while writing and consuming them.
+    // Keep callbacks, signal delivery and player operations outside the lock.
+    std::recursive_mutex stateMutex;
+    template <class F>
+    void update(F edit) {
+        std::lock_guard lock(stateMutex);
+        edit(variables);
+    }
+
+    template <class F>
+    void updateMpv(F edit) {
+        update([&](SyncVariables& v) {
+            edit(v);
+            v.mpvNeedSync = true;
+        });
+    }
+
+    template <class F>
+    void updateController(F edit) {
+        update([&](SyncVariables& v) {
+            edit(v);
+            v.playerControllerNeedSync = true;
+        });
     }
 
     // Points the global mpv configuration files at ./data/mpv-conf/<folder>/. Nodes switch
     // folder at runtime (the master's saved startup choice arrives in decode()) while mpv
     // threads read the paths, so such threads read them through configurationSnapshot().
-    // configurationMutex is held only to copy the strings and never around another lock:
-    // MpvLayer::loadFile() reads them with LayersModel::m_layersMutex held, while encode()
-    // locks stringsMutex and then m_layersMutex, so stringsMutex here would deadlock.
+    // Keep this separate: MpvLayer::loadFile() also reads these paths from worker threads.
     std::mutex configurationMutex;
     void setMpvConfFolder(const std::string &folder) {
         std::lock_guard<std::mutex> lock(configurationMutex);

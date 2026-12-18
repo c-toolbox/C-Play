@@ -1154,7 +1154,7 @@ void BaseLayer::decodeBaseCore(const std::vector<std::byte>& data, unsigned int&
     m_receiveOnNodesOnly.store(receiveOnNodesOnly);
 
     // Marking as needSync means we know update has occured, which we need to clear
-    m_needSync = true;
+    m_syncRequest.request();
 }
 
 namespace {
@@ -1448,7 +1448,7 @@ void BaseLayer::setEnabled(bool enabled) {
 }
 
 bool BaseLayer::needSync() const {
-    if (m_needSync)
+    if (m_syncRequest.pending())
         return true;
     // Stored cells still sync while a placeholder or no-signal image is rendered.
     for (const auto& sublayer : getSubLayers()) {
@@ -1458,17 +1458,12 @@ bool BaseLayer::needSync() const {
     return false;
 }
 
-void BaseLayer::setHasSynced() {
-    if (m_syncIteration > 0) {
-        m_syncIteration--;
-    }
-    else {
-        m_needSync = false;
-    }
+void BaseLayer::consumeSyncRequest() {
+    m_syncRequest.consume();
     // Also mark stored sublayers as synced, including temporarily hidden cells.
     for (const auto& sublayer : getSubLayers()) {
         if (sublayer)
-            sublayer->setHasSynced();
+            sublayer->consumeSyncRequest();
     }
 }
 
@@ -2593,11 +2588,10 @@ void BaseLayer::updateIdentifierBasedOnCount() {
 }
 
 void BaseLayer::setNeedSync() {
-    m_needSync = true;
 #ifdef NETWORK_SYNC_SETTINGS
-    m_syncIteration = PresentationSettings::networkSyncIterations();
+    m_syncRequest.request(PresentationSettings::networkSyncIterations());
 #else
-    m_syncIteration = 1;
+    m_syncRequest.request(1);
 #endif
 }
 

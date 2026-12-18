@@ -51,6 +51,17 @@ Every node in the configuration has two ports, `port` and `datatransferport`, an
 
 Without the data transfer connection, the nodes still show the synchronized content, but the master knows nothing about them: playback is not held while nodes load, and failures and problems on the nodes are not shown to the pilot.
 
+### How a node applies a frame
+
+The master encodes one update per frame. SGCT queues incoming updates on each node. The node's render thread decodes all queued updates in order before drawing. An update and a displayed frame therefore do not always correspond one to one.
+
+* **Firm sync** (`--firm-sync`) acknowledges the frame after drawing, before swapping buffers.
+* **Loose sync** (`--loose-sync`) acknowledges receipt before decoding. The master can advance while the node is still working on the current frame.
+
+C-Play uses the latest continuous values, such as visibility and pause state. An explicit seek stays pending until the player applies it, even if a later position sample arrives first. A newer seek replaces the pending target. Layer changes are applied in order because a later update can omit earlier changes to text or input. A draw with no new updates keeps the current state without repeating commands.
+
+The separate data transfer connection carries timing samples for audio sent to the master. The frame timestamp provides a fallback because it includes any time spent waiting in the receive queue.
+
 ### Example: a master and two nodes
 
 An installation has three computers: the master, where the pilot works, at `192.168.1.10`, and two computers that drive projectors at `192.168.1.11` and `192.168.1.12`. The configuration for it looks like this. The `users` and `windows` are left out, since they do not affect the ports:

@@ -149,6 +149,8 @@ set(SOURCE_FILES
     utils/domegrid.cpp
     utils/domegrid.h
     utils/synctestpattern.cpp
+    utils/syncframe.h
+    utils/syncrequest.h
     utils/synctestpattern.h
     utils/dividetexturehandler.cpp
     utils/dividetexturehandler.h
@@ -943,6 +945,15 @@ if(BUILD_WITH_VCPKG_SUPPORT)
     endif()
 endif()
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/sgct)
+
+if(BUILD_TESTING)
+    add_executable(cplay-sync-test ../tests/syncframe.cpp)
+    set_target_properties(cplay-sync-test PROPERTIES
+        WIN32_EXECUTABLE FALSE AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+    target_include_directories(cplay-sync-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(cplay-sync-test PRIVATE sgct)
+    add_test(NAME cplay-sync-test COMMAND cplay-sync-test)
+endif()
 
 # Used directly by C-Play; SGCT links them privately so they are not propagated.
 find_package(glm CONFIG REQUIRED)

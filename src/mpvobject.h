@@ -755,10 +755,7 @@ private:
     bool m_fthInternal = false;    // setPause() calls of the sequence itself
 
     // Flags the main video file for the nodes, with a new load id the nodes report back on.
-    void syncMainVideoLoad();
-    // Sets what the nodes load for the main video file mediaFile: the <name>_NODE file when it
-    // exists (else mediaFile itself), plus the map of the <name>_NODES node media folder.
-    void setNodeMainVideoFiles(const QString &mediaFile);
+    void syncMainVideoLoad(const QString& mediaFile, const QString& overlayFile = {});
     // Sends the file name of the current audio track to the nodes (node media folders).
     void syncAudioTrackFile();
 

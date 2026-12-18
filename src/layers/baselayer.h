@@ -21,6 +21,7 @@
 #include <animation/layeranimstate.h>
 #include <animation/posteffects.h>
 #include <utils/planegrid.h>
+#include <utils/syncrequest.h>
 #include <utils/circularplane.h>
 
 class ImageLayer;
@@ -416,7 +417,7 @@ public:
     void setEnabled(bool enabled);
 
     bool needSync() const;
-    void setHasSynced();
+    void consumeSyncRequest();
 
     LayerType type() const;
     void setType(LayerType t);
@@ -811,11 +812,10 @@ protected:
     bool m_shouldUpdateFrame;
     bool m_shouldPreLoad;
     bool m_hasInitialized;
-    bool m_needSync;
+    cplay::sync::SyncRequest m_syncRequest;
     // Written by the GUI thread (requestStart/setAlpha/setShouldUpdate), read and
     // consumed by the render thread (fulfillPendingStart) - hence atomic.
     std::atomic_bool m_pendingStart{false};
-    int m_syncIteration;
 
     mutable std::mutex m_updateMutex;
     mutable std::mutex m_updateFrameMutex;

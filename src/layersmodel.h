@@ -15,6 +15,7 @@
 #include <QPointer>
 #include <animation/layereffects.h>
 #include <layers/baselayer.h>
+#include <utils/syncrequest.h>
 #include <QtQml/qqmlregistration.h>
 #include <QSet>
 #include <QVector>
@@ -158,7 +159,7 @@ public:
 
     int numberOfLayers();
     bool needsSync();
-    void setHasSynced();
+    bool consumeSyncRequest();
 
     Q_INVOKABLE BaseLayer *layer(int i);
     std::shared_ptr<BaseLayer> layerShared(int i);
@@ -793,8 +794,7 @@ private:
     bool m_layersCanBeLocked = false;
     bool m_layersNeedsSave = false;
     bool m_decodingLayers = false;
-    bool m_needSync;
-    int m_syncIteration;
+    cplay::sync::SyncRequest m_syncRequest;
     QString m_layersName;
     QString m_layersPath;
     QString m_notes;

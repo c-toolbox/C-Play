@@ -7,6 +7,7 @@
 
 #include "streamsettings.h"
 #include "mpvlayer.h"
+#include "utils/syncframe.h"
 #include "audio/jackaudioinput.h"
 #include "application.h"
 #include "audiosettings.h"
@@ -906,6 +907,7 @@ double MpvLayer::position() {
 void MpvLayer::setPosition(double value) {
     if (isMaster() && !m_data.isStream) {
         setTimePosition(value, isMaster());
+        std::lock_guard lock(m_data.seekMutex);
         m_data.timeToSet = value;
         m_data.timeIsDirty = true;
     }
@@ -1108,21 +1110,23 @@ void MpvLayer::setLoadAudioInVidFolder(bool v) {
 }
 
 void MpvLayer::encodeTypeAlways(std::vector<std::byte>& data) {
-    sgct::serializeObject(data, m_data.mediaShouldPause);
-    if (m_data.timeIsDirty) {
-        sgct::serializeObject(data, m_data.timeToSet);
+    sgct::serializeObject(data, m_data.mediaShouldPause.load());
+    double target;
+    bool seek;
+    {
+        std::lock_guard lock(m_data.seekMutex);
+        target = m_data.timeToSet;
+        seek = std::exchange(m_data.timeIsDirty, false);
     }
-    else {
-        sgct::serializeObject(data, position());
-    }
-    sgct::serializeObject(data, m_data.timeIsDirty);
-    m_data.timeIsDirty = false;
+    sgct::serializeObject(data, seek ? target : position());
+    sgct::serializeObject(data, seek);
 }
 
 void MpvLayer::decodeTypeAlways(const std::vector<std::byte>& data, unsigned int& pos) {
-    sgct::deserializeObject(data, pos, m_data.mediaShouldPause);
-    sgct::deserializeObject(data, pos, m_data.timeToSet);
-    sgct::deserializeObject(data, pos, m_data.timeIsDirty);
+    bool paused = false;
+    sgct::deserializeObject(data, pos, paused);
+    m_data.mediaShouldPause = paused;
+    cplay::sync::readPosition(data, pos, m_data.timeToSet, m_data.timeIsDirty);
 }
 
 void MpvLayer::encodeTypeProperties(std::vector<std::byte>& data) {

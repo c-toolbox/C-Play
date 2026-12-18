@@ -231,6 +231,13 @@ void MultiVideoHandler::applyValue(const std::string& param, int val) {
     }
 }
 
+void MultiVideoHandler::applySpeed(double speed) {
+    for (const auto& sub : m_subLayers) {
+        if (auto* player = dynamic_cast<MpvLayer*>(sub.get()))
+            player->setSpeed(speed);
+    }
+}
+
 void MultiVideoHandler::applyVolume(int volume) {
     for (auto& sub : m_subLayers) {
         if (sub) {

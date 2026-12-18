@@ -17,6 +17,7 @@
 #include <QJsonDocument>
 #include <memory>
 #include <mutex>
+#include <utils/syncrequest.h>
 
 class BaseLayer;
 class LayersModel;
@@ -120,7 +121,6 @@ public:
     void setNeedsSync(bool value);
     // Marks every node-streaming layer of every slide for a full re-sync.
     void markAllLayersNeedSync();
-    void setHasSynced();
 
     Q_PROPERTY(bool preLoadLayers
         READ preLoadLayers
@@ -194,7 +194,7 @@ public:
     Q_INVOKABLE LayersModel *selectedSlide();
     QSharedPointer<LayersModel> slideShared(int i);
     QList<QSharedPointer<LayersModel>> snapshotSlides();
-    bool trySnapshotSlides(QList<QSharedPointer<LayersModel>>& out);
+    bool trySnapshotSlides(QList<QSharedPointer<LayersModel>>& out, bool* consumeSync = nullptr);
 
     // All slide layers, each once, bottom of the stack first: layers of slides other than
     // the triggered one in slide order, then the triggered slide's own render order
@@ -429,8 +429,7 @@ private:
     SlideVisibilityModel* m_visibilityModel;
     PresentationTimelineModel *m_timelineModel = nullptr;
     std::weak_ptr<BaseLayer> m_layerToCopyFrom;
-    bool m_needSync;
-    int m_syncIteration;
+    cplay::sync::SyncRequest m_syncRequest;
     int m_selectedSlideIdx = -1; // Means master
     int m_previousSelectedSlideIdx = -1;
     int m_triggeredSlideIdx = -1;

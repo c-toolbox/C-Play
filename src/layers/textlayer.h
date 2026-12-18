@@ -11,6 +11,7 @@
 #include <layers/baselayer.h>
 #include <sgct/sgct.h>
 #include <atomic>
+#include <mutex>
 #include <string>
 
 class TextLayer : public BaseLayer {
@@ -82,6 +83,7 @@ private:
     void createFBO(int width, int height);
     void generateTexture(unsigned int& id, int width, int height);
 
+    mutable std::mutex m_textMutex;
     bool m_textIsChanged;
     std::string m_text;
     std::string m_fontName;

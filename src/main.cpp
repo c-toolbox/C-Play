@@ -66,6 +66,7 @@
 #include <utils/nodeidentityconfig.h>
 #include <utils/nodemediafolder.h>
 #include <utils/synctestpattern.h>
+#include <utils/syncframe.h>
 #include <configmodel.h>
 
 #ifdef MDK_SUPPORT
@@ -131,40 +132,8 @@ uint32_t syncTestLateFrames = 0;
 // Shows the pattern rendered for the background image, placed as that image.
 std::shared_ptr<TextureLayer> syncTestLayer;
 
-struct PendingLayerPacket {
-    uint32_t id = 0;
-    bool fullSync = false;
-    int layerType = -1;
-    std::vector<std::byte> payload;
-};
-
-// Node: the layer updates of the sync frames decoded since the last postSyncPreDraw. SGCT decodes
-// every sync frame that arrived since the previous frame in a row, right before postSyncPreDraw,
-// so there can be more than one; mergeLayerFrame() combines them. A full payload (which creates
-// the layer or replaces its whole state) is kept until it is applied, an "always" payload is
-// replaced by the next one, and a full layer sync defines the layer list.
-struct PendingLayerUpdate {
-    uint32_t id = 0;
-    int layerType = -1;
-    bool hasFull = false;
-    std::vector<std::byte> fullPayload;
-    bool hasAlways = false;
-    std::vector<std::byte> alwaysPayload;
-};
-
-struct PendingLayerUpdates {
-    bool available = false;
-    // A full layer sync: layers holds every layer, in order, and the ones missing are removed.
-    bool fullSync = false;
-    bool preLoadLayers = false;
-    std::vector<PendingLayerUpdate> layers;
-};
-
-std::mutex pendingLayerUpdatesMutex;
-PendingLayerUpdates pendingLayerUpdates;
-// Node, render thread: a sync frame was decoded since the last postSyncPreDraw, so the next one
-// in the same frame must keep its one-shot flags instead of overwriting them (see decode()).
-bool syncFrameDecodedThisFrame = false;
+// Node render thread only. Layer creation/destruction stays in postSyncPreDraw.
+std::vector<cplay::sync::LayerFrame> pendingLayerFrames;
 std::atomic_bool shuttingDown = false;
 
 std::vector<std::shared_ptr<BaseLayer>> primaryLayers;
@@ -201,10 +170,8 @@ NodeMainVideo nodeMainVideo;
 std::shared_ptr<TextLayer> mainSubtitleLayer;
 
 
-bool updateLayers = false;
 bool preLoadLayers = false;
 std::vector<std::shared_ptr<BaseLayer>> secondaryLayers;
-std::vector<std::shared_ptr<BaseLayer>> secondaryLayersToKeep;
 
 #ifdef NDI_SUPPORT
 // Receives the NDI stream the master publishes, shown alone on the nodes when requested.
@@ -380,23 +347,24 @@ static BaseLayer::FisheyeCrop mainVideoFisheyeCrop() {
 static std::vector<std::byte> encode() {
     std::vector<std::byte> data;
 
-    serializeObject(data, SyncHelper::instance().variables.syncOn);
-    serializeObject(data, SyncHelper::instance().variables.terminateNodes);
-
-    if (SyncHelper::instance().variables.terminateNodes) {
+    // The GUI can toggle sync or request shutdown while we build this packet.
+    // The header and the decision about which fields follow must agree.
+    const bool syncOn = SyncHelper::instance().variables.syncOn.load();
+    const bool terminate = SyncHelper::instance().variables.terminateNodes.load();
+    serializeObject(data, syncOn);
+    serializeObject(data, terminate);
+    if (terminate) {
         return data;
     }
 
-    // Audio to master: the master's steady clock when the frame is sent, from which the nodes
-    // derive their clock offset (see ClusterClock), and the UDP port the master receives node
-    // audio on. The clock is filled in last, so the time spent serializing the rest of the frame
-    // does not count as network delay (which would make the audio play early on the master).
+    // Fallback clock sample and UDP port for audio to master. Fill the stamp
+    // last so serialization time does not count as network delay.
     const size_t masterClockPos = data.size();
     serializeObject(data, int64_t{0});
     serializeObject(data, static_cast<uint16_t>(std::clamp(AudioSettings::nodeAudioPort(), 1, 65535)));
 
-    // Runs on the render thread while the GUI thread may set the strings it sends.
-    std::lock_guard<std::recursive_mutex> stringsLock(SyncHelper::instance().stringsMutex);
+    // Read each conditional flag and its payload from the same GUI update.
+    std::unique_lock stateLock(SyncHelper::instance().stateMutex);
 
     // Logging follows the master even when playback synchronization is disabled.
     const bool generalLoggingEnabled = SyncHelper::instance().variables.generalLoggingEnabled.load();
@@ -427,7 +395,7 @@ static std::vector<std::byte> encode() {
     lastSyncTestMode = syncTestMode;
 
     const bool windowOnTop = SyncHelper::instance().variables.windowOnTop.load();
-    if (SyncHelper::instance().variables.syncOn) {
+    if (syncOn) {
         // Always sync time-related variables
         serializeObject(data, SyncHelper::instance().variables.timePosition);
         serializeObject(data, SyncHelper::instance().variables.timeDirty);
@@ -634,8 +602,8 @@ static std::vector<std::byte> encode() {
             serializeObject(data, true);
             if (SyncHelper::instance().variables.subtitleText->needSync()) {
                 serializeObject(data, true); // Full sync
+                SyncHelper::instance().variables.subtitleText->consumeSyncRequest();
                 SyncHelper::instance().variables.subtitleText->encodeFull(data);
-                SyncHelper::instance().variables.subtitleText->setHasSynced();
             }
             else {
                 serializeObject(data, false); // Just always
@@ -646,6 +614,8 @@ static std::vector<std::byte> encode() {
             serializeObject(data, false);
         }
 
+        stateLock.unlock(); // Never nest the GUI state lock with slide or layer locks.
+
         // Sync scheme
         // 1. Check if slides needs sync, if yes, sync all slides and layers (except layers with "existOnMasterOnly" flag) with full information
         // 2. If sync is needed, only sync those layers with full information, and for the rest of the layers, perform a simpler "always" sync which contains update only
@@ -655,7 +625,8 @@ static std::vector<std::byte> encode() {
         // even if the GUI thread modifies slides concurrently.
         // Use try-lock to avoid deadlocking if the UI thread holds the mutex (e.g. during clearSlides).
         QList<QSharedPointer<LayersModel>> slidesSnapshot;
-        bool gotSnapshot = Application::instance().slidesModel()->trySnapshotSlides(slidesSnapshot);
+        bool needLayerSync = false;
+        const bool gotSnapshot = Application::instance().slidesModel()->trySnapshotSlides(slidesSnapshot, &needLayerSync);
         LayersModel* masterSlidePtr = Application::instance().slidesModel()->masterSlide();
 
         // If we couldn't get the snapshot, send an empty layer sync to avoid stalling clients
@@ -664,14 +635,14 @@ static std::vector<std::byte> encode() {
             serializeObject(data, Application::instance().slidesModel()->preLoadLayers());
             serializeObject(data, 0); // totalLayersToSync = 0
         } else {
-            // Build the list of slides to sync: all snapshot slides (back to front) + master (-1)
-            std::vector<std::pair<int, LayersModel*>> slidesToSync;
-            for (int i = static_cast<int>(slidesSnapshot.size()) - 1; i >= 0; i--) {
-                if (slidesSnapshot[i])
-                    slidesToSync.push_back(std::make_pair(i, slidesSnapshot[i].data()));
+            // Claim structural changes before enumerating layers. A concurrent
+            // edit must still request a fresh list on the following frame.
+            for (const auto& slide : slidesSnapshot) {
+                if (slide)
+                    needLayerSync |= slide->consumeSyncRequest();
             }
             if (masterSlidePtr)
-                slidesToSync.push_back(std::make_pair(-1, masterSlidePtr));
+                needLayerSync |= masterSlidePtr->consumeSyncRequest();
 
             // Layers top to bottom: master FRONT layers, the slide render stack reversed (it
             // follows the render order of the triggered slide, see SlidesModel::buildRenderStack),
@@ -692,73 +663,33 @@ static std::vector<std::byte> encode() {
             layersToSync.insert(layersToSync.end(), slideStack.rbegin(), slideStack.rend());
             layersToSync.insert(layersToSync.end(), masterBackLayers.begin(), masterBackLayers.end());
 
-            // Check if model says sync needed. A slide's own needSync flag is set by
-            // structural changes (add/remove/move layers) which reorder the layer list;
-            int totalLayersToSync = 0;
-            bool needLayerSync = Application::instance().slidesModel()->needsSync();
-            for (auto& sp : slidesToSync) {
-                if (sp.second->needsSync()) {
-                    needLayerSync = true;
-                }
-            }
-            for (const auto& layerPtr : layersToSync) {
-                BaseLayer* layer = layerPtr.get();
-                if (layer && layer->syncToNodes()) {
-                    totalLayersToSync++;
-                    if(layer->needSync()) {
-                        needLayerSync = true;
-                    }
-                }
-            }
+            // Freeze membership before writing the count. Rechecking syncToNodes()
+            // in the encode loop could send a different number of packets.
+            std::erase_if(layersToSync, [](const auto& layer) { return !layer || !layer->syncToNodes(); });
+            for (const auto& layer : layersToSync)
+                needLayerSync |= layer->needSync();
 
             serializeObject(data, needLayerSync);
             serializeObject(data, Application::instance().slidesModel()->preLoadLayers());
-            // Layers sync...
-            // Orders is top to bottom in the list = (first to last in the vector)
-            // Sync only complete layer information when needed
-            serializeObject(data, totalLayersToSync);
-            if (needLayerSync) {
-                for (const auto& layerPtr : layersToSync) {
-                    BaseLayer *nextLayer = layerPtr.get();
-                    if(nextLayer && nextLayer->syncToNodes()) {
-                        serializeObject(data, nextLayer->identifier()); // ID
-                        bool needSync = nextLayer->needSync();
-                        serializeObject(data, needSync);   // Check needs sync
-                        serializeObject(data, nextLayer->syncTypeForNodes()); // Type
-
-                        std::vector<std::byte> layerData;
-                        if (needSync) {
-                            nextLayer->encodeFullForNodes(layerData);
-                            nextLayer->setHasSynced();
-                        }
-                        else {
-                            nextLayer->encodeAlwaysForNodes(layerData);
-                        }
-                        int layerDataSize = static_cast<int>(layerData.size());
-                        serializeObject(data, layerDataSize);
-                        data.insert(data.end(), layerData.begin(), layerData.end());
-                    }
+            serializeObject(data, static_cast<int>(layersToSync.size()));
+            std::vector<std::byte> payload;
+            for (const auto& layer : layersToSync) {
+                serializeObject(data, layer->identifier());
+                const bool full = needLayerSync && layer->needSync();
+                if (needLayerSync) {
+                    serializeObject(data, full);
+                    serializeObject(data, layer->syncTypeForNodes());
                 }
-                for (auto& sp : slidesToSync) {
-                    sp.second->setHasSynced();
+                payload.clear();
+                if (full) {
+                    layer->consumeSyncRequest();
+                    layer->encodeFullForNodes(payload);
                 }
-                Application::instance().slidesModel()->setHasSynced();
-            }
-            else {
-                // Perform a simpler "always" sync which contains update only
-                // Should never remove layers, but only update existing ones, so no need to send layer count or ID
-                for (const auto& layerPtr : layersToSync) {
-                    BaseLayer *nextLayer = layerPtr.get();
-                    if(nextLayer && nextLayer->syncToNodes()) {
-                        serializeObject(data, nextLayer->identifier()); // ID
-                        // Encode always data with a size prefix so clients can skip if layer not found
-                        std::vector<std::byte> alwaysData;
-                        nextLayer->encodeAlwaysForNodes(alwaysData);
-                        int alwaysSize = static_cast<int>(alwaysData.size());
-                        serializeObject(data, alwaysSize);
-                        data.insert(data.end(), alwaysData.begin(), alwaysData.end());
-                    }
+                else {
+                    layer->encodeAlwaysForNodes(payload);
                 }
+                serializeObject(data, static_cast<int>(payload.size()));
+                data.insert(data.end(), payload.begin(), payload.end());
             }
         }
     }
@@ -797,98 +728,9 @@ static void applyMasterMpvConfFolder(const std::string &folder) {
     SyncHelper::instance().setMpvConfFolder(folder);
 }
 
-// Node: adds the layer packets of one sync frame to the updates not yet applied (see
-// PendingLayerUpdates).
-static void mergeLayerFrame(PendingLayerUpdates &pending, std::vector<PendingLayerPacket> &&packets,
-                            bool fullSync, bool preLoad) {
-    if (!pending.available)
-        pending = PendingLayerUpdates{};
-
-    auto findUpdate = [](std::vector<PendingLayerUpdate> &updates, uint32_t id) -> PendingLayerUpdate * {
-        auto it = std::find_if(updates.begin(), updates.end(),
-                               [id](const PendingLayerUpdate &update) { return update.id == id; });
-        return it != updates.end() ? &*it : nullptr;
-    };
-    auto applyPacket = [](PendingLayerUpdate &update, PendingLayerPacket &packet) {
-        update.id = packet.id;
-        if (packet.fullSync) {
-            // The full state replaces everything received for the layer before.
-            update.layerType = packet.layerType;
-            update.hasFull = true;
-            update.fullPayload = std::move(packet.payload);
-            update.hasAlways = false;
-            update.alwaysPayload.clear();
-        } else {
-            if (!update.hasFull)
-                update.layerType = packet.layerType;
-            update.hasAlways = true;
-            update.alwaysPayload = std::move(packet.payload);
-        }
-    };
-
-    if (fullSync) {
-        // The newest full layer sync defines the layers and their order. Layers it no longer
-        // lists are dropped with their pending updates, as applying the frames one by one would.
-        std::vector<PendingLayerUpdate> layers;
-        layers.reserve(packets.size());
-        for (PendingLayerPacket &packet : packets) {
-            PendingLayerUpdate update;
-            if (PendingLayerUpdate *previous = findUpdate(pending.layers, packet.id)) {
-                // Taken out, so a layer listed twice gets the earlier updates only once.
-                update = std::move(*previous);
-                pending.layers.erase(pending.layers.begin() + (previous - pending.layers.data()));
-            }
-            applyPacket(update, packet);
-            layers.push_back(std::move(update));
-        }
-        pending.layers = std::move(layers);
-        pending.fullSync = true;
-    } else {
-        for (PendingLayerPacket &packet : packets) {
-            PendingLayerUpdate *update = findUpdate(pending.layers, packet.id);
-            if (!update) {
-                // After a full layer sync, a layer it does not list does not exist anymore.
-                if (pending.fullSync)
-                    continue;
-                pending.layers.emplace_back();
-                update = &pending.layers.back();
-            }
-            packet.fullSync = false; // always-sync packets carry no full state
-            applyPacket(*update, packet);
-        }
-    }
-    pending.preLoadLayers = preLoad;
-    pending.available = true;
-}
-
-static void decodeSyncFrame(const std::vector<std::byte> &data);
-
-// SGCT decodes every sync frame that arrived since the previous frame, in order, on the render
-// thread right before postSyncPreDraw. Usually that is one frame, but a node that falls behind
-// gets several, and each would overwrite the one-shot flags of the one before it (a seek, a loop,
-// speed or EQ change, a screenshot) before postSyncPreDraw sees them. Keep a flag set by an
-// earlier frame of the same batch; the values stay those of the frame that set the flag, as the
-// master only sends them along with it. Layer updates are merged in mergeLayerFrame().
+// SGCT invokes decode in receive order on the render thread. Continuous
+// state follows the latest packet. Commands are consumed in postSyncPreDraw.
 static void decode(const std::vector<std::byte> &data) {
-    auto &v = SyncHelper::instance().variables;
-    const bool merge = syncFrameDecodedThisFrame;
-    syncFrameDecodedThisFrame = true;
-    const bool timeDirty = merge && v.timeDirty;
-    const bool loopTimeDirty = merge && v.loopTimeDirty;
-    const bool speedDirty = merge && v.speedDirty;
-    const bool eqDirty = merge && v.eqDirty;
-    const bool takeScreenshot = merge && v.takeScreenshot;
-
-    decodeSyncFrame(data);
-
-    v.timeDirty = v.timeDirty || timeDirty;
-    v.loopTimeDirty = v.loopTimeDirty || loopTimeDirty;
-    v.speedDirty = v.speedDirty || speedDirty;
-    v.eqDirty = v.eqDirty || eqDirty;
-    v.takeScreenshot = v.takeScreenshot || takeScreenshot;
-}
-
-static void decodeSyncFrame(const std::vector<std::byte> &data) {
     unsigned int pos = 0;
 
     // Helper to check if there's enough data remaining before deserializing.
@@ -904,10 +746,13 @@ static void decodeSyncFrame(const std::vector<std::byte> &data) {
     };
 
     if (!safeToRead(2 * sizeof(bool))) return;
-    deserializeObject(data, pos, SyncHelper::instance().variables.syncOn);
-    deserializeObject(data, pos, SyncHelper::instance().variables.terminateNodes);
-
-    if (SyncHelper::instance().variables.terminateNodes) {
+    bool syncOn = false;
+    bool terminate = false;
+    deserializeObject(data, pos, syncOn);
+    deserializeObject(data, pos, terminate);
+    SyncHelper::instance().variables.syncOn = syncOn;
+    if (terminate) {
+        SyncHelper::instance().variables.terminateNodes = true;
         return;
     }
 
@@ -951,11 +796,11 @@ static void decodeSyncFrame(const std::vector<std::byte> &data) {
     }
     SyncHelper::instance().variables.syncTestMode = std::clamp(syncTestMode, 0, 2);
 
-    if (SyncHelper::instance().variables.syncOn) {
+    if (syncOn) {
         // Always synced time-related variables
-        deserializeObject(data, pos, SyncHelper::instance().variables.timePosition);
-        deserializeObject(data, pos, SyncHelper::instance().variables.timeDirty);
-        if (!safeToRead()) return;
+        if (!safeToRead(2 * sizeof(double) + sizeof(bool) + sizeof(int))) return;
+        cplay::sync::readPosition(data, pos, SyncHelper::instance().variables.timePosition,
+                                  SyncHelper::instance().variables.timeDirty);
         deserializeObject(data, pos, SyncHelper::instance().variables.seekId);
         deserializeObject(data, pos, SyncHelper::instance().variables.seekTarget);
 
@@ -1049,8 +894,7 @@ static void decodeSyncFrame(const std::vector<std::byte> &data) {
 
             // Looptime
             if (!safeToRead()) return;
-            deserializeObject(data, pos, SyncHelper::instance().variables.loopTimeDirty);
-            if (SyncHelper::instance().variables.loopTimeDirty) {
+            if (cplay::sync::readCommand(data, pos, SyncHelper::instance().variables.loopTimeDirty)) {
                 if (!safeToRead()) return;
                 deserializeObject(data, pos, SyncHelper::instance().variables.loopTimeEnabled);
                 deserializeObject(data, pos, SyncHelper::instance().variables.loopTimeA);
@@ -1059,16 +903,14 @@ static void decodeSyncFrame(const std::vector<std::byte> &data) {
 
             // Speed
             if (!safeToRead()) return;
-            deserializeObject(data, pos, SyncHelper::instance().variables.speedDirty);
-            if (SyncHelper::instance().variables.speedDirty) {
+            if (cplay::sync::readCommand(data, pos, SyncHelper::instance().variables.speedDirty)) {
                 if (!safeToRead()) return;
                 deserializeObject(data, pos, SyncHelper::instance().variables.playbackSpeed);
             }
 
             // Eq
             if (!safeToRead()) return;
-            deserializeObject(data, pos, SyncHelper::instance().variables.eqDirty);
-            if (SyncHelper::instance().variables.eqDirty) {
+            if (cplay::sync::readCommand(data, pos, SyncHelper::instance().variables.eqDirty)) {
                 if (!safeToRead()) return;
                 deserializeObject(data, pos, SyncHelper::instance().variables.eqContrast);
                 deserializeObject(data, pos, SyncHelper::instance().variables.eqBrightness);
@@ -1104,10 +946,7 @@ static void decodeSyncFrame(const std::vector<std::byte> &data) {
 
             // Screenshot
             if (!safeToRead()) return;
-            bool screenshotIsRequested = false;
-            deserializeObject(data, pos, screenshotIsRequested);
-            SyncHelper::instance().variables.takeScreenshot = screenshotIsRequested;
-            if (screenshotIsRequested) {
+            if (cplay::sync::readCommand(data, pos, SyncHelper::instance().variables.takeScreenshot)) {
                 if (!safeToRead()) return;
                 deserializeObject(data, pos, SyncHelper::instance().variables.screenshotPath);
                 deserializeObject(data, pos, SyncHelper::instance().variables.captureBackBuffer);
@@ -1127,6 +966,7 @@ static void decodeSyncFrame(const std::vector<std::byte> &data) {
             deserializeObject(data, pos, SyncHelper::instance().variables.nodeMediaMap);
 #ifdef MULTI_VIDEO_LAYER
             SyncHelper::instance().variables.multiVideoEnabled = false;
+            SyncHelper::instance().variables.multiVideoConfigDirty = false;
 #endif
         } else if (transferedImageId == 1) {
             if (!safeToRead()) return;
@@ -1146,6 +986,11 @@ static void decodeSyncFrame(const std::vector<std::byte> &data) {
             deserializeObject(data, pos, SyncHelper::instance().variables.multiVideoEnabled);
             deserializeObject(data, pos, SyncHelper::instance().variables.multiVideoConfig);
             SyncHelper::instance().variables.multiVideoConfigDirty = true;
+            if (SyncHelper::instance().variables.multiVideoEnabled) {
+                SyncHelper::instance().variables.loadFile = false;
+                SyncHelper::instance().variables.loadedFile.clear();
+                SyncHelper::instance().variables.nodeMediaMap.clear();
+            }
 #endif
 #ifdef CAPTURE_SUPPORT
         } else if (transferedImageId == 5) {
@@ -1177,68 +1022,9 @@ static void decodeSyncFrame(const std::vector<std::byte> &data) {
             }
         }
 
-        // Layers
-        if (!safeToRead()) return;
-        bool layerSync = false;
-        deserializeObject(data, pos, layerSync);
-        bool decodedPreLoadLayers = false;
-        deserializeObject(data, pos, decodedPreLoadLayers);
-        int numLayers = -1;
-        deserializeObject(data, pos, numLayers);
-
-        // Validate numLayers to prevent runaway loops or negative indexing
-        if (numLayers < 0 || numLayers > 10000) {
-            Log::Warning("Decode: invalid numLayers=" + std::to_string(numLayers) + ", aborting layer sync");
+        if (!cplay::sync::readLayerFrame(data, pos, pendingLayerFrames)) {
+            Log::Warning("Decode: invalid layer frame at byte " + std::to_string(pos));
             return;
-        }
-
-        std::vector<PendingLayerPacket> decodedLayerPackets;
-        decodedLayerPackets.reserve(static_cast<size_t>(numLayers));
-
-        if (layerSync) {
-            for (int i = 0; i < numLayers; i++) {
-                if (!safeToRead(sizeof(uint32_t) + sizeof(bool) + sizeof(int) + sizeof(int))) return;
-
-                PendingLayerPacket packet;
-                deserializeObject(data, pos, packet.id);
-                deserializeObject(data, pos, packet.fullSync);
-                deserializeObject(data, pos, packet.layerType);
-
-                int payloadSize = 0;
-                deserializeObject(data, pos, payloadSize);
-                if (payloadSize < 0 || pos + static_cast<unsigned int>(payloadSize) > data.size()) {
-                    Log::Warning("Decode: invalid layer payload size for layer " + std::to_string(packet.id));
-                    return;
-                }
-
-                packet.payload.insert(packet.payload.end(), data.begin() + pos, data.begin() + pos + payloadSize);
-                pos += static_cast<unsigned int>(payloadSize);
-                decodedLayerPackets.push_back(std::move(packet));
-            }
-        }
-        else {
-            for (int i = 0; i < numLayers; i++) {
-                if (!safeToRead(sizeof(uint32_t) + sizeof(int))) return;
-
-                PendingLayerPacket packet;
-                deserializeObject(data, pos, packet.id);
-
-                int payloadSize = 0;
-                deserializeObject(data, pos, payloadSize);
-                if (payloadSize < 0 || pos + static_cast<unsigned int>(payloadSize) > data.size()) {
-                    Log::Warning("Decode: invalid alwaysSize in always-sync for layer " + std::to_string(packet.id));
-                    return;
-                }
-
-                packet.payload.insert(packet.payload.end(), data.begin() + pos, data.begin() + pos + payloadSize);
-                pos += static_cast<unsigned int>(payloadSize);
-                decodedLayerPackets.push_back(std::move(packet));
-            }
-        }
-
-        {
-            std::lock_guard<std::mutex> lock(pendingLayerUpdatesMutex);
-            mergeLayerFrame(pendingLayerUpdates, std::move(decodedLayerPackets), layerSync, decodedPreLoadLayers);
         }
     }
 
@@ -1631,11 +1417,58 @@ static bool updateMasterNdiLayer(const glm::vec3 &rotXYZ, const glm::vec3 &trans
 #endif
 }
 
-static void postSyncPreDraw() {
-    // The sync frames decoded before this call belong to this frame; the next ones start a new
-    // batch (see decode()).
-    syncFrameDecodedThisFrame = false;
+// Apply every delta in order, but render and advance the players only once.
+// A replacement list controls membership and order, even when it is empty.
+static void applyLayerFrame(const cplay::sync::LayerFrame& frame) {
+    preLoadLayers = frame.preLoad;
+    std::vector<std::shared_ptr<BaseLayer>> next;
+    if (frame.replacesList)
+        next.reserve(frame.packets.size());
 
+    for (const auto& packet : frame.packets) {
+        const auto findLayer = [&](const auto& layers) -> std::shared_ptr<BaseLayer> {
+            auto it = std::find_if(layers.begin(), layers.end(), [&](const auto& layer) {
+                return layer && layer->identifier() == packet.id;
+            });
+            return it == layers.end() ? nullptr : *it;
+        };
+        auto layer = findLayer(next);
+        const bool alreadyListed = bool(layer);
+        if (!layer)
+            layer = findLayer(secondaryLayers);
+        if (layer && frame.replacesList && static_cast<int>(layer->type()) != packet.type) {
+            if (!packet.full || alreadyListed) {
+                Log::Warning("Decode: mismatched layer type for " + std::to_string(packet.id));
+                continue;
+            }
+            layer.reset();
+        }
+        if (!layer && packet.full) {
+            layer.reset(BaseLayer::createLayer(false, packet.type, get_proc_address_glfw_v1,
+                                               get_proc_address_glfw_v2, std::to_string(packet.id), packet.id));
+            if (!layer)
+                Log::Warning("Decode: failed to create layer " + std::to_string(packet.id));
+        }
+        if (!layer)
+            continue;
+
+        unsigned int pos = 0;
+        if (packet.full)
+            layer->decodeFull(packet.payload, pos);
+        else
+            layer->decodeAlways(packet.payload, pos);
+        if (pos > packet.payload.size()) {
+            Log::Warning("Decode: layer payload overrun for layer " + std::to_string(packet.id));
+            continue;
+        }
+        if (frame.replacesList && !alreadyListed)
+            next.push_back(std::move(layer));
+    }
+    if (frame.replacesList)
+        secondaryLayers = std::move(next);
+}
+
+static void postSyncPreDraw() {
     // The master asks the nodes to close through the sync frame (terminateNodes) and, when a
     // DataTransfer connection exists, also with a quit command on that channel.
     const bool quitRequested = !Engine::instance().isServer() && NodeShutdownCoordinator::isReady() &&
@@ -1697,104 +1530,12 @@ static void postSyncPreDraw() {
             return;
         }
 
-        PendingLayerUpdates layerUpdates;
-        {
-            std::lock_guard<std::mutex> lock(pendingLayerUpdatesMutex);
-            layerUpdates = std::exchange(pendingLayerUpdates, PendingLayerUpdates{});
+        bool listChanged = false;
+        for (const auto& frame : pendingLayerFrames) {
+            applyLayerFrame(frame);
+            listChanged |= frame.replacesList;
         }
-
-        // Applies the pending full state and then the newest "always" state to a layer. False if
-        // a payload overran, like a payload that did not match the layer.
-        auto applyLayerUpdate = [](BaseLayer &layer, const PendingLayerUpdate &update, bool warnFull) {
-            if (update.hasFull) {
-                unsigned int packetPos = 0;
-                layer.decodeFull(update.fullPayload, packetPos);
-                if (packetPos > update.fullPayload.size()) {
-                    Log::Warning("Decode: layer payload overrun for layer " + std::to_string(update.id));
-                    return false;
-                }
-            }
-            if (update.hasAlways) {
-                unsigned int packetPos = 0;
-                layer.decodeAlways(update.alwaysPayload, packetPos);
-                if (packetPos > update.alwaysPayload.size()) {
-                    Log::Warning((warnFull ? "Decode: layer payload overrun for layer " : "Decode: always payload overrun for layer ") +
-                                 std::to_string(update.id));
-                    return false;
-                }
-            }
-            return true;
-        };
-
-        if (layerUpdates.available) {
-            preLoadLayers = layerUpdates.preLoadLayers;
-
-            if (layerUpdates.fullSync) {
-                std::vector<std::shared_ptr<BaseLayer>> layersToKeep;
-                layersToKeep.reserve(layerUpdates.layers.size());
-
-                for (const PendingLayerUpdate& update : layerUpdates.layers) {
-                    auto kept = find_if(layersToKeep.begin(), layersToKeep.end(),
-                                        [&update](const std::shared_ptr<BaseLayer>& layer) { return layer && layer->identifier() == update.id; });
-
-                    std::shared_ptr<BaseLayer> layer;
-                    if (kept != layersToKeep.end()) {
-                        layer = *kept;
-                    }
-                    else {
-                        auto existing = find_if(secondaryLayers.begin(), secondaryLayers.end(),
-                                                [&update](const std::shared_ptr<BaseLayer>& layer) { return layer && layer->identifier() == update.id; });
-                        // Guard against decoding a payload into a layer of a
-                        // different type, which would corrupt the layer state.
-                        // The layer is dropped and re-created instead.
-                        if (existing != secondaryLayers.end()
-                            && static_cast<int>((*existing)->type()) != update.layerType
-                            && update.hasFull) {
-                            existing = secondaryLayers.end();
-                        }
-                        if (existing != secondaryLayers.end()) {
-                            layer = *existing;
-                        }
-                        else if (update.hasFull) {
-                            BaseLayer* newLayer = BaseLayer::createLayer(false, update.layerType, get_proc_address_glfw_v1, get_proc_address_glfw_v2, std::to_string(update.id), update.id);
-                            if (newLayer) {
-                                layer = std::shared_ptr<BaseLayer>(newLayer);
-                            }
-                            else {
-                                Log::Warning("Decode: failed to create layer type=" + std::to_string(update.layerType) + " id=" + std::to_string(update.id));
-                                continue;
-                            }
-                        }
-                    }
-
-                    if (!layer) {
-                        continue;
-                    }
-
-                    if (!applyLayerUpdate(*layer, update, true)) {
-                        continue;
-                    }
-
-                    if (kept == layersToKeep.end()) {
-                        layersToKeep.push_back(layer);
-                    }
-                }
-
-                secondaryLayersToKeep = std::move(layersToKeep);
-                updateLayers = true;
-            }
-            else {
-                for (const PendingLayerUpdate& update : layerUpdates.layers) {
-                    auto existing = find_if(secondaryLayers.begin(), secondaryLayers.end(),
-                                            [&update](const std::shared_ptr<BaseLayer>& layer) { return layer && layer->identifier() == update.id; });
-                    if (existing == secondaryLayers.end()) {
-                        continue;
-                    }
-
-                    applyLayerUpdate(**existing, update, false);
-                }
-            }
-        }
+        pendingLayerFrames.clear();
 
         // Handle screenshot request from master
         if (SyncHelper::instance().variables.takeScreenshot) {
@@ -1806,22 +1547,15 @@ static void postSyncPreDraw() {
             SyncHelper::instance().variables.takeScreenshot = false;
         }
 
-        // Delete layers left in old container, and update to new
-        // Needs to be done in this function, not in the deserialization.
-        if (updateLayers) {
-            // Process all layers that will be kept (including newly created ones)
-            for (auto& layer : secondaryLayersToKeep) {
+        if (listChanged) {
+            for (auto& layer : secondaryLayers) {
                 if (layer && layer->needSync()) {
                     if (layer->gridMode() == BaseLayer::GridMode::Plane) {
                         layer->updatePlane();
                     }
-                    layer->setHasSynced();
+                    layer->consumeSyncRequest();
                 }
             }
-            // Replace old with new; layers no longer referenced are destroyed via shared_ptr
-            secondaryLayers = std::move(secondaryLayersToKeep);
-            secondaryLayersToKeep.clear();
-            updateLayers = false;
 #ifdef CAPTURE_LAYER
             CaptureLayer::processPendingGLCleanup();
 #endif
@@ -2110,21 +1844,21 @@ static void postSyncPreDraw() {
         }
         mainVideoLayer->setTimePosition(
             SyncHelper::instance().variables.timePosition,
-            SyncHelper::instance().variables.timeDirty);
-        if (SyncHelper::instance().variables.loopTimeDirty) {
+            std::exchange(SyncHelper::instance().variables.timeDirty, false));
+        if (std::exchange(SyncHelper::instance().variables.loopTimeDirty, false)) {
             mainVideoLayer->setLoopTime(
                 SyncHelper::instance().variables.loopTimeA,
                 SyncHelper::instance().variables.loopTimeB,
                 SyncHelper::instance().variables.loopTimeEnabled);
         }
-        if (SyncHelper::instance().variables.eqDirty) {
+        if (std::exchange(SyncHelper::instance().variables.eqDirty, false)) {
             mainVideoLayer->setValue("contrast", SyncHelper::instance().variables.eqContrast);
             mainVideoLayer->setValue("brightness", SyncHelper::instance().variables.eqBrightness);
             mainVideoLayer->setValue("gamma", SyncHelper::instance().variables.eqGamma);
             mainVideoLayer->setValue("saturation", SyncHelper::instance().variables.eqSaturation);
         }
-        if (SyncHelper::instance().variables.speedDirty) {
-            mainVideoLayer->setValue("speed", SyncHelper::instance().variables.playbackSpeed);
+        if (std::exchange(SyncHelper::instance().variables.speedDirty, false)) {
+            mainVideoLayer->setSpeed(SyncHelper::instance().variables.playbackSpeed);
         }
 
         // Set latest plane details for all primary layers
@@ -2410,7 +2144,7 @@ static void cleanup() {
         if (layerRender)
             layerRender->clearLayers();
 
-        secondaryLayersToKeep.clear();
+        pendingLayerFrames.clear();
         secondaryLayers.clear();
         primaryLayers.clear();
 

@@ -1,4 +1,5 @@
 #include "mdklayer.h"
+#include "utils/syncframe.h"
 #include <fmt/core.h>
 #include <sgct/opengl.h>
 #include <sgct/sgct.h>
@@ -190,6 +191,7 @@ double MdkLayer::position() {
 void MdkLayer::setPosition(double value) {
     if (isMaster()) {
         setTimePosition(value, isMaster());
+        std::lock_guard lock(m_data.seekMutex);
         m_data.timeToSet = value;
         m_data.timeIsDirty = true;
     }
@@ -234,21 +236,23 @@ void MdkLayer::setVolume(int v, bool storeLevel) {
 }
 
 void MdkLayer::encodeTypeAlways(std::vector<std::byte>& data) {
-    sgct::serializeObject(data, m_data.mediaShouldPause);
-    if (m_data.timeIsDirty) {
-        sgct::serializeObject(data, m_data.timeToSet);
+    sgct::serializeObject(data, m_data.mediaShouldPause.load());
+    double target;
+    bool seek;
+    {
+        std::lock_guard lock(m_data.seekMutex);
+        target = m_data.timeToSet;
+        seek = std::exchange(m_data.timeIsDirty, false);
     }
-    else {
-        sgct::serializeObject(data, position());
-    }
-    sgct::serializeObject(data, m_data.timeIsDirty);
-    m_data.timeIsDirty = false;
+    sgct::serializeObject(data, seek ? target : position());
+    sgct::serializeObject(data, seek);
 }
 
 void MdkLayer::decodeTypeAlways(const std::vector<std::byte>& data, unsigned int& pos) {
-    sgct::deserializeObject(data, pos, m_data.mediaShouldPause);
-    sgct::deserializeObject(data, pos, m_data.timeToSet);
-    sgct::deserializeObject(data, pos, m_data.timeIsDirty);
+    bool paused = false;
+    sgct::deserializeObject(data, pos, paused);
+    m_data.mediaShouldPause = paused;
+    cplay::sync::readPosition(data, pos, m_data.timeToSet, m_data.timeIsDirty);
 }
 
 void MdkLayer::loadFile(std::string filePath, bool reload) {

@@ -2,6 +2,8 @@
 #define MDKLAYER_H
 
 #include <layers/baselayer.h>
+#include <atomic>
+#include <mutex>
 #include <mdk/RenderAPI.h>
 #include <functional>
 
@@ -20,7 +22,7 @@ public:
         bool loggingOn = false;
         bool mdkInitializedGL = false;
         bool mediaIsPaused = true;
-        bool mediaShouldPause = true;
+        std::atomic_bool mediaShouldPause = true;
         bool updateRendering = true;
         int eofMode = -1;
         std::string logLevel = "info";
@@ -30,6 +32,7 @@ public:
         bool fboCreated = false;
         unsigned int fboId = 0;
         double timePos = 0;
+        std::mutex seekMutex;
         double timeToSet = 0;
         bool timeIsDirty = false;
         bool loopTimeEnabled = false;
