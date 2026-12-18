@@ -364,6 +364,11 @@ Rectangle {
     }
 
     function openCPlayPresentation() {
+        // Once the deck has been cleared, finish applying the staged presentation.
+        if (loadPresentation.running) {
+            osd.message(qsTr("A presentation is already loading"));
+            return;
+        }
         busyIndicator = true;
         app.slides.pauseLayerUpdate = true;
         mpv.focus = true
@@ -395,7 +400,9 @@ Rectangle {
         title: "Save C-Play Presentation"
 
         onAccepted: {
-            app.slides.saveAsJSONFile(saveCPlayPresentationDialog.selectedFile.toString());
+            const path = saveCPlayPresentationDialog.selectedFile.toString();
+            if (!app.slides.saveAsJSONFile(path))
+                osd.message(qsTr("Could not save presentation %1").arg(path));
             mpv.focus = true;
         }
         onRejected: mpv.focus = true
@@ -822,9 +829,7 @@ Rectangle {
         repeat: false
 
         onTriggered: {
-            app.slides.loadFromJSONFile(presentationToLoad);
-            // The load above runs synchronously, so onPresentationHasLoaded() has already run if it
-            // succeeded - clear the startup flag either way so later loads are not affected.
+            app.slides.finishPresentationLoad();
             loadingStartupPresentation = false;
             slidesView.currentIndex = app.slides.selectedSlideIdx;
             layers.layersView.currentIndex = -1;
@@ -863,7 +868,15 @@ Rectangle {
         repeat: false
 
         onTriggered: {
-            app.slides.clearSlides();
+            if (!app.slides.beginPresentationLoad(presentationToLoad)) {
+                loadingStartupPresentation = false;
+                busyIndicator = false;
+                app.slides.pauseLayerUpdate = slideFade.running;
+                osd.message(qsTr("Could not open presentation %1").arg(presentationToLoad));
+                return;
+            }
+            syncAfterLoad.stop();
+            startAfterLoad.stop();
             restoreSlideNavigation();
             loadPresentation.start();
         }

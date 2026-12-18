@@ -22,6 +22,8 @@ MpvObject {
     // True while the initial startup file/playlist (if one is configured) is being loaded, so
     // onPlaylistModelChanged()/onPlaySectionsModelChanged() can apply the "show at startup" settings.
     property bool loadingStartupFile: false
+    property bool autoPlayPending: false
+    property bool playAfterLoad: false
 
     signal setAudio(int id)
 
@@ -37,8 +39,28 @@ MpvObject {
         playerController.slides = app.slides;
         mpv.gridToMapOnChanged();
     }
-    onEndFile: {
+    function cuePlaylistItem(index, automatic) {
+        if (index < 0 || index >= playlistModel.getPlayListSize())
+            return;
+        playItem.stop();
+        root.pause = true;
+        if (!automatic)
+            loadNotice.expectPlaylistItem(index);
+        playItem.manualLoad = !automatic;
+        autoPlayPending = automatic ? PlaylistSettings.autoPlayNext : root.autoPlay;
+        root.loadItem(index);
+        playlistModel.setPlayingVideo(index);
+    }
+
+    onPlaylistLoadFailed: path => {
+        loadNotice.expecting = false;
+        osd.message(qsTr("Could not open playlist %1").arg(path));
+    }
+    onEndFile: function(reason) {
         if (reason === "error") {
+            playAfterLoad = false;
+            autoPlayPending = false;
+            playItem.stop();
             if (playlistModel.rowCount() === 0) {
                 return;
             }
@@ -54,29 +76,13 @@ MpvObject {
         if (mpv.eofMode === 0 && playerController.rewindMediaOnEOF()) {
             mpv.performRewind();
         } else if (mpv.eofMode === 1) {
-            // Continue
-            if (playList.playlistView.count <= 1) {
+            const current = playlistModel.getPlayingVideo();
+            const count = playlistModel.getPlayListSize();
+            if (current < 0 || count === 0 || (current + 1 >= count && !PlaylistSettings.repeat)) {
+                mpv.pause = true;
                 return;
             }
-            const nextFileRow = playlistModel.getPlayingVideo() + 1;
-            if (nextFileRow < playList.playlistView.count) {
-                mpv.pause = true;
-                mpv.position = 0;
-                mpv.loadItem(nextFileRow);
-                mpv.playlistModel.setPlayingVideo(nextFileRow);
-                if (PlaylistSettings.autoPlayNext)
-                    playItem.start();
-            } else {
-                // Last file in playlist
-                if (PlaylistSettings.repeat) {
-                    mpv.pause = true;
-                    mpv.position = 0;
-                    mpv.loadItem(0);
-                    mpv.playlistModel.setPlayingVideo(0);
-                    if (PlaylistSettings.autoPlayNext)
-                        playItem.start();
-                }
-            }
+            cuePlaylistItem((current + 1) % count, true);
         }
     }
     onFadeDownTheRewind: {
@@ -87,10 +93,17 @@ MpvObject {
         loadingIndicatorParent.visible = false;
         header.audioTracks = getProperty("track-list").filter(track => track["type"] === "audio");
         mpv.pause = true;
+        // The delay starts only after the new cue is ready and the load has paused it.
+        if (playAfterLoad && playlistModel.getPlayingVideo() >= 0)
+            playItem.restart();
+        playAfterLoad = false;
         overlayImage.source = mpv.getOverlayFileUrl();
         overlayImage.opacity = (overlayImage.source !== "" ? 1 : 0);
     }
     onFileStarted: {
+        playItem.stop();
+        playAfterLoad = autoPlayPending;
+        autoPlayPending = false;
         if (playList.isYouTubePlaylist) {
             loadingIndicatorParent.visible = true;
         }
@@ -109,6 +122,7 @@ MpvObject {
         if (pause) {
             footer.playPauseButton.icon.name = "media-playback-start";
         } else {
+            playItem.stop();
             footer.playPauseButton.icon.name = "media-playback-pause";
         }
     }
@@ -177,21 +191,17 @@ MpvObject {
         interval: PlaylistSettings.autoPlayAfterTime * 1000
 
         onTriggered: {
-            mpv.pause = false;
+            if (playlistModel.getPlayingVideo() >= 0 && (manualLoad ? mpv.autoPlay : PlaylistSettings.autoPlayNext))
+                mpv.pause = false;
         }
+        property bool manualLoad: false
     }
     Connections {
         function onBackgroundVisibilityChanged() {
             root.opacity = 1 - playerController.backgroundVisibilityOnMaster();
         }
         function onLoadFromPlaylist(index) {
-            root.pause = true;
-            root.position = 0;
-            loadNotice.expectPlaylistItem(index);
-            root.loadItem(index);
-            root.playlistModel.setPlayingVideo(index);
-            if (mpv.autoPlay)
-                playItem.start();
+            root.cuePlaylistItem(index, false);
         }
         function onLoadFromSections(index) {
             if(index >= 0){
@@ -203,6 +213,9 @@ MpvObject {
             actions.playNextAction.trigger();
         }
         function onPause() {
+            playItem.stop();
+            root.playAfterLoad = false;
+            root.autoPlayPending = false;
             root.pause = true;
         }
         function onPlay() {

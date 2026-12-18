@@ -6,6 +6,7 @@
  */
 
 #include "autosave.h"
+#include "utils/jsonfile.h"
 #include "pathutils.h"
 
 #include <QCryptographicHash>
@@ -14,7 +15,6 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QRegularExpression>
-#include <QSaveFile>
 #include <QStandardPaths>
 
 namespace Autosave {
@@ -60,17 +60,8 @@ bool write(const QString &path, const QJsonDocument &doc) {
         return false;
     }
 
-    // QSaveFile, so a crash while writing leaves the previous autosave intact.
-    QSaveFile file(path);
-    if (!file.open(QIODevice::WriteOnly)) {
-        qDebug() << QStringLiteral("Failed to open autosave for writing: ") << path;
+    if (!JsonFile::save(path, doc))
         return false;
-    }
-    file.write(doc.toJson());
-    if (!file.commit()) {
-        qDebug() << QStringLiteral("Failed to write autosave: ") << path;
-        return false;
-    }
 
     const QFileInfoList all = files(QFileInfo(path).suffix());
     for (int i = maxFilesPerType; i < all.size(); i++)

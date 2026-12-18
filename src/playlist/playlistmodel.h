@@ -228,7 +228,7 @@ public:
     Q_INVOKABLE void setListFileStartTimeFromString(int i, const QString &startTime);
     Q_INVOKABLE void setListFileEndTimeFromString(int i, const QString &endTime);
     Q_INVOKABLE QString makePathRelativeTo(const QString &filePath, const QStringList &pathsToConsider);
-    Q_INVOKABLE void saveAsJSONPlaylist(const QString &path);
+    Q_INVOKABLE bool saveAsJSONPlaylist(const QString &path);
     // The playlist as saved in a *.cplaylist, with paths relative to pathsToConsider where possible.
     QJsonDocument asJSONPlaylistDocument(const QStringList &pathsToConsider);
 
@@ -240,6 +240,8 @@ Q_SIGNALS:
     void playListIsEditedChanged();
 
 private:
+    void discardOldestRemoval();
+    void insertRowItem(int row, PlayListItem *item);
     Playlist items() const;
     QString configFolder();
     Playlist m_playList;

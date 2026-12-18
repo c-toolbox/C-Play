@@ -14,6 +14,8 @@
 #include "playlistitem.h"
 #include "worker.h"
 #include "utils/autosave.h"
+#include "utils/jsonfile.h"
+#include "utils/rowmove.h"
 #include "utils/pathutils.h"
 
 #include <QCollator>
@@ -24,6 +26,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QMimeDatabase>
+#include <QSet>
 #include <QTimer>
 #include <QUrl>
 #include <KSharedConfig>
@@ -140,13 +143,18 @@ void PlaySectionsModel::setPlayingSection(int section) {
     if (!m_currentEditItem)
         return;
 
+    if (section < 0 || section >= m_currentEditItem->numberOfSections())
+        section = -1;
+    if (section == m_playingSection)
+        return;
+
     if (m_playingSection >= 0 && m_playingSection < m_currentEditItem->numberOfSections()) {
         // unset current playing section
         m_currentEditItem->setIsSectionPlaying(m_playingSection, false);
         Q_EMIT dataChanged(index(m_playingSection, 0), index(m_playingSection, 0));
     }
 
-    if (section < 0 || section >= m_currentEditItem->numberOfSections()) {
+    if (section < 0) {
         m_playingSection = -1;
         Q_EMIT playingSectionChanged();
         return;
@@ -176,6 +184,7 @@ int PlaySectionsModel::getNumberOfSections() {
 }
 
 void PlaySectionsModel::clear() {
+    const int previous = m_playingSection;
     m_playingSection = -1;
     m_removalUndo.clear();
     beginResetModel();
@@ -185,6 +194,8 @@ void PlaySectionsModel::clear() {
         Q_EMIT currentEditItemChanged();
     }
     endResetModel();
+    if (previous != -1)
+        Q_EMIT playingSectionChanged();
 }
 
 bool PlaySectionsModel::isEmpty() {
@@ -196,25 +207,32 @@ PlayListItem *PlaySectionsModel::currentEditItem() {
 }
 
 void PlaySectionsModel::setCurrentEditItem(PlayListItem *item) {
+    const int previous = m_playingSection;
     m_playingSection = -1;
     m_removalUndo.clear();
     beginResetModel();
     m_currentEditItem = item;
     Q_EMIT currentEditItemChanged();
     endResetModel();
+    if (previous != -1)
+        Q_EMIT playingSectionChanged();
 }
 
 void PlaySectionsModel::updateCurrentEditItem(PlayListItem &item) {
+    const int previous = m_playingSection;
     m_playingSection = -1;
     m_removalUndo.clear();
     beginResetModel();
     if (!m_currentEditItem) {
         m_currentEditItem = new PlayListItem(item.data());
+        m_currentEditItem->setParent(this);
     } else {
         m_currentEditItem->setData(item.data());
     }
     Q_EMIT currentEditItemChanged();
     endResetModel();
+    if (previous != -1)
+        Q_EMIT playingSectionChanged();
 }
 
 void PlaySectionsModel::setCurrentEditItemIsEdited(bool value) {
@@ -271,6 +289,7 @@ bool PlaySectionsModel::removeSections(const QList<int> &rows) {
     if (!m_currentEditItem)
         return false;
 
+    const int previous = m_playingSection;
     QList<RemovedSection> step;
     for (const int i : descendingUniqueRows(rows)) {
         if (i < 0 || i >= m_currentEditItem->numberOfSections())
@@ -279,9 +298,10 @@ bool PlaySectionsModel::removeSections(const QList<int> &rows) {
         step.append({i, m_currentEditItem->sectionTitle(i), m_currentEditItem->sectionStartTime(i),
                      m_currentEditItem->sectionEndTime(i), m_currentEditItem->sectionEOSMode(i)});
         beginRemoveRows(QModelIndex(), i, i);
-        if (m_playingSection == i) {
+        if (m_playingSection == i)
             m_playingSection = -1;
-        }
+        else if (m_playingSection > i)
+            --m_playingSection;
         m_currentEditItem->removeSection(i);
         endRemoveRows();
     }
@@ -291,6 +311,8 @@ bool PlaySectionsModel::removeSections(const QList<int> &rows) {
     m_removalUndo.append(step);
     while (m_removalUndo.size() > kMaxRemovalUndoSteps)
         m_removalUndo.removeFirst();
+    if (previous != m_playingSection)
+        Q_EMIT playingSectionChanged();
     setCurrentEditItemIsEdited(true);
     return true;
 }
@@ -299,6 +321,7 @@ bool PlaySectionsModel::undoRemove() {
     if (!m_currentEditItem || m_removalUndo.isEmpty())
         return false;
 
+    const int previous = m_playingSection;
     const QList<RemovedSection> step = m_removalUndo.takeLast();
     // Rows were removed highest first, so they are put back lowest first.
     for (auto it = step.crbegin(); it != step.crend(); ++it) {
@@ -307,8 +330,12 @@ bool PlaySectionsModel::undoRemove() {
         beginInsertRows(QModelIndex(), row, row);
         m_currentEditItem->addSection(it->title, it->startTime, it->endTime, it->eosMode);
         m_currentEditItem->moveSection(last, row);
+        if (m_playingSection >= row)
+            ++m_playingSection;
         endInsertRows();
     }
+    if (previous != m_playingSection)
+        Q_EMIT playingSectionChanged();
     setCurrentEditItemIsEdited(true);
     return true;
 }
@@ -319,6 +346,7 @@ void PlaySectionsModel::replaceSection(int i, QString name, QString startTime, Q
 
     beginResetModel();
     m_currentEditItem->replaceSection(i, name, startTime, endTime, eosMode);
+    m_currentEditItem->setIsSectionPlaying(i, i == m_playingSection);
     endResetModel();
     setCurrentEditItemIsEdited(true);
 }
@@ -337,39 +365,21 @@ void PlaySectionsModel::moveSection(int i, int t) {
         return;
     }
 
+    const int previous = m_playingSection;
     m_currentEditItem->moveSection(i, t);
+    m_playingSection = ModelUtils::rowAfterMove(previous, i, t);
     endMoveRows();
+    if (previous != m_playingSection)
+        Q_EMIT playingSectionChanged();
     setCurrentEditItemIsEdited(true);
 }
 
 void PlaySectionsModel::moveSectionUp(int i) {
-    if (!m_currentEditItem)
-        return;
-
-    if (i <= 0 || i >= m_currentEditItem->numberOfSections())
-        return;
-
-    if (!beginMoveRows(QModelIndex(), i, i, QModelIndex(), i - 1))
-        return;
-
-    m_currentEditItem->moveSection(i, i - 1);
-    endMoveRows();
-    setCurrentEditItemIsEdited(true);
+    moveSection(i, i - 1);
 }
 
 void PlaySectionsModel::moveSectionDown(int i) {
-    if (!m_currentEditItem)
-        return;
-
-    if (i < 0 || i >= (m_currentEditItem->numberOfSections() - 1))
-        return;
-
-    if (!beginMoveRows(QModelIndex(), i + 1, i + 1, QModelIndex(), i))
-        return;
-
-    m_currentEditItem->moveSection(i, i + 1);
-    endMoveRows();
-    setCurrentEditItemIsEdited(true);
+    moveSection(i, i + 1);
 }
 
 QString PlaySectionsModel::sectionTitle(int i) const {
@@ -633,11 +643,39 @@ Playlist PlayListModel::getPlayList() const {
     return m_playList;
 }
 
+void PlayListModel::discardOldestRemoval() {
+    const auto step = m_removalUndo.takeFirst();
+    for (const auto &removed : step) {
+        auto *item = removed.second.data();
+        if (item && item->parent() == this && !m_playList.contains(item))
+            item->deleteLater();
+    }
+}
+
 void PlayListModel::setPlayList(const Playlist &playList) {
-    m_removalUndo.clear();
+    const int previous = m_playingVideo;
     beginResetModel();
+    const Playlist old = m_playList;
     m_playList = playList;
+    m_playingVideo = -1;
+    QSet<PlayListItem *> retained;
+    for (const auto &item : m_playList) {
+        if (!item)
+            continue;
+        if (!item->parent())
+            item->setParent(this);
+        item->setIsPlaying(false);
+        retained.insert(item.data());
+    }
+    while (!m_removalUndo.isEmpty())
+        discardOldestRemoval();
+    for (const auto &item : old) {
+        if (item && item->parent() == this && !retained.contains(item.data()))
+            item->deleteLater();
+    }
     endResetModel();
+    if (previous != -1)
+        Q_EMIT playingVideoChanged();
     setPlayListIsEdited(false);
 }
 
@@ -697,14 +735,9 @@ int PlayListModel::getPlayingVideo() const {
 }
 
 void PlayListModel::clear() {
-    m_playingVideo = -1;
-    m_removalUndo.clear();
-    qDeleteAll(m_playList);
-    beginResetModel();
-    m_playList.clear();
-    m_playListName = QStringLiteral("");
-    m_playListPath = QStringLiteral("");
-    endResetModel();
+    m_playListName.clear();
+    m_playListPath.clear();
+    setPlayList({});
 }
 
 QString PlayListModel::getPath(int i) {
@@ -719,22 +752,30 @@ int PlayListModel::getPlayListSize() const {
 }
 
 void PlayListModel::addItem(PlayListItem *item) {
-    beginInsertRows(QModelIndex(), m_playList.size(), m_playList.size());
-    m_playList.append(QPointer<PlayListItem>(item));
-    endInsertRows();
-    setPlayListIsEdited(true);
+    insertItem(m_playList.size(), item);
 }
 
 int PlayListModel::insertItem(int i, PlayListItem *item) {
+    if (!item)
+        return -1;
+    if (!item->parent())
+        item->setParent(this);
     if (i < 0 || i > m_playList.size())
         i = m_playList.size();
-    beginInsertRows(QModelIndex(), i, i);
-    m_playList.insert(i, QPointer<PlayListItem>(item));
-    if (m_playingVideo >= i)
-        m_playingVideo += 1;
-    endInsertRows();
+    const int previous = m_playingVideo;
+    insertRowItem(i, item);
+    if (previous != m_playingVideo)
+        Q_EMIT playingVideoChanged();
     setPlayListIsEdited(true);
     return i;
+}
+
+void PlayListModel::insertRowItem(int row, PlayListItem *item) {
+    beginInsertRows(QModelIndex(), row, row);
+    m_playList.insert(row, item);
+    if (m_playingVideo >= row)
+        ++m_playingVideo;
+    endInsertRows();
 }
 
 QPointer<PlayListItem> PlayListModel::getItem(int i) {
@@ -749,12 +790,15 @@ void PlayListModel::removeItem(int i) {
 }
 
 bool PlayListModel::removeItems(const QList<int> &rows) {
+    const int previous = m_playingVideo;
     QList<QPair<int, QPointer<PlayListItem>>> step;
     for (const int i : descendingUniqueRows(rows)) {
         if (i < 0 || i >= m_playList.size())
             continue;
         step.append({i, m_playList[i]});
         beginRemoveRows(QModelIndex(), i, i);
+        if (m_playingVideo == i && m_playList[i])
+            m_playList[i]->setIsPlaying(false);
         m_playList.removeAt(i);
         if (m_playingVideo == i)
             m_playingVideo = -1;
@@ -767,7 +811,9 @@ bool PlayListModel::removeItems(const QList<int> &rows) {
 
     m_removalUndo.append(step);
     while (m_removalUndo.size() > kMaxRemovalUndoSteps)
-        m_removalUndo.removeFirst();
+        discardOldestRemoval();
+    if (previous != m_playingVideo)
+        Q_EMIT playingVideoChanged();
     setPlayListIsEdited(true);
     return true;
 }
@@ -775,16 +821,21 @@ bool PlayListModel::removeItems(const QList<int> &rows) {
 bool PlayListModel::undoRemove() {
     while (!m_removalUndo.isEmpty()) {
         const QList<QPair<int, QPointer<PlayListItem>>> step = m_removalUndo.takeLast();
+        const int previous = m_playingVideo;
         bool restored = false;
         // Rows were removed highest first, so they are put back lowest first.
         for (auto it = step.crbegin(); it != step.crend(); ++it) {
             if (!it->second)
                 continue;
-            insertItem(it->first, it->second);
+            insertRowItem(std::min(it->first, getPlayListSize()), it->second);
             restored = true;
         }
-        if (restored)
+        if (restored) {
+            if (previous != m_playingVideo)
+                Q_EMIT playingVideoChanged();
+            setPlayListIsEdited(true);
             return true;
+        }
     }
     return false;
 }
@@ -795,41 +846,21 @@ void PlayListModel::moveItem(int i, int t) {
     int destinationRow = (t > i) ? (t + 1) : t;
     if (!beginMoveRows(QModelIndex(), i, i, QModelIndex(), destinationRow))
         return;
+    const int previous = m_playingVideo;
     m_playList.move(i, t);
-    if (m_playingVideo == i)
-        m_playingVideo = t;
-    else if (m_playingVideo == t)
-        m_playingVideo = i;
+    m_playingVideo = ModelUtils::rowAfterMove(previous, i, t);
     endMoveRows();
+    if (previous != m_playingVideo)
+        Q_EMIT playingVideoChanged();
     setPlayListIsEdited(true);
 }
 
 void PlayListModel::moveItemUp(int i) {
-    if (i < 1)
-        return;
-    if (!beginMoveRows(QModelIndex(), i, i, QModelIndex(), i - 1))
-        return;
-    m_playList.move(i, i - 1);
-    if (m_playingVideo == i)
-        m_playingVideo -= 1;
-    else if (m_playingVideo == i - 1)
-        m_playingVideo = i;
-    endMoveRows();
-    setPlayListIsEdited(true);
+    moveItem(i, i - 1);
 }
 
 void PlayListModel::moveItemDown(int i) {
-    if (i < 0 || i == (m_playList.size() - 1))
-        return;
-    if (!beginMoveRows(QModelIndex(), i + 1, i + 1, QModelIndex(), i))
-        return;
-    m_playList.move(i, i + 1);
-    if (m_playingVideo == i)
-        m_playingVideo += 1;
-    else if (m_playingVideo == i + 1)
-        m_playingVideo = i;
-    endMoveRows();
-    setPlayListIsEdited(true);
+    moveItem(i, i + 1);
 }
 
 void PlayListModel::updateItem(int i) {
@@ -855,11 +886,15 @@ bool PlayListModel::getPlayListIsEdited() {
 }
 
 void PlayListModel::setPlayingVideo(int playingVideo) {
+    if (playingVideo < 0 || playingVideo >= m_playList.size() || !m_playList[playingVideo])
+        playingVideo = -1;
+    if (playingVideo == m_playingVideo)
+        return;
     if (m_playingVideo >= 0 && m_playingVideo < m_playList.size() && m_playList[m_playingVideo]) {
         m_playList[m_playingVideo]->setIsPlaying(false);
         Q_EMIT dataChanged(index(m_playingVideo, 0), index(m_playingVideo, 0), {PlayingRole});
     }
-    if (playingVideo < 0 || playingVideo >= m_playList.size() || !m_playList[playingVideo]) {
+    if (playingVideo < 0) {
         m_playingVideo = -1;
         Q_EMIT playingVideoChanged();
         return;
@@ -1226,7 +1261,7 @@ QJsonDocument PlayListModel::asJSONPlaylistDocument(const QStringList &pathsToCo
     return doc;
 }
 
-void PlayListModel::saveAsJSONPlaylist(const QString &path) {
+bool PlayListModel::saveAsJSONPlaylist(const QString &path) {
     QString fileToSave = PathUtils::toLocalPath(path);
     QFileInfo fileToSaveInfo(fileToSave);
 
@@ -1236,20 +1271,13 @@ void PlayListModel::saveAsJSONPlaylist(const QString &path) {
 
     QJsonDocument doc = asJSONPlaylistDocument(pathsToConsider);
 
-    QFile jsonFile(fileToSave);
-    if(jsonFile.open(QFile::WriteOnly)) {
-        jsonFile.write(doc.toJson());
-        jsonFile.close();
+    if (!JsonFile::save(fileToSave, doc))
+        return false;
 
-        QFileInfo fileInfo(jsonFile);
-        setPlayListName(fileInfo.baseName());
-        // The next save suggests this file.
-        setPlayListPath(fileInfo.absoluteFilePath());
-    } else {
-        qDebug() << QStringLiteral("Failed to open C-play file ") << fileToSave;
-    }
-
+    setPlayListName(fileToSaveInfo.baseName());
+    setPlayListPath(fileToSaveInfo.absoluteFilePath());
     setPlayListIsEdited(false);
+    return true;
 }
 
 void PlayListModel::autosave() {

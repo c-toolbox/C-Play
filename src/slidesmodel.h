@@ -270,8 +270,10 @@ public:
     std::string getSlidesAsFormattedString(size_t charsPerItem = 18) const;
 
     Q_INVOKABLE QString makePathRelativeTo(const QString &filePath, const QStringList &pathsToConsider);
-    Q_INVOKABLE void loadFromJSONFile(const QString &path);
-    Q_INVOKABLE void saveAsJSONFile(const QString &path);
+    Q_INVOKABLE bool loadFromJSONFile(const QString &path);
+    Q_INVOKABLE bool beginPresentationLoad(const QString &path);
+    Q_INVOKABLE void finishPresentationLoad();
+    Q_INVOKABLE bool saveAsJSONFile(const QString &path);
     // The presentation as saved in a *.cplaypres, with paths relative to pathsToConsider where possible.
     QJsonDocument asJSONDocument(const QStringList &pathsToConsider);
     // Writes the thumbnail of the slide to its file in the thumbnail folder of the presentation.
@@ -455,6 +457,8 @@ private:
     bool m_movePoseUpdatePending = false;
     QString m_slidesName;
     QString m_slidesPath;
+    QJsonDocument m_pendingPresentation;
+    QString m_pendingPresentationPath;
     QTimer* m_clearCopyTimer;
     // Started by an edit, writes the autosave of the presentation (see utils/autosave.h).
     QTimer* m_autosaveTimer;

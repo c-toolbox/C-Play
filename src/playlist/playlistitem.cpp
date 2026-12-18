@@ -12,6 +12,7 @@
 #include "layers/baselayer.h"
 #include "utils/fisheyecrop.h"
 #include "utils/pathutils.h"
+#include "utils/jsonfile.h"
 #include "utils/textencoding.h"
 #include <algorithm>
 
@@ -725,7 +726,7 @@ QJsonDocument PlayListItem::asJSONPlayFileDocument(const QStringList &pathsToCon
     return doc;
 }
 
-void PlayListItem::saveAsJSONPlayFile(const QString &path) const {
+bool PlayListItem::saveAsJSONPlayFile(const QString &path) const {
     QString fileToSave = PathUtils::toLocalPath(path);
     QFileInfo fileToSaveInfo(fileToSave);
 
@@ -733,15 +734,7 @@ void PlayListItem::saveAsJSONPlayFile(const QString &path) const {
     pathsToConsider.append(LocationSettings::cPlayMediaLocation());
     pathsToConsider.append(fileToSaveInfo.absoluteDir().absolutePath());
 
-    QJsonDocument doc = asJSONPlayFileDocument(pathsToConsider);
-
-    QFile jsonFile(fileToSave);
-    if(!jsonFile.open(QFile::WriteOnly)) {
-        qDebug() << QStringLiteral("Failed to open C-play file ") << fileToSave;
-        return;
-    }
-    jsonFile.write(doc.toJson());
-    jsonFile.close();
+    return JsonFile::save(fileToSave, asJSONPlayFileDocument(pathsToConsider));
 }
 
 void PlayListItem::asJSON(QJsonObject& obj) {
@@ -956,11 +949,8 @@ void PlayListItem::loadJSONPlayfile() {
         qDebug() << QStringLiteral("Failed to open C-play file ") << filePath();
         return;
     }
-    QByteArray fileContent = f.readAll();
-    f.close();
-
-    QJsonDocument doc = QJsonDocument::fromJson(TextEncoding::toUtf8(fileContent));
-    if (doc.isNull()) {
+    const auto doc = QJsonDocument::fromJson(TextEncoding::toUtf8(f.readAll()));
+    if (!doc.isObject() || f.error() != QFileDevice::NoError) {
         qDebug() << QStringLiteral("Parsing C-play file failed: ") << filePath();
         return;
     }
@@ -972,6 +962,24 @@ void PlayListItem::loadJSONPlayfile() {
     fileSearchPaths.append(LocationSettings::cPlayMediaLocation());
     fileSearchPaths.append(LocationSettings::cPlayFileLocation());
     fileSearchPaths.append(LocationSettings::univiewVideoLocation());
+
+    // A re-read replaces file-derived fields, including optional keys that were
+    // removed. Keep playlist overrides, the item's identity and playing state.
+    m_data.m_mediaFile = filePath();
+    m_data.m_mediaTitle.clear();
+    m_data.m_duration = 0.0;
+    m_data.m_separateAudioFile.clear();
+    m_data.m_separateOverlayFile.clear();
+    m_data.m_gridToMapOn = -1;
+    m_data.m_stereoVideo = -1;
+    m_data.m_rotateX = m_data.m_rotateY = m_data.m_rotateZ = 0.0;
+    m_data.m_saveOrientation = false;
+    m_data.m_planePlacement = {};
+    m_data.m_savePlanePlacement = false;
+    m_data.m_fisheyeCrop = {};
+    m_data.m_multivideoConfigFile.clear();
+    m_data.m_useMultivideoConfig = false;
+    m_data.m_sections.clear();
 
     if (obj.contains(QStringLiteral("video"))) {
         QString videoFile = obj.value(QStringLiteral("video")).toString();
@@ -1079,7 +1087,6 @@ void PlayListItem::loadJSONPlayfile() {
     }
 
     if (obj.contains(QStringLiteral("video_sections"))) {
-        m_data.m_sections.clear();
         QJsonValue value = obj.value(QStringLiteral("video_sections"));
         QJsonArray array = value.toArray();
         for (auto v : array) {

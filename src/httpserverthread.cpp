@@ -6,6 +6,7 @@
  */
 
 #include "httpserverthread.h"
+#include "utils/controlnumbers.h"
 #include <cmath>
 #include "mpvobject.h"
 #include "playbacksettings.h"
@@ -42,6 +43,14 @@
 #include <optional>
 
 #pragma warning(disable : 4996)
+
+using ControlNumbers::stringToDouble;
+using ControlNumbers::stringToInt;
+
+static void badRequest(httplib::Response &response, const std::string &message) {
+    response.status = 400;
+    response.set_content(message, "text/plain");
+}
 
 std::string formatTime(double timeInSeconds, std::string format = "hh:mm:ss/zz") {
     QTime t(0, 0, 0);
@@ -178,7 +187,10 @@ void HttpServerThread::setupHttpServer() {
         svr.Get("/position", positionGetHandler);
         registerPost("/position", [this, positionGetHandler](const httplib::Request &req, httplib::Response &res) {
             if (req.has_param("set")) {
-                setPositionFromStr(req.get_param_value("set"));
+                double value = 0;
+                if (!stringToDouble(req.get_param_value("set"), value) || value < 0)
+                    return badRequest(res, "Expected non-negative seconds");
+                Q_EMIT setPosition(value);
             }
             positionGetHandler(req, res);
         });
@@ -198,10 +210,10 @@ void HttpServerThread::setupHttpServer() {
                         res.set_content("Seeking " + req.get_param_value("time") + " s", "text/plain");
                     }
                 } else {
-                    res.set_content("Supply parameter time with a positive or negative value (in seconds)", "text/plain");
+                    badRequest(res, "Supply parameter time with a positive or negative value (in seconds)");
                 }
             } else {
-                res.set_content("Supply parameter time with a positive or negative value (in seconds)", "text/plain");
+                badRequest(res, "Supply parameter time with a positive or negative value (in seconds)");
             }
         });
 
@@ -256,10 +268,10 @@ void HttpServerThread::setupHttpServer() {
                         Q_EMIT setAutoPlay(false);
                         res.set_content("Auto-play is Off", "text/plain");
                     } else {
-                        res.set_content("Supply parameter on with value 0 or 1", "text/plain");
+                        badRequest(res, "Supply parameter on with value 0 or 1");
                     }
                 } else {
-                    res.set_content("Supply parameter on with value 0 or 1", "text/plain");
+                    badRequest(res, "Supply parameter on with value 0 or 1");
                 }
             } else {
                 autoPlayGetHandler(req, res);
@@ -276,7 +288,10 @@ void HttpServerThread::setupHttpServer() {
         svr.Get("/speed", speedGetHandler);
         registerPost("/speed", [this, speedGetHandler](const httplib::Request& req, httplib::Response& res) {
             if (req.has_param("factor")) {
-                setSpeedFromStr(req.get_param_value("factor"));
+                double value = 0;
+                if (!stringToDouble(req.get_param_value("factor"), value) || value < 0.01 || value > 100)
+                    return badRequest(res, "Expected speed factor from 0.01 to 100");
+                Q_EMIT setSpeed(value);
             }
             speedGetHandler(req, res);
         });
@@ -291,7 +306,10 @@ void HttpServerThread::setupHttpServer() {
         svr.Get("/volume", volumeGetHandler);
         registerPost("/volume", [this, volumeGetHandler](const httplib::Request &req, httplib::Response &res) {
             if (req.has_param("level")) {
-                setVolumeFromStr(req.get_param_value("level"));
+                int value = 0;
+                if (!stringToInt(req.get_param_value("level"), value) || value < 0 || value > 100)
+                    return badRequest(res, "Expected volume level from 0 to 100");
+                Q_EMIT setVolume(value);
             }
             volumeGetHandler(req, res);
         });
@@ -338,7 +356,10 @@ void HttpServerThread::setupHttpServer() {
         registerPost("/sync_image_volume_fade", [this, syncImageVolumeFadeGetHandler](const httplib::Request &req, httplib::Response &res) {
             if (req.has_param("value")) {
                 std::string valueStr = req.get_param_value("value");
-                setSyncImageFadingFromStr(valueStr);
+                int value = 0;
+                if (!stringToInt(valueStr, value) || (value != 0 && value != 1))
+                    return badRequest(res, "Expected sync value 0 or 1");
+                Q_EMIT setSyncVolumeVisibilityFading(value == 1);
                 res.set_content("Setting syncImageVolumeFade to " + valueStr, "text/plain");
             } else {
                 syncImageVolumeFadeGetHandler(req, res);
@@ -399,10 +420,10 @@ void HttpServerThread::setupHttpServer() {
                         Q_EMIT setBackgroundVisibility(0.f);
                         res.set_content("Background image is Off", "text/plain");
                     } else {
-                        res.set_content("Supply parameter on with value 0 or 1", "text/plain");
+                        badRequest(res, "Supply parameter on with value 0 or 1");
                     }
                 } else {
-                    res.set_content("Supply parameter on with value 0 or 1", "text/plain");
+                    badRequest(res, "Supply parameter on with value 0 or 1");
                 }
             } else {
                 backgroundImageGetHandler(req, res);
@@ -428,7 +449,7 @@ void HttpServerThread::setupHttpServer() {
                     Q_EMIT setBackgroundMode(1);
                     res.set_content("Background mode is color", "text/plain");
                 } else {
-                    res.set_content("Supply parameter mode with value 0 (image) or 1 (color)", "text/plain");
+                    badRequest(res, "Supply parameter mode with value 0 (image) or 1 (color)");
                 }
             } else {
                 backgroundModeGetHandler(req, res);
@@ -456,7 +477,7 @@ void HttpServerThread::setupHttpServer() {
                     Q_EMIT setBackgroundColor(hex);
                     res.set_content("Background color is " + hex.toStdString(), "text/plain");
                 } else {
-                    res.set_content("Supply parameter color as RRGGBB, e.g. color=1a2b3c", "text/plain");
+                    badRequest(res, "Supply parameter color as RRGGBB, e.g. color=1a2b3c");
                 }
             } else {
                 backgroundColorGetHandler(req, res);
@@ -509,10 +530,10 @@ void HttpServerThread::setupHttpServer() {
                         Q_EMIT setForegroundVisibility(0.f);
                         res.set_content("Foreground image is Off", "text/plain");
                     } else {
-                        res.set_content("Supply parameter on with value 0 or 1", "text/plain");
+                        badRequest(res, "Supply parameter on with value 0 or 1");
                     }
                 } else {
-                    res.set_content("Supply parameter on with value 0 or 1", "text/plain");
+                    badRequest(res, "Supply parameter on with value 0 or 1");
                 }
             } else {
                 foregroundImageGetHandler(req, res);
@@ -572,7 +593,10 @@ void HttpServerThread::setupHttpServer() {
         svr.Get("/view_mode", viewModeGetHandler);
         registerPost("/view_mode", [this, viewModeGetHandler](const httplib::Request &req, httplib::Response &res) {
             if (req.has_param("mode")) {
-                setViewModeFromStr(req.get_param_value("mode"));
+                int value = 0;
+                if (!stringToInt(req.get_param_value("mode"), value) || value < 0 || value > 1)
+                    return badRequest(res, "Expected view mode 0 or 1");
+                Q_EMIT setViewMode(value);
             }
             viewModeGetHandler(req, res);
         });
@@ -608,13 +632,13 @@ void HttpServerThread::setupHttpServer() {
         registerPost("/playing_in_audiotracks", playingInAudiotracksHandler);
 
         registerPost("/load_from_audiotracks", [this](const httplib::Request &req, httplib::Response &res) {
-            if (req.has_param("index")) {
-                std::string indexStr = req.get_param_value("index");
-                res.set_content(LoadIndexFromAudioTracks(indexStr), "text/plain");
-            }
-            else {
-                res.set_content("Missing index parameter", "text/plain");
-            }
+            const auto model = m_mpv ? m_mpv->audioTracksModel() : nullptr;
+            int index = -1;
+            if (!model || !req.has_param("index") || !stringToInt(req.get_param_value("index"), index)
+                || index < 0 || index >= model->countTracks())
+                return badRequest(res, "Missing or invalid index");
+            Q_EMIT loadFromAudioTracks(index);
+            res.set_content("Loading audio track with index: " + std::to_string(index), "text/plain");
         });
 
         auto playlistHandler = [this](const httplib::Request &req, httplib::Response &res) {
@@ -634,13 +658,13 @@ void HttpServerThread::setupHttpServer() {
         registerPost("/playing_in_playlist", playingInPlaylistHandler);
 
         registerPost("/load_from_playlist", [this](const httplib::Request &req, httplib::Response &res) {
-            if (req.has_param("index")) {
-                std::string indexStr = req.get_param_value("index");
-                res.set_content(LoadIndexFromPlaylist(indexStr), "text/plain");
-            }
-            else {
-                res.set_content("Missing index parameter", "text/plain");
-            }
+            const auto model = m_mpv ? m_mpv->getPlayListModel() : nullptr;
+            int index = -1;
+            if (!model || !req.has_param("index") || !stringToInt(req.get_param_value("index"), index)
+                || index < 0 || index >= model->getPlayListSize())
+                return badRequest(res, "Missing or invalid index");
+            Q_EMIT loadFromPlaylist(index);
+            res.set_content("Loading media with index: " + std::to_string(index), "text/plain");
         });
 
         auto sectionsHandler = [this](const httplib::Request &req, httplib::Response &res) {
@@ -660,13 +684,13 @@ void HttpServerThread::setupHttpServer() {
         registerPost("/playing_in_sections", playingInSectionsHandler);
 
         registerPost("/load_from_sections", [this](const httplib::Request &req, httplib::Response &res) {
-            if (req.has_param("index")) {
-                std::string indexStr = req.get_param_value("index");
-                res.set_content(LoadIndexFromSections(indexStr), "text/plain");
-            }
-            else {
-                res.set_content("Missing index parameter", "text/plain");
-            }
+            const auto model = m_mpv ? m_mpv->getPlaySectionsModel() : nullptr;
+            int index = -1;
+            if (!model || !req.has_param("index") || !stringToInt(req.get_param_value("index"), index)
+                || index < -1 || index >= model->getNumberOfSections())
+                return badRequest(res, "Missing or invalid index");
+            Q_EMIT loadFromSections(index);
+            res.set_content("Loading section with index: " + std::to_string(index), "text/plain");
         });
 
         auto sectionStartTimeHandler = [this](const httplib::Request &req, httplib::Response &res) {
@@ -766,13 +790,13 @@ void HttpServerThread::setupHttpServer() {
                         Q_EMIT spinPitchUp(false);
                         res.set_content("Pitch Up is Off", "text/plain");
                     } else {
-                        res.set_content("Supply parameter on with value 0 or 1", "text/plain");
+                        badRequest(res, "Supply parameter on with value 0 or 1");
                     }
                 } else {
-                    res.set_content("Supply parameter on with value 0 or 1", "text/plain");
+                    badRequest(res, "Supply parameter on with value 0 or 1");
                 }
             } else {
-                res.set_content("Supply parameter on with value 0 or 1", "text/plain");
+                badRequest(res, "Supply parameter on with value 0 or 1");
             }
         });
 
@@ -787,13 +811,13 @@ void HttpServerThread::setupHttpServer() {
                         Q_EMIT spinPitchDown(false);
                         res.set_content("Pitch Down is Off", "text/plain");
                     } else {
-                        res.set_content("Supply parameter on with value 0 or 1", "text/plain");
+                        badRequest(res, "Supply parameter on with value 0 or 1");
                     }
                 } else {
-                    res.set_content("Supply parameter on with value 0 or 1", "text/plain");
+                    badRequest(res, "Supply parameter on with value 0 or 1");
                 }
             } else {
-                res.set_content("Supply parameter on with value 0 or 1", "text/plain");
+                badRequest(res, "Supply parameter on with value 0 or 1");
             }
         });
 
@@ -808,13 +832,13 @@ void HttpServerThread::setupHttpServer() {
                         Q_EMIT spinYawLeft(false);
                         res.set_content("Yaw Left is Off", "text/plain");
                     } else {
-                        res.set_content("Supply parameter on with value 0 or 1", "text/plain");
+                        badRequest(res, "Supply parameter on with value 0 or 1");
                     }
                 } else {
-                    res.set_content("Supply parameter on with value 0 or 1", "text/plain");
+                    badRequest(res, "Supply parameter on with value 0 or 1");
                 }
             } else {
-                res.set_content("Supply parameter on with value 0 or 1", "text/plain");
+                badRequest(res, "Supply parameter on with value 0 or 1");
             }
         });
 
@@ -829,13 +853,13 @@ void HttpServerThread::setupHttpServer() {
                         Q_EMIT spinYawRight(false);
                         res.set_content("Yaw Right is Off", "text/plain");
                     } else {
-                        res.set_content("Supply parameter on with value 0 or 1", "text/plain");
+                        badRequest(res, "Supply parameter on with value 0 or 1");
                     }
                 } else {
-                    res.set_content("Supply parameter on with value 0 or 1", "text/plain");
+                    badRequest(res, "Supply parameter on with value 0 or 1");
                 }
             } else {
-                res.set_content("Supply parameter on with value 0 or 1", "text/plain");
+                badRequest(res, "Supply parameter on with value 0 or 1");
             }
         });
 
@@ -850,13 +874,13 @@ void HttpServerThread::setupHttpServer() {
                         Q_EMIT spinRollCCW(false);
                         res.set_content("Roll CCW is Off", "text/plain");
                     } else {
-                        res.set_content("Supply parameter on with value 0 or 1", "text/plain");
+                        badRequest(res, "Supply parameter on with value 0 or 1");
                     }
                 } else {
-                    res.set_content("Supply parameter on with value 0 or 1", "text/plain");
+                    badRequest(res, "Supply parameter on with value 0 or 1");
                 }
             } else {
-                res.set_content("Supply parameter on with value 0 or 1", "text/plain");
+                badRequest(res, "Supply parameter on with value 0 or 1");
             }
         });
 
@@ -871,13 +895,13 @@ void HttpServerThread::setupHttpServer() {
                         Q_EMIT spinRollCW(false);
                         res.set_content("Roll CW is Off", "text/plain");
                     } else {
-                        res.set_content("Supply parameter on with value 0 or 1", "text/plain");
+                        badRequest(res, "Supply parameter on with value 0 or 1");
                     }
                 } else {
-                    res.set_content("Supply parameter on with value 0 or 1", "text/plain");
+                    badRequest(res, "Supply parameter on with value 0 or 1");
                 }
             } else {
-                res.set_content("Supply parameter on with value 0 or 1", "text/plain");
+                badRequest(res, "Supply parameter on with value 0 or 1");
             }
         });
 
@@ -976,7 +1000,7 @@ void HttpServerThread::setupHttpServer() {
             res.set_content(lm ? (lm->slideSkipped() ? "1" : "0") : error, "text/plain");
         };
         svr.Get("/slide_skipped", slideSkippedGetHandler);
-        registerPost("/slide_skipped", [this, slideFromRequest, setSlideSkippedQueued, slideSkippedGetHandler](const httplib::Request& req, httplib::Response& res) {
+        registerPost("/slide_skipped", [slideFromRequest, setSlideSkippedQueued, slideSkippedGetHandler](const httplib::Request& req, httplib::Response& res) {
             if (!req.has_param("on")) {
                 slideSkippedGetHandler(req, res);
                 return;
@@ -984,12 +1008,12 @@ void HttpServerThread::setupHttpServer() {
             std::string error;
             LayersModel* lm = slideFromRequest(req, error);
             if (!lm) {
-                res.set_content(error, "text/plain");
+                badRequest(res, error);
                 return;
             }
             int value = -1;
             if (!stringToInt(req.get_param_value("on"), value) || (value != 0 && value != 1)) {
-                res.set_content("Supply parameter on with value 0 or 1", "text/plain");
+                badRequest(res, "Supply parameter on with value 0 or 1");
                 return;
             }
             setSlideSkippedQueued(lm, value == 1);
@@ -999,7 +1023,7 @@ void HttpServerThread::setupHttpServer() {
             std::string error;
             LayersModel* lm = slideFromRequest(req, error);
             if (!lm) {
-                res.set_content(error, "text/plain");
+                badRequest(res, error);
                 return;
             }
             const bool skipped = !lm->slideSkipped();
@@ -1013,7 +1037,7 @@ void HttpServerThread::setupHttpServer() {
             res.set_content(lm ? std::to_string(lm->slideVolume()) : error, "text/plain");
         };
         svr.Get("/slide_volume", slideVolumeGetHandler);
-        registerPost("/slide_volume", [this, slideFromRequest, slideVolumeGetHandler](const httplib::Request& req, httplib::Response& res) {
+        registerPost("/slide_volume", [slideFromRequest, slideVolumeGetHandler](const httplib::Request& req, httplib::Response& res) {
             if (!req.has_param("level")) {
                 slideVolumeGetHandler(req, res);
                 return;
@@ -1021,12 +1045,12 @@ void HttpServerThread::setupHttpServer() {
             std::string error;
             LayersModel* lm = slideFromRequest(req, error);
             if (!lm) {
-                res.set_content(error, "text/plain");
+                badRequest(res, error);
                 return;
             }
             int level = -1;
             if (!stringToInt(req.get_param_value("level"), level) || level < 0 || level > 100) {
-                res.set_content("Supply parameter level with value 0-100", "text/plain");
+                badRequest(res, "Supply parameter level with value 0-100");
                 return;
             }
             lm->setSlideVolume(level);
@@ -1037,7 +1061,7 @@ void HttpServerThread::setupHttpServer() {
                 std::string error;
                 LayersModel* lm = slideFromRequest(req, error);
                 if (!lm) {
-                    res.set_content(error, "text/plain");
+                    badRequest(res, error);
                     return;
                 }
                 lm->fadeSlideVolume(up);
@@ -1071,23 +1095,23 @@ void HttpServerThread::setupHttpServer() {
         registerPost("/slides_reset_to_start", resetSlidesToStartHandler);
         
         registerPost("/select_from_slides", [this](const httplib::Request& req, httplib::Response& res) {
-            if (req.has_param("index")) {
-                std::string indexStr = req.get_param_value("index");
-                res.set_content(SelectIndexFromSlides(indexStr), "text/plain");
-            }
-            else {
-                res.set_content("Missing index parameter", "text/plain");
-            }
+            const auto model = m_slidesModel;
+            int index = -1;
+            if (!model || !req.has_param("index") || !stringToInt(req.get_param_value("index"), index)
+                || index < 0 || index >= model->numberOfSlides())
+                return badRequest(res, "Missing or invalid index");
+            Q_EMIT selectFromSlides(index);
+            res.set_content("Selecting slide with index: " + std::to_string(index), "text/plain");
         });
 
         registerPost("/load_from_slides", [this](const httplib::Request& req, httplib::Response& res) {
-            if (req.has_param("index")) {
-                std::string indexStr = req.get_param_value("index");
-                res.set_content(LoadIndexFromSlides(indexStr), "text/plain");
-            }
-            else {
-                res.set_content("Missing index parameter", "text/plain");
-            }
+            const auto model = m_slidesModel;
+            int index = -1;
+            if (!model || !req.has_param("index") || !stringToInt(req.get_param_value("index"), index)
+                || index < 0 || index >= model->numberOfSlides())
+                return badRequest(res, "Missing or invalid index");
+            Q_EMIT loadFromSlides(index);
+            res.set_content("Loading slide with index: " + std::to_string(index), "text/plain");
         });
 
         auto layersHandler = [this](const httplib::Request& req, httplib::Response& res) {
@@ -1106,7 +1130,7 @@ void HttpServerThread::setupHttpServer() {
                     res.set_content(getLayerItems(index, charsPerItem), "text/plain");
                 }
                 else {
-                    res.set_content("Could not interpret index parameter", "text/plain");
+                    badRequest(res, "Could not interpret index parameter");
                 }
             }
             else {
@@ -1157,15 +1181,15 @@ void HttpServerThread::setupHttpServer() {
             int layerIdx = -1;
             std::shared_ptr<BaseLayer> layer;
             res.set_content(getLayerFromRequest(req, layerModel, layerIdx, layer), "text/plain");
-            if (layer) {
+            if (!layer)
+                res.status = 400;
+            else {
                 if (req.has_param("level")) {
                     int volumeLevel = 0;
-                    if (stringToInt(req.get_param_value("level"), volumeLevel)) {
-                        if (volumeLevel >= 0 && volumeLevel <= 100) {
-                            layer->setVolume(volumeLevel);
-                            if (layerModel) layerModel->updateLayerRow(layer.get());
-                        }
-                    }
+                    if (!stringToInt(req.get_param_value("level"), volumeLevel) || volumeLevel < 0 || volumeLevel > 100)
+                        return badRequest(res, "Expected level from 0 to 100");
+                    layer->setVolume(volumeLevel);
+                    if (layerModel) layerModel->updateLayerRow(layer.get());
                 }
                 res.set_content(std::to_string(layer->volume()), "text/plain");
             }
@@ -1186,15 +1210,15 @@ void HttpServerThread::setupHttpServer() {
             int layerIdx = -1;
             std::shared_ptr<BaseLayer> layer;
             res.set_content(getLayerFromRequest(req, layerModel, layerIdx, layer), "text/plain");
-            if (layer) {
+            if (!layer)
+                res.status = 400;
+            else {
                 if (req.has_param("value")) {
                     int value = 0;
-                    if (stringToInt(req.get_param_value("value"), value)) {
-                        if (value >= 0 && value <= 100) {
-                            layer->setAlpha(static_cast<float>(value) * 0.01f);
-                            if (layerModel) layerModel->updateLayerRow(layer.get());
-                        }
-                    }
+                    if (!stringToInt(req.get_param_value("value"), value) || value < 0 || value > 100)
+                        return badRequest(res, "Expected value from 0 to 100");
+                    layer->setAlpha(static_cast<float>(value) * 0.01f);
+                    if (layerModel) layerModel->updateLayerRow(layer.get());
                 }
                 res.set_content(std::to_string(static_cast<int>(layer->alpha()*100.f)), "text/plain");
             }
@@ -1295,8 +1319,15 @@ void HttpServerThread::setupHttpServer() {
             int layerIdx = -1;
             std::shared_ptr<BaseLayer> layer;
             res.set_content(getLayerFromRequest(req, layerModel, layerIdx, layer), "text/plain");
-            if (layer) {
-                    // Validate the new fields before changing any plane property.
+            if (!layer)
+                res.status = 400;
+            else {
+                    // Empty parameters request a read. Validate all others before changing any property.
+                    for (const auto key : {"azimuth", "elevation", "roll", "distance", "horizontal", "vertical"}) {
+                        int value = 0;
+                        if (req.has_param(key) && !req.get_param_value(key).empty() && !stringToInt(req.get_param_value(key), value))
+                            return badRequest(res, std::string("Expected integer for ") + key);
+                    }
                     double centreDegrees = layer->planeCentreDegrees(), widthDegrees = layer->planeWidthDegrees();
                     bool circular = layer->planeCircular();
                     if (req.has_param("circular") && !req.get_param_value("circular").empty()) {
@@ -1480,7 +1511,7 @@ static void sendJson(httplib::Response &res, const std::optional<QJsonObject> &o
 // The presenter view (web/presentation_mode) and the API it uses. The models are only used on
 // the GUI thread, through runOnThreadOf.
 void HttpServerThread::setupPresenterRoutes() {
-    const auto slideIndex = [this](const httplib::Request &req, int fallback) {
+    const auto slideIndex = [](const httplib::Request &req, int fallback) {
         int index = fallback;
         if (req.has_param("index") && !stringToInt(req.get_param_value("index"), index))
             return -2;
@@ -1601,9 +1632,9 @@ void HttpServerThread::setupMovieRoutes() {
         double position = -1;
         if ((req.has_param("index") && !stringToInt(req.get_param_value("index"), index))
             || (req.has_param("section") && !stringToInt(req.get_param_value("section"), section))
-            || (req.has_param("position") && !stringToDouble(req.get_param_value("position"), position))
-            || (req.has_param("play") && !stringToInt(req.get_param_value("play"), play))
-            || (req.has_param("audio") && !stringToInt(req.get_param_value("audio"), audio))) {
+            || (req.has_param("position") && (!stringToDouble(req.get_param_value("position"), position) || position < 0))
+            || (req.has_param("play") && (!stringToInt(req.get_param_value("play"), play) || (play != 0 && play != 1)))
+            || (req.has_param("audio") && (!stringToInt(req.get_param_value("audio"), audio) || audio < -1))) {
             res.status = 400;
             res.set_content("Invalid index, section, position, play or audio parameter", "text/plain");
             return;
@@ -1692,7 +1723,7 @@ void HttpServerThread::setupMovieRoutes() {
         int index = -1, width = 320;
         double position = 0;
         if ((req.has_param("index") && !stringToInt(req.get_param_value("index"), index))
-            || (req.has_param("position") && !stringToDouble(req.get_param_value("position"), position))
+            || (req.has_param("position") && (!stringToDouble(req.get_param_value("position"), position) || position < 0))
             || (req.has_param("width") && !stringToInt(req.get_param_value("width"), width))) {
             res.status = 400;
             res.set_content("Invalid index, position or width parameter", "text/plain");
@@ -1763,8 +1794,8 @@ void HttpServerThread::setupMovieRoutes() {
         int index = -1, play = 0;
         double position = 0;
         if ((req.has_param("index") && !stringToInt(req.get_param_value("index"), index))
-            || (req.has_param("position") && !stringToDouble(req.get_param_value("position"), position))
-            || (req.has_param("play") && !stringToInt(req.get_param_value("play"), play))) {
+            || (req.has_param("position") && (!stringToDouble(req.get_param_value("position"), position) || position < 0))
+            || (req.has_param("play") && (!stringToInt(req.get_param_value("play"), play) || (play != 0 && play != 1)))) {
             res.status = 400;
             res.set_content("Invalid index, position or play parameter", "text/plain");
             return;
@@ -1792,7 +1823,7 @@ void HttpServerThread::setupMovieRoutes() {
 void HttpServerThread::setupLayerViewRoutes() {
     // The slide (-1 is the master), row and duplicate (optional "sub", 0 = the layer itself)
     // of the layer a request is about.
-    const auto layerOf = [this](const httplib::Request &req, int &slide, int &row, int &sub) {
+    const auto layerOf = [](const httplib::Request &req, int &slide, int &row, int &sub) {
         sub = 0;
         return req.has_param("slide") && stringToInt(req.get_param_value("slide"), slide)
             && req.has_param("row") && stringToInt(req.get_param_value("row"), row)
@@ -1880,8 +1911,11 @@ QJsonObject HttpServerThread::executeControlAction(const QString &path, const QJ
     httplib::Request request;
     request.method = "POST";
     request.path = path.toStdString();
-    for (auto p = parameters.begin(); p != parameters.end(); ++p)
-        request.params.emplace(p.key().toStdString(), p.value().toString().toStdString());
+    for (auto p = parameters.begin(); p != parameters.end(); ++p) {
+        const auto value = p.value();
+        const auto text = value.isDouble() ? QString::number(value.toDouble(), 'g', 17) : value.toString();
+        request.params.emplace(p.key().toStdString(), text.toStdString());
+    }
     httplib::Response response;
     it->second(request, response);
     const int status = response.status < 0 ? 200 : response.status;
@@ -1910,81 +1944,6 @@ void HttpServerThread::run() {
 
     if (runServer) {
         svr.listen("0.0.0.0", portServer);
-    }
-}
-
-bool HttpServerThread::stringToInt(std::string str, int &parsedInt) {
-    if (!str.empty()) {
-        try {
-            parsedInt = std::stoi(str);
-            return true;
-        } catch (std::invalid_argument const &) {
-            return false;
-        } catch (std::out_of_range const &) {
-            return false;
-        }
-    }
-    return false;
-}
-
-bool HttpServerThread::stringToDouble(std::string str, double &parsedDouble) {
-    if (!str.empty()) {
-        try {
-            parsedDouble = std::stod(str);
-            return true;
-        } catch (std::invalid_argument const &) {
-            return false;
-        } catch (std::out_of_range const &) {
-            return true;
-        }
-    }
-    return false;
-}
-
-void HttpServerThread::setPositionFromStr(std::string positionTimeStr) {
-    double pos = 0;
-    if (stringToDouble(positionTimeStr, pos)) {
-        if (pos >= 0) {
-            Q_EMIT setPosition(pos);
-        }
-    }
-}
-
-void HttpServerThread::setSpeedFromStr(std::string speedFactorStr) {
-    double factor = 1;
-    if (stringToDouble(speedFactorStr, factor)) {
-        if (factor >= 0.01 && factor <= 100) {
-            Q_EMIT setSpeed(factor);
-        }
-    }
-}
-
-void HttpServerThread::setVolumeFromStr(std::string volumeLevelStr) {
-    int volumeLevel = 0;
-    if (stringToInt(volumeLevelStr, volumeLevel)) {
-        if (volumeLevel >= 0 && volumeLevel <= 100) {
-            Q_EMIT setVolume(volumeLevel);
-        }
-    }
-}
-
-void HttpServerThread::setViewModeFromStr(std::string viewModeStr) {
-    int viewMode = 0;
-    if (stringToInt(viewModeStr, viewMode)) {
-        if (viewMode >= 0 && viewMode <= 1) {
-            Q_EMIT setViewMode(viewMode);
-        }
-    }
-}
-
-void HttpServerThread::setSyncImageFadingFromStr(std::string valueStr) {
-    int value = 0;
-    if (stringToInt(valueStr, value)) {
-        if (value == 0) {
-            Q_EMIT setSyncVolumeVisibilityFading(false);
-        } else if (value <= 1) {
-            Q_EMIT setSyncVolumeVisibilityFading(true);
-        }
     }
 }
 
@@ -2097,114 +2056,6 @@ const std::string HttpServerThread::getPlaylingItemIndexFromSlides() {
         return std::to_string(m_slidesModel->selectedSlideIdx());
     }
     return "-1";
-}
-
-const std::string HttpServerThread::LoadIndexFromAudioTracks(std::string indexStr) {
-    int index = -1;
-    if (stringToInt(indexStr, index)) {
-        if (m_mpv) {
-            TracksModel* tracks = m_mpv->audioTracksModel();
-            if (!tracks) {
-                return "Audio tracks model unavailable";
-            }
-            if (index >= 0 && index < tracks->countTracks()) {
-                Q_EMIT loadFromAudioTracks(index);
-                return "Loading audio track with index: " + indexStr;
-            } else {
-                return "Index was out of bounds of audio tracks";
-            }
-        } else {
-            return "Could not find reference to MPV";
-        }
-    } else {
-        return "Could not interpret index parameter";
-    }
-}
-
-const std::string HttpServerThread::LoadIndexFromPlaylist(std::string indexStr) {
-    int index = -1;
-    if (stringToInt(indexStr, index)) {
-        if (m_mpv) {
-            PlayListModel* pl = m_mpv->getPlayListModel();
-            if (!pl) {
-                return "Playlist model unavailable";
-            }
-            if (index >= 0 && index < pl->getPlayListSize()) {
-                Q_EMIT loadFromPlaylist(index);
-                return "Loading media with index: " + indexStr;
-            } else {
-                return "Index was out of bounds of playlist";
-            }
-        } else {
-            return "Could not find reference to MPV";
-        }
-    } else {
-        return "Could not interpret index parameter";
-    }
-}
-
-const std::string HttpServerThread::LoadIndexFromSections(std::string indexStr) {
-    int index = -1;
-    if (stringToInt(indexStr, index)) {
-        if (m_mpv) {
-            PlaySectionsModel* sm = m_mpv->getPlaySectionsModel();
-            if (!sm) {
-                return "Sections model unavailable";
-            }
-            if (index >= -1 && index < sm->getNumberOfSections()) {
-                Q_EMIT loadFromSections(index);
-                return "Loading section with index: " + indexStr;
-            } else {
-                return "Index was out of bounds of sections list";
-            }
-        } else {
-            return "Could not find reference to MPV";
-        }
-    } else {
-        return "Could not interpret index parameter";
-    }
-}
-
-const std::string HttpServerThread::LoadIndexFromSlides(std::string indexStr) {
-    int index = -1;
-    if (stringToInt(indexStr, index)) {
-        if (m_slidesModel) {
-            if (index >= 0 && index < m_slidesModel->numberOfSlides()) {
-                Q_EMIT loadFromSlides(index);
-                return "Loading slide with index: " + indexStr;
-            }
-            else {
-                return "Index was out of bounds of slide list";
-            }
-        }
-        else {
-            return "Could not find reference to SlideModel";
-        }
-    }
-    else {
-        return "Could not interpret index parameter";
-    }
-}
-
-const std::string HttpServerThread::SelectIndexFromSlides(std::string indexStr) {
-    int index = -1;
-    if (stringToInt(indexStr, index)) {
-        if (m_slidesModel) {
-            if (index >= 0 && index < m_slidesModel->numberOfSlides()) {
-                Q_EMIT selectFromSlides(index);
-                return "Selecting slide with index: " + indexStr;
-            }
-            else {
-                return "Index was out of bounds of slide list";
-            }
-        }
-        else {
-            return "Could not find reference to SlideModel";
-        }
-    }
-    else {
-        return "Could not interpret index parameter";
-    }
 }
 
 const std::string HttpServerThread::getLayerFromRequest(const httplib::Request& req, LayersModel*& lm, int& layerIdx, std::shared_ptr<BaseLayer>& resolvedLayer) {

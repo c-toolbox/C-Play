@@ -97,15 +97,6 @@ private:
     void registerPost(const std::string &path, httplib::Server::Handler handler);
     std::map<std::string, httplib::Server::Handler> m_postHandlers;
 
-    bool stringToInt(std::string str, int &parsedInt);
-    bool stringToDouble(std::string str, double &parsedDouble);
-
-    void setPositionFromStr(std::string positionTimeStr);
-    void setSpeedFromStr(std::string speedFactorStr);
-    void setVolumeFromStr(std::string volumeLevelStr);
-    void setViewModeFromStr(std::string volumeLevelStr);
-    void setSyncImageFadingFromStr(std::string valueStr);
-
     const std::string getAudioTracksItems(std::string charsPerItemStr = "", std::string removeLoadedFilePrefix = "");
     const std::string getPlayListItems(std::string charsPerItemStr = "");
     const std::string getSectionsItems(std::string charsPerItemStr = "");
@@ -117,12 +108,6 @@ private:
     const std::string getPlaylingItemIndexFromPlaylist();
     const std::string getPlaylingItemIndexFromSections();
     const std::string getPlaylingItemIndexFromSlides();
-
-    const std::string LoadIndexFromAudioTracks(std::string indexStr);
-    const std::string LoadIndexFromPlaylist(std::string indexStr);
-    const std::string LoadIndexFromSections(std::string indexStr);
-    const std::string LoadIndexFromSlides(std::string indexStr);
-    const std::string SelectIndexFromSlides(std::string indexStr);
 
 #ifdef WEB_VIEWS_SUPPORT
     void setupPresenterRoutes();

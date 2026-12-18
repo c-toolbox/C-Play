@@ -146,6 +146,10 @@ set(SOURCE_FILES
     worker.h
     utils/autosave.cpp
     utils/autosave.h
+    utils/controlnumbers.h
+    utils/documentvalidation.h
+    utils/jsonfile.h
+    utils/rowmove.h
     utils/domegrid.cpp
     utils/domegrid.h
     utils/synctestpattern.cpp

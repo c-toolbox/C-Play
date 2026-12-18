@@ -31,6 +31,7 @@
 #include "webrtc/moviepreviewstreamer.h"
 #endif
 #include "utils/autosave.h"
+#include "utils/documentvalidation.h"
 #include "utils/fisheyecrop.h"
 #include "utils/logfilewriter.h"
 #include "utils/mediasizeprobe.h"
@@ -92,6 +93,8 @@ MpvObject::MpvObject(QQuickItem *parent)
 {
     if (!mpv)
         throw std::runtime_error("could not create mpv context");
+
+    connect(m_playSectionsModel, &PlaySectionsModel::playingSectionChanged, this, &MpvObject::syncPlayingSection);
 
     mpv_set_option_string(mpv, "vo", "libmpv");
     mpv_set_option_string(mpv, "jack-name", "cplay-main");
@@ -368,8 +371,23 @@ PlaySectionsModel *MpvObject::playSectionsModel() {
     return m_playSectionsModel;
 }
 
+void MpvObject::syncPlayingSection() {
+    // A completed section can stay selected. Moving it must not reactivate it.
+    if (m_currentSectionsIndex < 0)
+        return;
+    m_currentSectionsIndex = m_playSectionsModel->getPlayingSection();
+    if (m_currentSectionsIndex < 0)
+        loadSection(-1); // also release an active A/B loop
+}
+
 void MpvObject::setPlaySectionsModel(PlaySectionsModel *model) {
+    if (model == m_playSectionsModel)
+        return;
+    disconnect(m_playSectionsModel, &PlaySectionsModel::playingSectionChanged, this, &MpvObject::syncPlayingSection);
+    m_currentSectionsIndex = -1;
     m_playSectionsModel = model;
+    if (model)
+        connect(model, &PlaySectionsModel::playingSectionChanged, this, &MpvObject::syncPlayingSection);
     Q_EMIT playSectionsModelChanged();
 }
 
@@ -458,6 +476,8 @@ void MpvObject::setPause(bool value) {
     }
     m_playWhenNodesReady = false;
 
+    if (!value)
+        m_eofHandled = false;
     SyncHelper::instance().update([&](auto& v) { v.paused = value; });
     setProperty(QStringLiteral("pause"), value);
     Q_EMIT pauseChanged();
@@ -1401,22 +1421,7 @@ QString MpvObject::checkAndCorrectPath(const QString &filePath, const QStringLis
     return PathUtils::checkAndCorrectPath(filePath, searchPaths);
 }
 
-void MpvObject::loadFile(const QString &file, bool updateLastPlayedFile, bool guessGridMode) {
-    QString fileToLoad = PathUtils::toLocalPath(file);
-    QFileInfo fileInfo(fileToLoad);
-    if (!fileInfo.exists()) {
-        QStringList fileSearchPaths;
-        fileSearchPaths.append(fileInfo.absoluteDir().absolutePath());
-        fileSearchPaths.append(LocationSettings::cPlayFileLocation());
-        fileSearchPaths.append(LocationSettings::cPlayMediaLocation());
-        fileSearchPaths.append(LocationSettings::univiewVideoLocation());
-        fileToLoad = checkAndCorrectPath(file, fileSearchPaths);
-        if (fileToLoad.isEmpty()) {
-            return;
-        }
-        fileInfo.setFile(fileToLoad);
-    }
-
+void MpvObject::resetFileSelection() {
     m_layoutRememberFile.clear();
     m_playlistModel->setPlayingVideo(-1);
     m_currentSectionsIndex = -1;
@@ -1427,8 +1432,36 @@ void MpvObject::loadFile(const QString &file, bool updateLastPlayedFile, bool gu
     // Reset list file start/end times when loading a standalone file
     m_startTime = -1.0;
     m_endTime = -1.0;
+}
 
-    QString ext = fileInfo.suffix();
+void MpvObject::loadFile(const QString &file, bool updateLastPlayedFile, bool guessGridMode) {
+    QString fileToLoad = PathUtils::toLocalPath(file);
+    QFileInfo fileInfo(fileToLoad);
+    const auto suffix = fileInfo.suffix().toLower();
+    const bool playlist = suffix == QStringLiteral("cplaylist") || suffix == QStringLiteral("cplay_playlist")
+        || suffix == QStringLiteral("cplay_list");
+    if (!fileInfo.exists()) {
+        QStringList fileSearchPaths;
+        fileSearchPaths.append(fileInfo.absoluteDir().absolutePath());
+        fileSearchPaths.append(LocationSettings::cPlayFileLocation());
+        fileSearchPaths.append(LocationSettings::cPlayMediaLocation());
+        fileSearchPaths.append(LocationSettings::univiewVideoLocation());
+        fileToLoad = checkAndCorrectPath(file, fileSearchPaths);
+        if (fileToLoad.isEmpty()) {
+            if (playlist)
+                Q_EMIT playlistLoadFailed(file);
+            return;
+        }
+        fileInfo.setFile(fileToLoad);
+    }
+
+    const QString ext = fileInfo.suffix();
+    if (playlist) {
+        if (!loadJSONPlayList(fileToLoad, updateLastPlayedFile))
+            Q_EMIT playlistLoadFailed(fileToLoad);
+        return;
+    }
+    resetFileSelection();
     if (ext == QStringLiteral("cplayfile") || ext == QStringLiteral("cplay_file") || ext == QStringLiteral("fdv")) {
         PlayListItem *videoFile = loadMediaFileDescription(fileToLoad);
         if (videoFile) {
@@ -1455,10 +1488,7 @@ void MpvObject::loadFile(const QString &file, bool updateLastPlayedFile, bool gu
 
     } else if (ext == QStringLiteral("playlist")) {
         loadUniviewPlaylist(fileToLoad);
-    } else if (ext == QStringLiteral("cplaylist") || ext == QStringLiteral("cplay_playlist")) {
-        loadJSONPlayList(fileToLoad);
-    }
-      else if (ext == QStringLiteral("cplaymulti")) {
+    } else if (ext == QStringLiteral("cplaymulti")) {
         loadMultiVideo(fileToLoad, updateLastPlayedFile);
     } else {
         m_loadedFileStructure = fileToLoad;
@@ -1971,31 +2001,15 @@ PlayListItem *MpvObject::loadMediaFileDescription(const QString &file) {
     return item;
 }
 
-void MpvObject::loadJSONPlayList(const QString &file, bool updateLastPlayedFile) {
-    const QString fileToLoad = PathUtils::checkAndCorrectPath(file, {});
-    if (fileToLoad.isEmpty())
-        return;
+bool MpvObject::loadJSONPlayList(const QString &fileToLoad, bool updateLastPlayedFile) {
     const QFileInfo jsonFileInfo(fileToLoad);
-
-    QFile f(fileToLoad);
-    if (!f.open(QIODevice::ReadOnly)) {
-        return;
-    }
-    QByteArray fileContent = f.readAll();
-    f.close();
-
-    QJsonDocument doc = QJsonDocument::fromJson(TextEncoding::toUtf8(fileContent));
-    if (doc.isNull()) {
-        qDebug() << QStringLiteral("Parsing C-play playlist failed: ") << fileToLoad;
-        return;
-    }
-
-    QJsonObject obj = doc.object();
-    QJsonValue value = obj.value(QStringLiteral("playlist"));
-    QJsonArray array = value.toArray();
-
-    m_playlistModel->clear();
-    Playlist m_playList;
+    QFile file(fileToLoad);
+    if (!file.open(QIODevice::ReadOnly))
+        return false;
+    const auto doc = QJsonDocument::fromJson(TextEncoding::toUtf8(file.readAll()));
+    const auto playlist = doc.object().value(QStringLiteral("playlist"));
+    if (file.error() != QFileDevice::NoError || !playlist.isArray())
+        return false;
 
     QStringList fileSearchPaths;
     fileSearchPaths.append(jsonFileInfo.absoluteDir().absolutePath());
@@ -2003,79 +2017,85 @@ void MpvObject::loadJSONPlayList(const QString &file, bool updateLastPlayedFile)
     fileSearchPaths.append(LocationSettings::cPlayMediaLocation());
     fileSearchPaths.append(LocationSettings::univiewVideoLocation());
 
-    for (const QJsonValue &v : array) {
-        QJsonObject o = v.toObject();
-        if (o.contains(QStringLiteral("file"))) {
-            QString filePath = o.value(QStringLiteral("file")).toString();
-            QString checkedFilePath = checkAndCorrectPath(filePath, fileSearchPaths);
-            if (!checkedFilePath.isEmpty()) {
-                // Only read the entry here. A multi-video composition starts when the entry is played,
-                // not while the playlist is loaded.
-                PlayListItem *filePtr = new PlayListItem(checkedFilePath);
-                filePtr->loadDetailsFromDisk();
-
-                if (filePtr != NULL) {
-                    if (o.contains(QStringLiteral("on_file_end"))) {
-                        QString eofMode = o.value(QStringLiteral("on_file_end")).toString();
-                        if (eofMode == QStringLiteral("pause")) {
-                            filePtr->setEofMode(0);
-                        } else if (eofMode == QStringLiteral("continue")) {
-                            filePtr->setEofMode(1);
-                        } else if (eofMode == QStringLiteral("loop")) {
-                            filePtr->setEofMode(2);
-                        }
-                    }
-
-                    if (o.contains(QStringLiteral("list_title"))) {
-                        QString title = o.value(QStringLiteral("list_title")).toString();
-                        filePtr->setListTitle(title);
-                        filePtr->setUseListTitle(!title.isEmpty());
-                    }
-
-                    if (o.contains(QStringLiteral("list_file_start"))) {
-                        filePtr->setListFileStartTime(o.value(QStringLiteral("list_file_start")).toDouble());
-                        filePtr->setUseListFileStartTime(true);
-                    }
-
-                    if (o.contains(QStringLiteral("list_file_end"))) {
-                        filePtr->setListFileEndTime(o.value(QStringLiteral("list_file_end")).toDouble());
-                        filePtr->setUseListFileEndTime(true);
-                    }
-
-                    if (o.contains(QStringLiteral("list_stereo_mode"))) {
-                        filePtr->setListStereoMode(o.value(QStringLiteral("list_stereo_mode")).toInt());
-                        filePtr->setUseListStereoMode(true);
-                    }
-
-                    if (o.contains(QStringLiteral("list_grid_mode"))) {
-                        filePtr->setListGridMode(o.value(QStringLiteral("list_grid_mode")).toInt());
-                        filePtr->setUseListGridMode(true);
-                    }
-
-                    if (o.contains(QStringLiteral("list_audio_file"))) {
-                        filePtr->setListAudioFile(o.value(QStringLiteral("list_audio_file")).toString());
-                        filePtr->setUseListAudioFile(true);
-                    }
-
-                    m_playList.append(QPointer<PlayListItem>(filePtr));
-                } else
-                    qDebug() << QStringLiteral("Parsing file failed: ") << checkedFilePath;
-            } else
-                qDebug() << QStringLiteral("Could not find file: ") << filePath;
+    // Validate every entry before changing the current cue, edits or undo stack.
+    // Skipping an unavailable file would silently renumber subsequent cues.
+    const auto array = playlist.toArray();
+    QStringList paths;
+    for (const auto &entry : array) {
+        if (!DocumentValidation::validPlaylistEntry(entry))
+            return false;
+        const auto path = entry.toObject().value(QStringLiteral("file")).toString();
+        const auto resolved = checkAndCorrectPath(path, fileSearchPaths);
+        if (resolved.isEmpty() || !QFileInfo(resolved).isFile()) {
+            qWarning() << QStringLiteral("Could not find playlist entry") << path;
+            return false;
         }
+        paths.append(resolved);
     }
 
+    Playlist entries;
+    for (int i = 0; i < array.size(); ++i) {
+        const auto o = array.at(i).toObject();
+        auto *filePtr = new PlayListItem(paths.at(i), i, m_playlistModel);
+        // Read descriptions without starting any multi-video compositions.
+        filePtr->loadDetailsFromDisk();
+        if (o.contains(QStringLiteral("on_file_end"))) {
+            QString eofMode = o.value(QStringLiteral("on_file_end")).toString();
+            if (eofMode == QStringLiteral("pause")) {
+                filePtr->setEofMode(0);
+            } else if (eofMode == QStringLiteral("continue")) {
+                filePtr->setEofMode(1);
+            } else if (eofMode == QStringLiteral("loop")) {
+                filePtr->setEofMode(2);
+            }
+        }
+
+        if (o.contains(QStringLiteral("list_title"))) {
+            QString title = o.value(QStringLiteral("list_title")).toString();
+            filePtr->setListTitle(title);
+            filePtr->setUseListTitle(!title.isEmpty());
+        }
+
+        if (o.contains(QStringLiteral("list_file_start"))) {
+            filePtr->setListFileStartTime(o.value(QStringLiteral("list_file_start")).toDouble());
+            filePtr->setUseListFileStartTime(true);
+        }
+
+        if (o.contains(QStringLiteral("list_file_end"))) {
+            filePtr->setListFileEndTime(o.value(QStringLiteral("list_file_end")).toDouble());
+            filePtr->setUseListFileEndTime(true);
+        }
+
+        if (o.contains(QStringLiteral("list_stereo_mode"))) {
+            filePtr->setListStereoMode(o.value(QStringLiteral("list_stereo_mode")).toInt());
+            filePtr->setUseListStereoMode(true);
+        }
+
+        if (o.contains(QStringLiteral("list_grid_mode"))) {
+            filePtr->setListGridMode(o.value(QStringLiteral("list_grid_mode")).toInt());
+            filePtr->setUseListGridMode(true);
+        }
+
+        if (o.contains(QStringLiteral("list_audio_file"))) {
+            filePtr->setListAudioFile(o.value(QStringLiteral("list_audio_file")).toString());
+            filePtr->setUseListAudioFile(true);
+        }
+
+        entries.append(filePtr);
+    }
+
+    resetFileSelection();
     m_playlistModel->setPlayListName(jsonFileInfo.baseName());
     m_playlistModel->setPlayListPath(fileToLoad);
 
-    // save playlist to disk
-    m_playlistModel->setPlayList(m_playList);
+    m_playlistModel->setPlayList(entries);
     Q_EMIT playlistModelChanged();
 
     if (updateLastPlayedFile) {
         LocationSettings::setLastPlayedFile(fileToLoad);
         updateRecentLoadedPlaylists(fileToLoad);
     }
+    return true;
 }
 
 void MpvObject::loadUniviewPlaylist(const QString &file, bool updateLastPlayedFile) {
@@ -2362,6 +2382,7 @@ void MpvObject::eventHandler() {
             break;
         }
         case MPV_EVENT_FILE_LOADED: {
+            m_eofHandled = false;
             SyncHelper::instance().update([&](auto& v) {
                 if (v.subtitleText) {
                     static_cast<TextLayer*>(v.subtitleText)->setText("");
@@ -2377,7 +2398,7 @@ void MpvObject::eventHandler() {
         case MPV_EVENT_END_FILE: {
             auto prop = (mpv_event_end_file *)event->data;
             if (prop->reason == MPV_END_FILE_REASON_EOF) {
-                Q_EMIT endFile(QStringLiteral("eof"));
+                handleEndOfFile();
             } else if (prop->reason == MPV_END_FILE_REASON_ERROR) {
                 Q_EMIT endFile(QStringLiteral("error"));
             }
@@ -2446,7 +2467,7 @@ void MpvObject::eventHandler() {
                 if (prop->format == MPV_FORMAT_FLAG) {
                     const QVariant eofReached = mpv::qt::get_property(mpv, QStringLiteral("eof-reached"));
                     if (eofReached.toBool()) {
-                        Q_EMIT endFile(QStringLiteral("eof"));
+                        handleEndOfFile();
                     }
                     const bool paused = pause();
                     SyncHelper::instance().update([&](auto& v) {
@@ -2972,6 +2993,14 @@ void MpvObject::updateRecentLoadedPlaylists(QString path) {
     LocationSettings::self()->save();
 }
 
+void MpvObject::handleEndOfFile() {
+    // keep-open, END_FILE and a playlist out point can all report the same ending.
+    if (m_eofHandled)
+        return;
+    m_eofHandled = true;
+    Q_EMIT endFile(QStringLiteral("eof"));
+}
+
 void MpvObject::sectionPositionCheck(double position) {
     if (pause())
         return;
@@ -3001,13 +3030,8 @@ void MpvObject::sectionPositionCheck(double position) {
         if (eofMode == 0) { // Pause
             setPause(true);
         } else if (eofMode == 1) { // Continue to next
-            int playingVideo = m_playlistModel->getPlayingVideo();
-            if (playingVideo + 1 < m_playlistModel->getPlayListSize()) {
-                loadItem(playingVideo + 1, false);
-                m_playlistModel->setPlayingVideo(playingVideo + 1);
-            } else {
-                setPause(true);
-            }
+            setPause(true);
+            handleEndOfFile();
         } else if (eofMode == 2) { // Loop
             if (m_startTime >= 0.0) {
                 setPosition(m_startTime);

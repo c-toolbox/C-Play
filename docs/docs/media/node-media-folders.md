@@ -46,7 +46,7 @@ What a node folder holds decides what the node plays:
 | Only a video file | The video, without audio. |
 | Only audio files | Audio only. The node shows no main video. |
 
-* **Video file:** the file with the same name as the master's file (without extension), for example `Show.mp4` or `Show.mov` for `Show.mp4`. Other video files in the folder are ignored.
+* **Video file** — Use the master's base name with an extension Qt recognizes as video. For `Show.mp4`, either `Show.mp4` or `Show.mov` will match. C-Play ignores metadata files such as `Show.json`. If multiple videos match, it logs a warning and uses the first name in alphabetical order.
 * **Audio files:** every file with an audio extension (`wav`, `w64`, `mp3`, `flac`, `aac`, `ac3`, `eac3`, `dts`, `thd`, `ogg`, `oga`, `opus`, `m4a`, `wma`, `aif`, `aiff`, `caf`, `mka`, `mp2`, `ape`, `wv`), in alphabetical order. Only these files are loaded. The *Load audio files in video folder* setting does not add other files.
 * **Folder names** are node ids from `data/nodes.json`. Case does not matter. A node that is not in `nodes.json` matches a folder named after its IP address.
 * **`default/`** (optional) is used by every node that has no folder of its own.

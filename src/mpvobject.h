@@ -602,6 +602,7 @@ Q_SIGNALS:
     void fileLoaded();
     void sectionLoaded(int);
     void endFile(QString reason);
+    void playlistLoadFailed(QString path);
     void gridModeProbed(QString file, int gridMode);
     void watchPercentageChanged();
     void loggingEnabledChanged();
@@ -647,7 +648,8 @@ Q_SIGNALS:
 
 private:
     PlayListItem *loadMediaFileDescription(const QString &file);
-    void loadJSONPlayList(const QString &file, bool updateLastPlayedFile = true);
+    bool loadJSONPlayList(const QString &file, bool updateLastPlayedFile);
+    void resetFileSelection();
     void loadUniviewPlaylist(const QString &file, bool updateLastPlayedFile = true);
 
     void loadItem(PlayListItemData itemData, bool updateLastPlayedFile = true, QString flag = QStringLiteral("replace"));
@@ -717,8 +719,11 @@ private:
     QString m_layoutRememberFile;
     QString m_separateAudioFile;
     QString m_multiVideoConfigPath;  // Stores cplaymulti file path for SaveAsCPlayFile dialog
-    double m_startTime;
-    double m_endTime;
+    double m_startTime = -1.0;
+    double m_endTime = -1.0;
+    bool m_eofHandled = false;
+    void handleEndOfFile();
+    void syncPlayingSection();
     QVariantList m_audioDevices;
     int m_videoWidth;
     int m_videoHeight;

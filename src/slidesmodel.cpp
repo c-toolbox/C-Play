@@ -15,6 +15,9 @@
 #include "layers/weblayer.h"
 #endif
 #include "utils/autosave.h"
+#include "utils/documentvalidation.h"
+#include "utils/jsonfile.h"
+#include "utils/rowmove.h"
 #include "utils/pathutils.h"
 #include "utils/textencoding.h"
 #ifdef CAPTURE_SUPPORT
@@ -1252,18 +1255,8 @@ void SlidesModel::moveSlide(int i, int t) {
         m_slides.move(i, t);
         m_previousSelectedSlideIdx = t;
 
-        // Rows between i and t shift by one towards i.
-        auto remap = [i, t](int idx) {
-            if (idx == i)
-                return t;
-            if (i < t && idx > i && idx <= t)
-                return idx - 1;
-            if (t < i && idx >= t && idx < i)
-                return idx + 1;
-            return idx;
-        };
-        m_triggeredSlideIdx = remap(m_triggeredSlideIdx);
-        m_previousTriggeredSlideIdx = remap(m_previousTriggeredSlideIdx);
+        m_triggeredSlideIdx = ModelUtils::rowAfterMove(m_triggeredSlideIdx, i, t);
+        m_previousTriggeredSlideIdx = ModelUtils::rowAfterMove(m_previousTriggeredSlideIdx, i, t);
 
         endMoveRows();
 
@@ -1533,38 +1526,43 @@ QString SlidesModel::makePathRelativeTo(const QString &filePath, const QStringLi
     return PathUtils::makePathRelativeTo(filePath, pathsToConsider);
 }
 
-void SlidesModel::loadFromJSONFile(const QString &path) {
-    // Removals from the presentation loaded before cannot be put back into this one.
-    clearRemovalUndo();
+bool SlidesModel::loadFromJSONFile(const QString &path) {
+    if (!beginPresentationLoad(path))
+        return false;
+    finishPresentationLoad();
+    return true;
+}
 
-    QStringList pathsToConsider;
-    pathsToConsider.append(LocationSettings::cPlayMediaLocation());
-    pathsToConsider.append(LocationSettings::cPlayFileLocation());
-    pathsToConsider.append(LocationSettings::univiewVideoLocation());
-
-    const QString fileToOpen = m_masterSlide->checkAndCorrectPath(path, pathsToConsider);
-
-    QFileInfo jsonFileInfo(fileToOpen);
-    if (!jsonFileInfo.exists()) {
-        qDebug() << QStringLiteral("C-play presentation ") << fileToOpen << QStringLiteral(" did not exist.");
-        return;
+bool SlidesModel::beginPresentationLoad(const QString &path) {
+    if (!m_pendingPresentation.isNull())
+        return false;
+    const QStringList locations = { LocationSettings::cPlayMediaLocation(), LocationSettings::cPlayFileLocation(),
+                                    LocationSettings::univiewVideoLocation() };
+    QFile file(m_masterSlide->checkAndCorrectPath(path, locations));
+    if (!file.open(QIODevice::ReadOnly)) {
+        qWarning() << QStringLiteral("Cannot open presentation") << path << file.errorString();
+        return false;
+    }
+    const auto document = QJsonDocument::fromJson(TextEncoding::toUtf8(file.readAll()));
+    if (file.error() != QFileDevice::NoError || !DocumentValidation::validPresentation(document)) {
+        qWarning() << QStringLiteral("Invalid presentation") << path;
+        return false;
     }
 
-    QFile f(fileToOpen);
-    if (!f.open(QIODevice::ReadOnly)) {
-        qDebug() << QStringLiteral("Failed to open C-play presentation: ") << fileToOpen;
-        return;
-    }
-    QByteArray fileContent = f.readAll();
-    f.close();  
+    // Keep the validated snapshot across the renderer's clear-to-load delay.
+    m_pendingPresentation = document;
+    m_pendingPresentationPath = QFileInfo(file).absoluteFilePath();
+    clearSlides();
+    return true;
+}
 
-    QJsonDocument doc = QJsonDocument::fromJson(TextEncoding::toUtf8(fileContent));
-    if (doc.isNull()) {
-        qDebug() << QStringLiteral("Parsing C-play presentation failed: ") << fileToOpen;
+void SlidesModel::finishPresentationLoad() {
+    if (m_pendingPresentation.isNull())
         return;
-    }
-
-    QJsonObject obj = doc.object();
+    const QFileInfo jsonFileInfo(m_pendingPresentationPath);
+    const QJsonObject obj = m_pendingPresentation.object();
+    m_pendingPresentation = QJsonDocument();
+    m_pendingPresentationPath.clear();
 
     QStringList fileSearchPaths;
     fileSearchPaths.append(jsonFileInfo.absoluteDir().absolutePath());
@@ -1639,7 +1637,7 @@ QJsonDocument SlidesModel::asJSONDocument(const QStringList &pathsToConsider) {
     return doc;
 }
 
-void SlidesModel::saveAsJSONFile(const QString &path) {
+bool SlidesModel::saveAsJSONFile(const QString &path) {
     QString fileToSave = PathUtils::toLocalPath(path);
     QFileInfo fileToSaveInfo(fileToSave);
 
@@ -1648,6 +1646,13 @@ void SlidesModel::saveAsJSONFile(const QString &path) {
     pathsToConsider.append(LocationSettings::cPlayMediaLocation());
     pathsToConsider.append(LocationSettings::cPlayFileLocation());
     pathsToConsider.append(LocationSettings::univiewVideoLocation());
+
+    // Check the destination before creating thumbnail files for a Save As.
+    QSaveFile file(fileToSave);
+    if (!file.open(QIODevice::WriteOnly)) {
+        qWarning() << QStringLiteral("Failed to save presentation") << fileToSave << file.errorString();
+        return false;
+    }
 
     // Thumbnails without a file yet, or left in the folder of another location (save as).
     const QString folder = thumbnailFolder(fileToSave);
@@ -1659,21 +1664,14 @@ void SlidesModel::saveAsJSONFile(const QString &path) {
         writeThumbnailFile(slideToStore, folder);
     }
 
-    QJsonDocument doc = asJSONDocument(pathsToConsider);
-    QFile jsonFile(fileToSave);
-    if(!jsonFile.open(QFile::WriteOnly)) {
-        qDebug() << QStringLiteral("Failed to open C-play presentation for writing: ") << fileToSave;
-        return;
-    }
-    jsonFile.write(doc.toJson());
-    jsonFile.close();
+    if (!JsonFile::writeAndCommit(file, asJSONDocument(pathsToConsider)))
+        return false;
 
-    QFileInfo fileInfo(jsonFile);
-    setSlidesName(fileInfo.baseName());
+    setSlidesName(fileToSaveInfo.baseName());
     setSlidesPath(fileToSave);
     updateRecentLoadedPresentations(fileToSave);
-
     setSlidesNeedsSave(false);
+    return true;
 }
 
 QString SlidesModel::thumbnailFolder(const QString &slidesPath) const {
@@ -1705,7 +1703,7 @@ void SlidesModel::writeThumbnailFile(LayersModel *slide, const QString &folder) 
 
         // QSaveFile, so a failed write leaves the thumbnail in the file intact.
         QSaveFile thumbnailFile(file);
-        if (!thumbnailFile.open(QIODevice::WriteOnly) || thumbnailFile.write(slide->thumbnail()) < 0 || !thumbnailFile.commit()) {
+        if (!thumbnailFile.open(QIODevice::WriteOnly) || thumbnailFile.write(slide->thumbnail()) != slide->thumbnail().size() || !thumbnailFile.commit()) {
             qDebug() << QStringLiteral("Failed to write slide thumbnail: ") << file;
             file.clear();
         }

@@ -21,6 +21,8 @@ The HTTP Web API allows external systems to control C-Play remotely. Enable or d
 
 Endpoints support **HTTP POST** and/or **HTTP GET** requests. Unless noted otherwise, both request and response bodies are plain text.
 
+Numeric playback setters require a complete number in the documented range. For example, use `/position?set=90` for one minute and thirty seconds. Supplying `set=00:01:30`, a non-finite value or an invalid volume such as `level=150` returns HTTP 400 and leaves playback unchanged. The shared control dispatcher reports these failures with `accepted=false`.
+
 A sample Medialon Manager 7 project demonstrating these commands is available [here](https://github.com/c-toolbox/C-Play/tree/master/help/http_server).
 
 ---

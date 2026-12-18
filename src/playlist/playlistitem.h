@@ -91,7 +91,7 @@ public:
     QString m_mediaTitle;
     QString m_listTitle;
     bool m_useListTitle{false};
-    double m_duration;
+    double m_duration{0.0};
     double m_listFileStartTime{0.0};
     bool m_useListFileStartTime{false};
     double m_listFileEndTime{0.0};
@@ -270,7 +270,7 @@ public:
     Q_INVOKABLE void setIndex(int index);
 
     Q_INVOKABLE QString makePathRelativeTo(const QString &filePath, const QStringList &pathsToConsider) const;
-    Q_INVOKABLE void saveAsJSONPlayFile(const QString &path) const;
+    Q_INVOKABLE bool saveAsJSONPlayFile(const QString &path) const;
     // The item as saved in a *.cplayfile, with paths relative to pathsToConsider where possible.
     QJsonDocument asJSONPlayFileDocument(const QStringList &pathsToConsider) const;
 

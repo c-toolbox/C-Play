@@ -110,4 +110,6 @@ The *.cplaylist* file uses JSON. Each item in the `"playlist"` array has a requi
 }
 ```
 
+C-Play checks every entry before switching playlists. If a cue points to a missing file or an entry has an invalid format, the current playlist, playing cue and unsaved edits stay in place. Restore the missing files or correct the playlist and open it again. A playlist with an empty `"playlist": []` array opens as an empty list.
+
 File paths in the playlist are stored as relative paths when possible. When loading, C-Play resolves them against the playlist file directory and the configured location settings.

@@ -238,6 +238,11 @@ Kirigami.ApplicationWindow {
     }
 
     function openMediaFile(path, startPlayback, loadSiblings, guessGridMode) {
+        const ext = playerController.returnFileExtension(path.toString()).toLowerCase();
+        if (ext === "cplaylist" || ext === "cplay_playlist" || ext === "cplay_list") {
+            mpv.loadFile(path.toString());
+            return;
+        }
         mpv.pause = true;
         mpv.position = 0;
         if (loadSiblings) {
@@ -249,14 +254,22 @@ Kirigami.ApplicationWindow {
 
     function saveCPlayFile(path) {
         if (mpv.playSectionsModel.isEmpty() || !mpv.playSectionsModel.currentEditItem)
-            return;
-        mpv.playSectionsModel.currentEditItem.saveAsJSONPlayFile(path);
+            return false;
+        if (!mpv.playSectionsModel.currentEditItem.saveAsJSONPlayFile(path)) {
+            osd.message(qsTr("Could not save playfile %1").arg(path));
+            return false;
+        }
         mpv.playSectionsModel.setCurrentEditItemIsEdited(false);
+        return true;
     }
 
     function saveCPlayPlaylist(path) {
-        mpv.playlistModel.saveAsJSONPlaylist(path);
+        if (!mpv.playlistModel.saveAsJSONPlaylist(path)) {
+            osd.message(qsTr("Could not save playlist %1").arg(path));
+            return false;
+        }
         mpv.playlistModelChanged();
+        return true;
     }
 
     // Builds a camera rotation quaternion from Euler angles (degrees around the X, Y and Z
@@ -299,14 +312,14 @@ Kirigami.ApplicationWindow {
 
     function openFile(path, fromDrop) {
         // path is often a url; pass strings to the C++ helpers.
-        var openFileExt = playerController.returnFileExtension(path.toString());
+        var openFileExt = playerController.returnFileExtension(path.toString()).toLowerCase();
         if(openFileExt == "cplaypres"){
             slides.presentationToLoad = path.toString();
             slides.openCPlayPresentation();
         }
         else if(UserInterfaceSettings.mappingModeOnOpenFile 
         && openFileExt != "cplayfile" && openFileExt != "cplaylist" 
-        && openFileExt != "cplay_file" && openFileExt != "cplay_list" 
+        && openFileExt != "cplay_file" && openFileExt != "cplay_list" && openFileExt != "cplay_playlist"
         && openFileExt != "fdv" && openFileExt != "playlist"
         && openFileExt != "cplaymulti"){
             openFileValuesDialogLabel.text = playerController.returnFileName(path.toString());
@@ -1575,7 +1588,8 @@ Kirigami.ApplicationWindow {
         title: "Save C-Play File Config"
 
         onAccepted: {
-            saveCPlayFile(saveCPlayFileDialog.selectedFile.toString());
+            if (!saveCPlayFile(saveCPlayFileDialog.selectedFile.toString()))
+                return;
             mpv.focus = true;
             saveCPlayFileDialog.visible = false;
             if (saveCPlayFileDialog.visible) {

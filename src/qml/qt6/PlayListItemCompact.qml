@@ -221,14 +221,8 @@ ItemDelegate {
     }
 
     onDoubleClicked: {
-        mpv.pause = true;
         iconWidth = Kirigami.Units.gridUnit * 1.8;
-        mpv.position = 0;
-        loadNotice.expectPlaylistItem(index);
-        mpv.loadItem(index);
-        mpv.playlistModel.setPlayingVideo(index);
-        if (mpv.autoPlay)
-            playItem.start();
+        mpv.cuePlaylistItem(index, false);
     }
 
     Connections {
@@ -247,14 +241,5 @@ ItemDelegate {
         }
 
         target: mpv
-    }
-    Timer {
-        id: playItem
-
-        interval: PlaylistSettings.autoPlayAfterTime * 1000
-
-        onTriggered: {
-            mpv.pause = false;
-        }
     }
 }

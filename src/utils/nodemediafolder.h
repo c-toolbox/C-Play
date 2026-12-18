@@ -21,7 +21,7 @@
 //   Media/Show_NODES/default/...      played by nodes without a folder of their own
 //
 // A node folder holds:
-//   * a video file with the same base name as the master file (any extension), and/or
+//   * a video file with the same base name as the master file and a recognized video extension, and/or
 //   * audio files (wav, mp3, flac, ...), which become that node's audio tracks.
 //
 // Video + audio files: the node plays the video and its audio files (not the video's own audio).

@@ -224,8 +224,7 @@ void PresenterController::onSnapshotReady(const QImage &snapshot) {
 bool PresenterController::save() {
     if (!m_slides || m_slides->getSlidesPath().isEmpty())
         return false;
-    m_slides->saveAsJSONFile(m_slides->getSlidesPath());
-    return !m_slides->getSlidesNeedsSave();
+    return m_slides->saveAsJSONFile(m_slides->getSlidesPath());
 }
 
 QJsonObject PresenterController::recentPresentations() const {
