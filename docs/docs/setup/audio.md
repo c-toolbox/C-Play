@@ -37,6 +37,12 @@ When C-Play loads an audio file, you should see how many channels it has by how 
 
 Normally mpv connects straight to these playback ports. Video, Audio, Stream and YouTube layers can instead have their JACK output go through C-Play's [audio mapping](/settings/audio_mapping) (up/down mix and spatial mapping), turned on per layer with *Audio mapping via JACK*. Those layers are then connected to a C-Play input (`cplay-mix-…`) in the graph instead of to `playback_**`. See [mpv layers via JACK](/settings/audio_mapping#mpv-layers-via-jack).
 
+### The main video's two JACK clients
+
+The main video has two players, so that a [crossfade](/playback/control_media#crossfade-between-playlist-videos) can play the next video while the current one fades out. In the graph they are the JACK clients `cplay-main` and `cplay-main-b`, on the master and on each node. The names stay with the players, and the players swap roles at every crossfade, so the video on air alternates between the two clients.
+
+When the prepared video is ready, and again when the crossfade starts, C-Play connects the prepared player's ports exactly like the ports of the player on air (`out_0` like `out_0`, and so on) and removes its other connections. Routing made by hand or by a *QJackCtl* patchbay therefore carries over from one client to the other at every crossfade, so a patchbay only needs to know `cplay-main`. To change the routing, change it on the client that is on air: the other client follows when the next video is prepared.
+
 ## Audio on nodes: which media the master needs
 
 With *Enable audio on nodes* turned on in the [audio settings](/settings/audio), the sound is played by the cluster nodes instead of by the master. Whether the master still needs the media depends on where the audio comes from.

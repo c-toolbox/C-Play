@@ -230,6 +230,8 @@ public:
     void setJackAudioRouting(bool enabled);
     // mpv's JACK client name; call before initializeMpv(). Overrides the type-based name.
     void setJackName(const std::string& name);
+    // The JACK client name mpv opens its audio output with (ao=jack).
+    const std::string& jackName() const { return m_data.jackMpvName; }
     bool hasAudioLevels() const override;
     void updateAudioSpatialSource() override;
 

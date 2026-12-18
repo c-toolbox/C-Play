@@ -58,6 +58,8 @@ set(SOURCE_FILES
     audio/audiomixer.h
     audio/jackaudioinput.cpp
     audio/jackaudioinput.h
+    audio/jackroutemirror.cpp
+    audio/jackroutemirror.h
     audio/portaudiolock.h
     audio/sharedaudiooutput.cpp
     audio/sharedaudiooutput.h

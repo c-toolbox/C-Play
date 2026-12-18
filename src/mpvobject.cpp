@@ -24,6 +24,7 @@
 #include "userinterfacesettings.h"
 #include "track.h"
 #include "tracksmodel.h"
+#include "audio/jackroutemirror.h"
 #include "layers/textlayer.h"
 #include "ndi/ndisendermodel.h"
 #include "telemetry/nodeloaderverifier.h"
@@ -192,6 +193,8 @@ struct MpvObject::SecondDeck {
     qint64 lastPublish = 0;
     bool started = false, restarted = false;
     int64_t entry = -1;
+    // Each player keeps its JACK client name; the names trade places at Take with the players.
+    std::string liveJackName = "cplay-main", jackName = "cplay-main-b";
 
     // GL state is used under m_renderMutex. These resources trade places with
     // the live player's at Take, so neither decoder needs to reopen or seek.
@@ -1937,7 +1940,7 @@ int MpvObject::prepareVideo(int index, int section, double position, int audio) 
         if (!handle)
             return 0;
         mpv_set_option_string(handle, "vo", "libmpv");
-        mpv_set_option_string(handle, "jack-name", "cplay-main-b");
+        mpv_set_option_string(handle, "jack-name", deck.jackName.c_str());
         // The same logging as the first player, which this one replaces at a Take.
         const bool cliLogging = !sync.configuration.logFile.empty() || !sync.configuration.logLevel.empty();
         if (cliLogging) {
@@ -2229,6 +2232,8 @@ void MpvObject::deckTick() {
     } else if (progress == Progress::Ready && deck.stage != SecondDeck::Ready) {
         deck.stage = SecondDeck::Ready;
         deck.timer.setInterval(250);
+        // Its audio output is open now: give it the live player's JACK routing.
+        cplay::audio::mirrorJackConnections(deck.liveJackName, deck.jackName);
         Q_EMIT standbyChanged();
     } else if (progress == Progress::Loading && deck.stage == SecondDeck::Ready) {
         deck.stage = SecondDeck::Loading;
@@ -2248,6 +2253,9 @@ bool MpvObject::takeVideo(int id, int play) {
         return false;
 
     cancelFadeToHere();
+    // Again, for routing changed since Ready. The incoming player starts silent.
+    cplay::audio::mirrorJackConnections(deck.liveJackName, deck.jackName);
+    std::swap(deck.liveJackName, deck.jackName);
     deck.volume = volume();
     const bool muted = getProperty(QStringLiteral("mute")).toBool();
     const bool startPlaying = play < 0 ? autoPlay() : play == 1;

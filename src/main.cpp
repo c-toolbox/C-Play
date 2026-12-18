@@ -9,6 +9,7 @@
 #include <sgct/sgct.h>
 #define GLFW_INCLUDE_NONE
 #include "application.h"
+#include "audio/jackroutemirror.h"
 #include "gridsettings.h"
 #include <GLFW/glfw3.h>
 #ifdef WIN32
@@ -1832,6 +1833,8 @@ static void postSyncPreDraw() {
         if (promote) {
             // Keep the outgoing layer's placement and clock. Only the new live layer
             // follows the main transport, plane and section updates below.
+            // Routing changed since the cue was ready applies too (worker thread).
+            cplay::audio::mirrorJackConnections(mainVideoLayer->jackName(), secondVideoLayer->jackName());
             std::replace(primaryLayers.begin(), primaryLayers.end(),
                          std::shared_ptr<BaseLayer>(mainVideoLayer), std::shared_ptr<BaseLayer>(secondVideoLayer));
             std::swap(mainVideoLayer, secondVideoLayer);
@@ -2202,6 +2205,12 @@ static void postSyncPreDraw() {
             } else if (progress == Progress::Ready && settledId != preparedVideoId) {
                 settledId = preparedVideoId;
                 progress = Progress::Loading;
+            }
+            // Once per cue, with its audio output open: the live player's JACK routing.
+            static int mirroredId = 0;
+            if (progress == Progress::Ready && mirroredId != preparedVideoId) {
+                mirroredId = preparedVideoId;
+                cplay::audio::mirrorJackConnections(mainVideoLayer->jackName(), secondVideoLayer->jackName());
             }
             NodeLoaderVerifier::instance().reportMainVideo(preparedVideoId, progress, true);
         }
