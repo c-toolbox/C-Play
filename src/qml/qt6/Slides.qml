@@ -276,11 +276,85 @@ Rectangle {
     }
 
     function restoreSlideNavigation() {
-        // A removed delegate may never finish its fade animation. Restore the
-        // binding as well as the actions so busy operations still disable the list.
-        slidesView.enabled = Qt.binding(function() { return !slidesRoot.busyIndicator; });
         app.action("slidePrevious").enabled = true;
         app.action("slideNext").enabled = true;
+    }
+
+    // The list can discard both the live row and the next row while the presenter
+    // edits another slide. Playback must outlive those delegates.
+    NumberAnimation {
+        id: slideFade
+        target: app.slides
+        property: "triggeredSlideVisibility"
+
+        onRunningChanged: {
+            if (running) {
+                app.slides.pauseLayerUpdate = true;
+                app.action("slidePrevious").enabled = false;
+                app.action("slideNext").enabled = false;
+            } else {
+                slidesRoot.restoreSlideNavigation();
+                if (!slidesRoot.busyIndicator)
+                    app.slides.pauseLayerUpdate = false;
+            }
+        }
+    }
+
+    Connections {
+        target: app.slides
+
+        function onTriggeredSlideChanged() {
+            slideFade.stop();
+            const deck = app.slides;
+            const live = deck.triggeredSlideIdx;
+            const previous = deck.previousTriggeredIdx();
+            const count = deck.numberOfSlides();
+            // Start the outgoing animation before the incoming slide takes over.
+            // For a plain crossfade the model fades the previous layers as the
+            // incoming slide's visibility rises, including layers shared by slides.
+            for (let i = 0; i < count; ++i) {
+                if (i === live)
+                    continue;
+                const slide = deck.slide(i);
+                if (slide.layersVisibility <= 0)
+                    continue;
+                if (i === previous && live >= 0) {
+                    if (deck.slideHasTimelineKeyframes(i)) {
+                        if (live < previous && slide.hasTimeline
+                                && deck.slideFadeTime === PresentationSettings.fadeDurationToPreviousSlide)
+                            deck.jumpToIntroStart(i);
+                        else
+                            deck.startTimelineOutro(i);
+                    }
+                } else if (deck.slideHasTimelineKeyframes(i)) {
+                    deck.jumpToIntroStart(i);
+                } else {
+                    slide.layersVisibility = 0;
+                }
+            }
+
+            if (live < 0 || live >= count)
+                return;
+            const incoming = deck.slide(live);
+            const animated = deck.slideHasTimelineKeyframes(live);
+            const visibility = incoming.layersVisibility;
+            // Trigger a visible slide again to fade it out.
+            if (visibility > 0) {
+                deck.stopAllTimelines();
+                if (animated && incoming.hasOutro()) {
+                    deck.startTimelineOutro(live);
+                    return;
+                }
+            } else if (animated) {
+                deck.stopOutro(live);
+                deck.startTimeline(live);
+                return;
+            }
+            slideFade.from = visibility;
+            slideFade.to = visibility > 0 ? 0 : 100;
+            slideFade.duration = deck.slideFadeTime;
+            slideFade.start();
+        }
     }
 
     function openFileDialog(dialog) {
@@ -623,7 +697,7 @@ Rectangle {
             delegate: slidesItemCompact
             model: app.slides
             spacing: 1
-            enabled: !busyIndicator
+            enabled: !busyIndicator && !slideFade.running
 
             Component.onCompleted: {
                 if (PresentationSettings.presentationToLoadOnStartup !== "") {

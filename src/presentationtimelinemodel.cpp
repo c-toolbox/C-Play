@@ -461,6 +461,12 @@ std::shared_ptr<BaseLayer> PresentationTimelineModel::moveLayerOwner(LayersModel
     }
     if (!moved)
         return nullptr;
+    // restoreLayer creates a new object on both move and undo. Earlier edits (including
+    // earlier moves) must follow it even after the retired layer has been destroyed.
+    for (UndoStep &step : m_undo) {
+        if (step.layer.lock() == layer)
+            step.layer = moved;
+    }
     moved->setKeepVisibilityForNumSlides(std::max(0, keep));
     to->setLayersNeedsSave(true);
     m_slides->rebuildReferences();

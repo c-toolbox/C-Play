@@ -51,8 +51,7 @@ Window {
     readonly property int headerWidth: 220
     readonly property int rulerHeight: 40
     readonly property int laneHeight: 34
-    readonly property int holdPx: 56
-    readonly property int stepPx: 16
+    readonly property real stepPx: stepWidth(pxPerMs)
     readonly property int endPad: 80
 
     readonly property color colorSlideFade: "#9aa5b1"
@@ -74,7 +73,9 @@ Window {
     property real totalWidth: 0
     // Bumped whenever lanes and the ruler must repaint.
     property int paintRevision: 0
-    // Playhead position in content pixels, -1 when nothing is triggered.
+    // The trigger index stays set after a slide has faded to black.
+    property int liveSlide: -1
+    // Playhead position in content pixels, -1 when nothing is live.
     property real playheadX: -1
     property string hoverText: ""
     // The edit being dragged: { lane, hit, start, end, t, a, last, pressMs }, null when none.
@@ -83,7 +84,7 @@ Window {
     // Scrub marker in the live slide's intro: slide -1 when there is none.
     property int scrubSlide: -1
     property int scrubMs: 0
-    // Hold being dragged in the ruler: { slide, ms }, null when none.
+    // Hold being dragged in the ruler: { slide, ms, pressX }, null when none.
     property var holdDrag: null
     // Ms before the live slide advances on its own, -1 when it does not.
     property int autoLeftMs: -1
@@ -93,37 +94,57 @@ Window {
     // -----------------------------------------------------------------------
     // Layout helpers
     // -----------------------------------------------------------------------
-    function introWidth(s) {
-        var info = slideInfo[s];
-        return info ? info.introMs * pxPerMs + info.steps.length * stepPx : 0;
+    // At overview scales the fixed breaks alone can be wider than the window.
+    function breakScale(scale) {
+        return Math.min(1, scale / 0.01);
     }
 
-    // A slide that advances on its own shows its hold to scale, the others a fixed break.
-    function holdWidth(s) {
+    function stepWidth(scale) {
+        return 16 * breakScale(scale);
+    }
+
+    function introWidth(s, scale) {
         var info = slideInfo[s];
-        return info && info.autoAdvanceMs > 0 ? Math.max(12, info.autoAdvanceMs * pxPerMs) : holdPx;
+        return info ? info.introMs * scale + info.steps.length * stepWidth(scale) : 0;
+    }
+
+    function holdWidth(ms, scale) {
+        return ms > 0 ? Math.max(12 * breakScale(scale), ms * scale) : 56 * breakScale(scale);
     }
 
     // Playhead in slide s's hold: it runs through the hold while the slide counts down.
     function holdPlayX(s) {
         var info = slideInfo[s];
+        var width = holdWidth(info.autoAdvanceMs, pxPerMs);
         if (info.autoAdvanceMs > 0 && autoLeftMs >= 0)
-            return holdStartX(s) + (info.autoAdvanceMs - autoLeftMs) * pxPerMs;
-        return holdStartX(s) + holdWidth(s) / 2;
+            return holdStartX(s) + width * (1 - autoLeftMs / info.autoAdvanceMs);
+        return holdStartX(s) + width / 2;
+    }
+
+    // A long exit can extend beyond the end of one or more following slides.
+    function layoutWidth(scale, starts) {
+        var x = 0;
+        var end = 0;
+        for (var s = 0; s < slideInfo.length; ++s) {
+            if (starts)
+                starts.push(x);
+            x += introWidth(s, scale) + holdWidth(slideInfo[s].autoAdvanceMs, scale);
+            end = Math.max(end, x + slideInfo[s].outroMs * scale);
+        }
+        if (starts)
+            starts.push(x);
+        return end + endPad;
     }
 
     function relayout() {
         slideInfo = tlModel ? tlModel.slides : [];
+        if (scrubSlide >= 0 && (scrubSlide !== app.slides.triggeredSlideIdx || !slideInfo[scrubSlide]
+                || !slideInfo[scrubSlide].animated || scrubMs > slideInfo[scrubSlide].introMs))
+            scrubSlide = -1;
         var xs = [];
-        var x = 0;
-        for (var s = 0; s < slideInfo.length; ++s) {
-            xs.push(x);
-            x += introWidth(s) + holdWidth(s);
-        }
-        xs.push(x);
+        var width = layoutWidth(pxPerMs, xs);
         slideStartX = xs;
-        var lastOutro = slideInfo.length > 0 ? slideInfo[slideInfo.length - 1].outroMs * pxPerMs : 0;
-        totalWidth = x + lastOutro + endPad;
+        totalWidth = width;
         clampScroll();
         updatePlayhead();
         paintRevision++;
@@ -143,7 +164,7 @@ Window {
     }
 
     function holdStartX(s) {
-        return slideStartX[s] + introWidth(s);
+        return slideStartX[s] + introWidth(s, pxPerMs);
     }
 
     // Content x of time t (ms) in slide s's outro, which starts where the next slide starts.
@@ -197,24 +218,25 @@ Window {
         // Keep the time under the anchor in place (holds do not scale, so this is approximate).
         var contentX = hScroll + anchor;
         var ratio = totalWidth > 0 ? contentX / totalWidth : 0;
-        pxPerMs = Math.max(0.002, Math.min(1.0, pxPerMs * factor));
+        pxPerMs = Math.max(0.000001, Math.min(1.0, pxPerMs * factor));
         hScroll = ratio * totalWidth - anchor;
         clampScroll();
     }
 
     function fitAll() {
-        // Holds and step breaks keep their width; scale the time so everything fits.
-        var fixedPx = endPad;
-        var totalMs = 0;
-        for (var s = 0; s < slideInfo.length; ++s) {
-            fixedPx += (slideInfo[s].autoAdvanceMs > 0 ? 0 : holdPx) + slideInfo[s].steps.length * stepPx;
-            totalMs += slideInfo[s].introMs + slideInfo[s].autoAdvanceMs;
-        }
-        if (slideInfo.length > 0)
-            totalMs += slideInfo[slideInfo.length - 1].outroMs;
-        if (totalMs <= 0)
+        if (!slideInfo.length)
             return;
-        pxPerMs = Math.max(0.002, Math.min(1.0, (viewportWidth() - fixedPx) / totalMs));
+        // Find the largest scale that fits, using the same break and hold widths as the ruler.
+        var lo = 0, hi = 1;
+        var available = viewportWidth();
+        for (var i = 0; i < 32; ++i) {
+            var mid = (lo + hi) / 2;
+            if (layoutWidth(mid) <= available)
+                lo = mid;
+            else
+                hi = mid;
+        }
+        pxPerMs = Math.max(0.000001, lo);
         hScroll = 0;
     }
 
@@ -255,11 +277,15 @@ Window {
     // Where the live slide is: within its intro, its hold or (when it is left) its outro.
     function updatePlayhead() {
         var t = app.slides.triggeredSlideIdx;
-        autoLeftMs = visible ? app.slides.autoAdvanceRemainingMs() : -1;
-        if (!visible || t < 0 || t >= slideInfo.length || slideStartX.length <= t + 1) {
+        if (!visible || t < 0 || t >= slideInfo.length || slideStartX.length <= t + 1
+                || (app.slides.triggeredSlideVisibility <= 0 && !app.slides.timelineRunning(t) && !app.slides.outroRunning(t))) {
+            liveSlide = -1;
+            autoLeftMs = -1;
             playheadX = -1;
             return;
         }
+        liveSlide = t;
+        autoLeftMs = app.slides.autoAdvanceRemainingMs();
         var info = slideInfo[t];
         var x;
         if (info.animated) {
@@ -348,10 +374,8 @@ Window {
         app.slides.triggeredSlideIdx = s;
     }
 
-    // Scrubbing shows the live slide's intro at a time; other slides would show layers that
-    // are not on air, so they are triggered first.
     function canScrub(s) {
-        return s >= 0 && s === app.slides.triggeredSlideIdx && s < slideInfo.length
+        return s >= 0 && s === liveSlide && s === app.slides.triggeredSlideIdx && s < slideInfo.length
                 && slideInfo[s].animated && !app.slides.timelineRunning(s) && !app.slides.outroRunning(s);
     }
 
@@ -364,7 +388,7 @@ Window {
     }
 
     function playFromScrub() {
-        if (scrubSlide < 0 || scrubSlide !== app.slides.triggeredSlideIdx)
+        if (!canScrub(scrubSlide))
             return;
         app.slides.startTimelineFrom(scrubSlide, scrubMs);
         scrubSlide = -1;
@@ -385,6 +409,8 @@ Window {
             relayout();
     }
     onPxPerMsChanged: relayout()
+    onScrubXChanged: ruler.requestPaint()
+    onLiveSlideChanged: ruler.requestPaint()
     onHScrollChanged: {
         if (!hbar.pressed)
             hbar.position = totalWidth > 0 ? hScroll / totalWidth : 0;
@@ -402,12 +428,11 @@ Window {
     Connections {
         target: app.slides
         function onTriggeredSlideChanged() {
-            // A marker in a slide that is no longer live cannot be played from.
-            if (root.scrubSlide !== app.slides.triggeredSlideIdx)
-                root.scrubSlide = -1;
+            root.scrubSlide = -1;
             root.paintRevision++;
         }
         function onSelectedSlideChanged() { root.paintRevision++; }
+        function onAutoAdvanceEnabledChanged() { ruler.requestPaint(); }
     }
 
     // The live slide's position: polled while shown, it moves with timers in C++ and QML.
@@ -453,7 +478,7 @@ Window {
         }
         MenuSeparator {}
         MenuItem {
-            text: slideMenu.slide === app.slides.triggeredSlideIdx ? qsTr("Fade out slide") : qsTr("Trigger slide")
+            text: slideMenu.slide >= 0 && slideMenu.slide === root.liveSlide ? qsTr("Fade out slide") : qsTr("Trigger slide")
             icon.name: "media-playback-start"
             onTriggered: root.triggerSlide(slideMenu.slide)
         }
@@ -774,7 +799,7 @@ Window {
             }
             ToolButton {
                 icon.name: "media-playback-start"
-                enabled: root.scrubSlide >= 0 && root.scrubSlide === app.slides.triggeredSlideIdx
+                enabled: root.canScrub(root.scrubSlide)
                 onClicked: root.playFromScrub()
                 ToolTip.visible: hovered
                 ToolTip.text: qsTr("Play the live slide from the scrub marker")
@@ -787,7 +812,7 @@ Window {
                 color: "#ccc"
                 text: {
                     var _r = root.paintRevision;
-                    var t = app.slides.triggeredSlideIdx;
+                    var t = root.liveSlide;
                     if (t < 0 || t >= root.slideInfo.length)
                         return qsTr("No live slide");
                     var steps = app.slides.remainingAnimationSteps;
@@ -867,7 +892,7 @@ Window {
                     ctx.fillRect(0, 0, width, height);
                     var off = root.hScroll;
                     var n = root.slideInfo.length;
-                    var live = app.slides.triggeredSlideIdx;
+                    var live = root.liveSlide;
                     var selected = app.slides.selectedSlideIdx;
                     ctx.font = "11px sans-serif";
                     for (var s = 0; s < n; ++s) {
@@ -899,13 +924,15 @@ Window {
                         if (info.autoAdvanceMs > 0) {
                             // Hold to scale, then the slide advances on its own; its end can be dragged.
                             var holdMs = root.holdDrag && root.holdDrag.slide === s ? root.holdDrag.ms : info.autoAdvanceMs;
-                            var hw = Math.max(12, holdMs * root.pxPerMs);
+                            var hw = root.holdWidth(holdMs, root.pxPerMs);
                             ctx.fillStyle = app.slides.autoAdvanceEnabled ? "#3c6a46" : "#4a4a4a";
                             ctx.fillRect(hx, 25, hw, 8);
                             ctx.fillStyle = "#e8e8e8";
                             ctx.fillRect(hx + hw - 3, 22, 3, 14);
                             ctx.font = "9px sans-serif";
-                            ctx.fillText("\u21A6 " + root.msText(holdMs), hx + 3, 32);
+                            var holdLabel = "\u21A6 " + root.msText(holdMs);
+                            if (ctx.measureText(holdLabel).width + 6 <= hw)
+                                ctx.fillText(holdLabel, hx + 3, 32);
                             ctx.font = "11px sans-serif";
                         } else {
                             // Hold: zig-zag break
@@ -914,8 +941,8 @@ Window {
                             ctx.beginPath();
                             var zy = 30;
                             ctx.moveTo(hx, zy);
-                            for (var z = 0; z <= root.holdPx; z += 7)
-                                ctx.lineTo(hx + z, zy + ((z / 7) % 2 === 0 ? -4 : 4));
+                            for (var z = 0; z <= 8; ++z)
+                                ctx.lineTo(hx + z * (x1 - hx) / 8, zy + (z % 2 === 0 ? -4 : 4));
                             ctx.stroke();
                         }
 
@@ -997,7 +1024,7 @@ Window {
                         root.holdDrag = null;
                         var he = mouse.y >= 20 && mouse.button === Qt.LeftButton ? holdEndAt(cx) : -1;
                         if (he >= 0) {
-                            root.holdDrag = { slide: he, ms: root.slideInfo[he].autoAdvanceMs };
+                            root.holdDrag = { slide: he, ms: root.slideInfo[he].autoAdvanceMs, pressX: cx };
                             return;
                         }
                         var s = root.slideAtX(cx);
@@ -1016,7 +1043,7 @@ Window {
                             scrubbing = s;
                             root.scrubTo(s, cx);
                         } else {
-                            root.hoverText = s === app.slides.triggeredSlideIdx
+                            root.hoverText = s === root.liveSlide
                                     ? qsTr("Slide %1 is playing or has nothing to scrub").arg(s + 1)
                                     : qsTr("Trigger slide %1 (double-click its header) to scrub it").arg(s + 1);
                         }
@@ -1043,8 +1070,11 @@ Window {
                         var cx = mouse.x + root.hScroll;
                         if (root.holdDrag && pressed) {
                             var hs = root.holdDrag.slide;
-                            var ms = Math.max(100, Math.round((cx - root.holdStartX(hs)) / root.pxPerMs / 100) * 100);
-                            root.holdDrag = { slide: hs, ms: ms };
+                            // Short holds have a minimum screen width, so use the drag distance.
+                            var pressX = root.holdDrag.pressX;
+                            var duration = root.slideInfo[hs].autoAdvanceMs + (cx - pressX) / root.pxPerMs;
+                            var ms = Math.max(100, Math.round(duration / 100) * 100);
+                            root.holdDrag = { slide: hs, ms: ms, pressX: pressX };
                             root.hoverText = qsTr("Slide %1 advances %2 after its intro").arg(hs + 1).arg(root.msText(ms));
                             root.paintRevision++;
                             return;
@@ -1217,12 +1247,12 @@ Window {
                             }
                             Label {
                                 width: parent.width
-                                text: lane.isMaster ? qsTr("%1 · Master").arg(lane.model.layerType)
+                                text: (lane.isMaster ? qsTr("%1 · Master").arg(lane.model.layerType)
                                                     : (lane.model.lastSlide > lane.model.firstSlide
                                                        ? qsTr("%1 · slides %2–%3").arg(lane.model.layerType)
                                                          .arg(lane.model.firstSlide + 1).arg(lane.model.lastSlide + 1)
                                                        : qsTr("%1 · slide %2").arg(lane.model.layerType)
-                                                         .arg(lane.model.firstSlide + 1))
+                                                         .arg(lane.model.firstSlide + 1)))
                                       + (lane.model.media && lane.model.media.enabled
                                          ? qsTr(" · in/out %1–%2 s").arg(lane.model.media.start.toFixed(1)).arg(lane.model.media.end.toFixed(1))
                                          : "")
@@ -1348,7 +1378,7 @@ Window {
                                 ctx.fillStyle = s % 2 === 0 ? "#1d1d1d" : "#222222";
                                 ctx.fillRect(x0, 0, x1 - x0, h);
                                 ctx.fillStyle = "rgba(0,0,0,0.25)";
-                                ctx.fillRect(root.holdStartX(s) - off, 0, root.holdWidth(s), h);
+                                ctx.fillRect(root.holdStartX(s) - off, 0, root.holdWidth(root.slideInfo[s].autoAdvanceMs, root.pxPerMs), h);
                                 ctx.strokeStyle = "#333";
                                 ctx.beginPath();
                                 ctx.moveTo(x0 + 0.5, 0);
@@ -1672,7 +1702,7 @@ Window {
                 verticalAlignment: Text.AlignVCenter
                 elide: Text.ElideRight
                 text: root.hoverText !== "" ? root.hoverText
-                                            : qsTr("Hover a lane for details. Double-click a slide to open its timeline.")
+                                            : qsTr("Double-click a slide header to trigger it or an empty spot in a lane to open its timeline.")
                 color: "#aaa"
                 font.pointSize: 8
             }

@@ -436,14 +436,11 @@ private:
     // remainingAnimationSteps(), notified only when it changes (timeline ticks recompute it).
     int m_remainingAnimationSteps = 0;
     void updateRemainingAnimationSteps();
-    // Auto-advance of the triggered slide: the slide watched (-1: none), a clock started when
-    // it was triggered, when its intro ends on that clock, and when its hold started (-1: not yet).
+    // The hold clock is valid only while the live slide is ready to advance.
     bool m_autoAdvanceEnabled = true;
     QTimer *m_autoAdvanceTimer = nullptr;
     int m_autoAdvanceSlide = -1;
-    QElapsedTimer m_autoAdvanceClock;
-    qint64 m_autoAdvanceIntroEnd = 0;
-    qint64 m_autoAdvanceHoldStart = -1;
+    QElapsedTimer m_autoAdvanceHold;
     // The newest offerStepToWebLayers(); older offers that answer late are ignored.
     quint64 m_webStepOfferId = 0;
     // Last value passed to checkMasterLayersRunBasedOnMediaVisibility, -1 until then.

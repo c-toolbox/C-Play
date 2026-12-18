@@ -81,6 +81,14 @@ namespace {
 
 using cplay::anim::PostEffects;
 
+bool storesMediaSection(int type) {
+#ifdef MULTI_VIDEO_LAYER
+    if (type == BaseLayer::MULTIVIDEO)
+        return true;
+#endif
+    return type == BaseLayer::VIDEO || type == BaseLayer::AUDIO || type == BaseLayer::YOUTUBE;
+}
+
 // Map key of each post effect's bool, its flag and the keys of its parameters.
 struct PostEffectInfo {
     const char *key;
@@ -2281,7 +2289,7 @@ int LayersModel::decodeLayerFromJSON(const QJsonObject &o, const QStringList &fo
                 static_cast<MpvLayer*>(m_layers[idx].first.get())->setJackAudioRouting(o.value(QStringLiteral("jackAudio")).toBool());
             }
 
-            if ((type == BaseLayer::VIDEO || type == BaseLayer::AUDIO || type == BaseLayer::YOUTUBE)) {
+            if (storesMediaSection(type)) {
                 BaseLayer* baseLayer = m_layers[idx].first.get();
                 if (o.contains(QStringLiteral("end_of_file"))) {
                     int eofMode = 2; // Loop by default
@@ -2805,7 +2813,7 @@ QJsonObject LayersModel::encodeLayerToJSON(const std::shared_ptr<BaseLayer> &lay
         }
         layerData.insert(QStringLiteral("jackAudio"), QJsonValue(mpvLayer->jackAudioRouting()));
     }
-    if (layer->type() == BaseLayer::VIDEO || layer->type() == BaseLayer::AUDIO || layer->type() == BaseLayer::YOUTUBE) {
+    if (storesMediaSection(layer->type())) {
         if (layer->hasAudio()) {
             layerData.insert(QStringLiteral("volume"), QJsonValue(layer->volume()));
             layerData.insert(QStringLiteral("audioId"), QJsonValue(layer->audioId()));
