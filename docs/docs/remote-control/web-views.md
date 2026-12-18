@@ -134,6 +134,8 @@ It has two modes:
 * **Live** — the view follows C-Play, and every action goes to C-Play at once: clicking an item loads it, clicking a section or the timeline jumps there.
 * **Prepare** keeps the current video on air while you select a cue. With **Crossfade** enabled (the default), choosing another playlist video loads it paused and silent on the second main player. Choose the section, time or audio track before taking it. Each change updates the preparation.
 
+If the cued video has sections, choose one from **Section** beside **Start at** or click its card below the controls. The cue moves to the start of that section. Choose **No section** to clear the selection. The section's end action takes effect when the cue goes live.
+
 Wait for **Ready**, then click **Crossfade → Live** or press **Enter**. Choose **Play** to start the incoming movie as the fade begins, **Pause** to hold its first cued frame, or **As C-Play** to follow Auto Play. The picture and sound blend over C-Play’s fade duration. **Discard** releases the prepared item.
 
 The master and connected playback nodes share one standby selection across all controllers. A replacement, failure or timeout leaves the current video playing. Use **Retry** to prepare again. All nodes need the same build as the master.

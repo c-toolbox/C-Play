@@ -12,11 +12,11 @@ Pane {
     property bool showPreview: true
     property real maximumHeight: 24 * Kirigami.Units.gridUnit
     readonly property real minimumPanelWidth: leftPadding + rightPadding + timeField.Layout.preferredWidth
-                                              + fadeButton.implicitWidth + 2 * Kirigami.Units.smallSpacing
+                                              + durationLabel.implicitWidth + fadeButton.Layout.minimumWidth
+                                              + 2 * Kirigami.Units.smallSpacing
     readonly property var cue: player.standby
     readonly property bool ready: cue.state === "ready"
     readonly property string file: player.playlistModel.mediaFile(cue.index)
-    readonly property real lastTime: Math.max(cue.from, cue.to - 0.001)
     readonly property real start: timeline.pressed ? timeline.value : cue.position
 
     visible: showPreview && (ready || cue.state === "loading")
@@ -42,7 +42,7 @@ Pane {
 
     function commit(id, seconds) {
         if (ready && id === cue.id && Number.isFinite(seconds)) {
-            const target = Math.min(lastTime, Math.max(cue.from, Math.round(seconds * 1000) / 1000))
+            const target = Math.round(seconds * 1000) / 1000
             if (!player.seekPreparedVideo(id, target))
                 errorTip.show(qsTr("Could not change the start time"), 2500)
         }
@@ -119,16 +119,48 @@ Pane {
                 }
             }
         }
-        Slider {
+        ComboBox {
+            id: sectionPicker
+            objectName: "preparedSection"
+            Accessible.name: qsTr("Prepared video section")
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            visible: count > 1
+            enabled: panel.ready && panel.cue.seekable
+            model: {
+                const choices = [qsTr("No section")]
+                const sections = panel.player.preparedSections
+                for (let index = 0; index < sections.length; ++index) {
+                    const section = sections[index]
+                    const title = section.title || qsTr("Section %1").arg(index + 1)
+                    choices.push(panel.stamp(section.start, false) + "  " + title)
+                }
+                return choices
+            }
+            currentIndex: panel.cue.section + 1
+            onActivated: index => {
+                if (!panel.player.selectPreparedSection(panel.cue.id, index - 1)) {
+                    currentIndex = Qt.binding(() => panel.cue.section + 1)
+                    sectionError.show(qsTr("Cannot prepare this section"), 2500)
+                }
+            }
+            ToolTip { id: sectionError }
+        }
+        HProgressBar {
             id: timeline
             objectName: "preparedTimeline"
             Accessible.name: qsTr("Prepared video start time")
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             property int dragId: 0
-            enabled: panel.ready && panel.cue.seekable
-            from: panel.cue.from
-            to: panel.lastTime
+            readonly property bool showRange: to > 0 && (panel.cue.section >= 0 || panel.cue.from > 0 || panel.cue.to < to)
+            enabled: panel.ready && panel.cue.seekable && to > 0
+            previewEnabled: false // The picture above already follows the drag.
+            to: panel.cue.duration
+            sectionStart: showRange ? panel.cue.from : -1
+            sectionEnd: showRange ? panel.cue.to : -1
             value: panel.cue.position
+            onToChanged: if (!pressed) value = panel.cue.position
             onPressedChanged: {
                 if (pressed)
                     dragId = panel.cue.id
@@ -156,7 +188,7 @@ Pane {
                 TextMetrics {
                     id: timeMetrics
                     font: timeField.font
-                    text: panel.cue.to >= 3600 ? "00:00:00.000" : "00:00.000"
+                    text: timeline.to >= 3600 ? "00:00:00.000" : "00:00.000"
                 }
                 enabled: timeline.enabled
                 text: panel.stamp(panel.start, true)
@@ -185,13 +217,13 @@ Pane {
             Label {
                 id: durationLabel
                 Layout.fillWidth: true
-                Layout.minimumWidth: 0
-                opacity: width >= implicitWidth ? 1 : 0
-                text: panel.cue.to > 0 ? "/ " + panel.stamp(panel.cue.to, false) : ""
+                Layout.minimumWidth: implicitWidth
+                text: timeline.to > 0 ? "/ " + panel.stamp(timeline.to, false) : ""
             }
             Button {
                 id: fadeButton
                 objectName: "preparedFade"
+                Layout.minimumWidth: implicitContentWidth + leftPadding + rightPadding
                 enabled: panel.ready && !timeline.pressed
                 text: qsTr("Fade")
                 onClicked: panel.player.takeVideo(panel.cue.id, 1)

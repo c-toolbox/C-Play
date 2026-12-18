@@ -55,7 +55,14 @@ export interface MovieState {
   /** Section playing in the loaded file, -1 when none is. */
   section: number;
   autoPlay: boolean;
-  standby?: { state: 'idle' | 'loading' | 'ready' | 'fading' | 'failed'; id: number; index: number; position: number };
+  standby?: {
+    state: 'idle' | 'loading' | 'ready' | 'fading' | 'failed';
+    id: number;
+    index: number;
+    section: number;
+    position: number;
+    duration: number;
+  };
   loaded: LoadedFile | null;
   items: MovieItem[];
 }

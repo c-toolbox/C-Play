@@ -73,7 +73,11 @@
   const cueIsOnAir = $derived(s ? !cue.isNewItem(s) : true);
   const cueTitle = $derived(cueIsOnAir ? onAirTitle : (items[cueIndex]?.title ?? ''));
   const cueSections = $derived(s ? cue.sections(s) : []);
-  const cueDuration = $derived(cueIsOnAir ? onAirDuration : items[cueIndex]?.duration || (cuedMedia?.duration ?? 0));
+  const cueDuration = $derived.by(() => {
+    if (cueIsOnAir) return onAirDuration;
+    const standby = s?.standby;
+    return (standby?.index === cueIndex && standby.duration) || cuedMedia?.duration || items[cueIndex]?.duration || 0;
+  });
   const cueStart = $derived(s ? cue.startTime(s) : null);
   const cueSection = $derived(cue.section ?? (cueIsOnAir && s ? s.section : -1));
   const cueChanged = $derived(s ? cue.changed(s) : false);
@@ -299,7 +303,8 @@
   /** A position in the cued item, within what the playlist plays of the file. */
   function setCuePosition(seconds: number) {
     const item = items[cueIndex];
-    cue.setPosition(Math.min(item?.listEnd ?? Infinity, Math.max(item?.listStart ?? 0, seconds)), cueSections);
+    const end = Math.min(item?.listEnd ?? Infinity, cueDuration || Infinity);
+    cue.setPosition(Math.max(item?.listStart ?? 0, Math.min(end - 0.001, seconds)), cueSections);
   }
 
   function selectItem(index: number) {
@@ -308,8 +313,12 @@
   }
 
   function selectSection(index: number) {
-    if (!isLive) cue.selectSection(index);
-    else void sendCue({ section: index }, 'Could not go to the section');
+    if (isLive) {
+      void sendCue({ section: index }, 'Could not go to the section');
+    } else {
+      scrubTime = null;
+      cue.selectSection(index);
+    }
   }
 
   function seek(seconds: number) {
@@ -338,7 +347,7 @@
       if (index >= 0 && index !== s.section) selectSection(index);
     } else if (cueSections.length) {
       const index = neighbour(cueSections, cueSection, cueStart ?? live.position, step);
-      if (index >= 0) cue.selectSection(index);
+      if (index >= 0) selectSection(index);
     }
   }
 
@@ -895,6 +904,23 @@
               previewKey={cueIsOnAir ? (s.loaded?.file ?? '') : (items[cueIndex]?.file ?? '')}
             />
             <div class="cue-controls">
+              {#if cueSections.length}
+                <label class="cue-select">
+                  <span>Section</span>
+                  <select
+                    value={cueSection}
+                    onchange={(event) => selectSection(Number(event.currentTarget.value))}
+                    title="Start the cue at a section without changing live playback"
+                  >
+                    <option value={-1}>No section</option>
+                    {#each cueSections as section (section.index)}
+                      <option value={section.index}>
+                        {formatTime(section.start)} · {section.title || `Section ${section.index + 1}`}
+                      </option>
+                    {/each}
+                  </select>
+                </label>
+              {/if}
               <label class="start-at">
                 <span>Start at</span>
                 <input
@@ -913,7 +939,7 @@
                   onblur={commitTime}
                 />
               </label>
-              <label class="cue-audio">
+              <label class="cue-select">
                 <span>Audio file</span>
                 <select
                   value={cue.audio ?? -1}
@@ -1460,7 +1486,7 @@
     gap: 0.6rem 1rem;
   }
   .start-at,
-  .cue-audio,
+  .cue-select,
   .take-mode {
     display: flex;
     align-items: center;
@@ -1479,11 +1505,11 @@
     background: var(--bg);
     color: var(--text);
   }
-  .cue-audio {
+  .cue-select {
     flex: 1 1 17rem;
     min-width: 0;
   }
-  .cue-audio select {
+  .cue-select select {
     flex: 1;
     min-width: 0;
     padding: 0.45rem 0.6rem;

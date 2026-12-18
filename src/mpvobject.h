@@ -24,6 +24,7 @@
 #include <client.h>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <render_gl.h>
 #include <utils/mpvglsync.h>
 #include <utils/planegrid.h>
@@ -96,9 +97,12 @@ public:
                        NOTIFY fadeToHereActiveChanged)
 
     Q_PROPERTY(QVariantMap standby READ standby NOTIFY standbyChanged)
+    Q_PROPERTY(QVariantList preparedSections READ preparedSections NOTIFY preparedSectionsChanged)
     QVariantMap standby() const;
+    QVariantList preparedSections() const;
     Q_INVOKABLE int prepareVideo(int index, int section = -2, double position = -1, int audio = -1);
     Q_INVOKABLE int seekPreparedVideo(int id, double position);
+    Q_INVOKABLE int selectPreparedSection(int id, int section);
     Q_INVOKABLE bool takeVideo(int id, int play = -1);
     Q_INVOKABLE bool discardVideo(int id);
 
@@ -589,6 +593,7 @@ public:
     
 Q_SIGNALS:
     void standbyChanged();
+    void preparedSectionsChanged();
     void mediaTitleChanged();
     void positionChanged();
     void durationChanged();
@@ -664,6 +669,7 @@ private:
 
     struct SecondDeck;
     std::unique_ptr<SecondDeck> m_deck;
+    int seekPrepared(int id, int section, std::optional<double> position);
     void deckTick();
     void resetDeck(bool failed = false);
     void renderSecondDeck(QOpenGLFramebufferObject *target, QOpenGLTextureBlitter &blitter);

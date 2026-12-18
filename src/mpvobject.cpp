@@ -43,6 +43,7 @@
 #include <iostream>
 #include <limits>
 #include <thread>
+#include <utility>
 #ifdef MULTI_VIDEO_LAYER
 #include <nlohmann/json.hpp>
 #include <QFile>
@@ -180,8 +181,8 @@ static QStringList mediaCommand(const PlayListItemData &itemData, const QString 
 struct MpvObject::SecondDeck {
     enum Stage { Idle, Loading, Ready, Fading, Failed };
     Stage stage = Idle;
-    int id = 0, index = -1, section = -2, audio = -1, seekFromId = 0;
-    double start = 0, rangeStart = 0, rangeEnd = 0;
+    int id = 0, index = -1, section = -1, audio = -1, seekFromId = 0;
+    double start = 0, rangeStart = 0, rangeEnd = 0, mediaDuration = 0;
     bool seekable = false;
     QPointer<PlayListItem> item;
     PlayListItemData data;
@@ -1881,8 +1882,36 @@ QVariantMap MpvObject::standby() const {
         QStringLiteral("ready"), QStringLiteral("fading"), QStringLiteral("failed")};
     return {{QStringLiteral("state"), states.at(deck.stage)}, {QStringLiteral("id"), deck.id},
             {QStringLiteral("index"), deck.index}, {QStringLiteral("position"), deck.start},
+            {QStringLiteral("duration"), deck.mediaDuration},
+            {QStringLiteral("section"), deck.section},
             {QStringLiteral("from"), deck.rangeStart}, {QStringLiteral("to"), deck.rangeEnd},
             {QStringLiteral("seekable"), deck.seekable}};
+}
+
+QVariantList MpvObject::preparedSections() const {
+    QVariantList sections;
+    if (m_deck->index >= 0) {
+        for (const auto &section : m_deck->data.m_sections)
+            sections.append(QVariantMap{{QStringLiteral("title"), section.title},
+                                        {QStringLiteral("start"), section.startTime}});
+    }
+    return sections;
+}
+
+// Intersect the section with the playlist trim. Duration is unknown until
+// the standby decoder has opened the file.
+static std::pair<double, double> preparedRange(const PlayListItemData &data, int section, double duration) {
+    double from = data.useListFileStartTime() ? data.listFileStartTime() : 0.;
+    double to = duration > 0 ? duration : std::numeric_limits<double>::infinity();
+    if (data.useListFileEndTime())
+        to = std::min(to, data.listFileEndTime());
+    if (section >= 0) {
+        const auto &part = data.m_sections.at(section);
+        from = std::max(from, part.startTime);
+        if (part.endTime > part.startTime)
+            to = std::min(to, part.endTime);
+    }
+    return {from, to};
 }
 
 int MpvObject::prepareVideo(int index, int section, double position, int audio) {
@@ -1897,11 +1926,9 @@ int MpvObject::prepareVideo(int index, int section, double position, int audio) 
     const auto data = item->data();
     if (item->useMultivideoConfig() || data.mediaFile().isEmpty() || section >= data.m_sections.size())
         return 0;
-    const double start = position >= 0 ? position : section >= 0 ? data.m_sections.at(section).startTime
-        : data.useListFileStartTime() ? data.listFileStartTime() : 0.;
-    if (!std::isfinite(start) || start < 0
-        || (data.useListFileStartTime() && start < data.listFileStartTime())
-        || (data.useListFileEndTime() && start >= data.listFileEndTime()))
+    const auto [from, to] = preparedRange(data, section, 0.);
+    const double start = position >= 0 ? position : from;
+    if (!std::isfinite(start) || start < 0 || start < from || start >= to)
         return 0;
 
     resetDeck();
@@ -1934,10 +1961,11 @@ int MpvObject::prepareVideo(int index, int section, double position, int audio) 
     deck.index = index;
     deck.item = item;
     deck.data = data;
-    deck.section = section;
+    deck.section = std::max(-1, section);
     deck.start = start;
-    deck.rangeStart = data.useListFileStartTime() ? data.listFileStartTime() : 0.;
-    deck.rangeEnd = 0.;
+    deck.rangeStart = from;
+    deck.rangeEnd = std::isfinite(to) ? to : 0.;
+    deck.mediaDuration = 0.;
     deck.seekable = false;
     deck.audio = audio;
     deck.stage = SecondDeck::Loading;
@@ -1946,16 +1974,48 @@ int MpvObject::prepareVideo(int index, int section, double position, int audio) 
     deck.entry = -1;
     deck.timer.start(16);
     mpvRedraw(this); // GL context creation belongs to the primary view's render thread.
+    Q_EMIT preparedSectionsChanged();
     Q_EMIT standbyChanged();
     return deck.id;
 }
 
 int MpvObject::seekPreparedVideo(int id, double position) {
+    const auto &deck = *m_deck;
+    if (deck.stage != SecondDeck::Ready || deck.id != id || !std::isfinite(position))
+        return 0;
+
+    // The timeline spans the file. Only playlist trims limit a manual cue.
+    const auto [from, to] = preparedRange(deck.data, -1, deck.mediaDuration);
+    position = std::clamp(position, from, std::max(from, to - 0.001));
+    int section = deck.section;
+    if (section < 0 || position < deck.rangeStart || position >= deck.rangeEnd) {
+        // As in the movie view, prefer the chosen section in an overlap.
+        section = -1;
+        for (int i = 0; i < deck.data.m_sections.size(); ++i) {
+            const auto &part = deck.data.m_sections.at(i);
+            if (position >= part.startTime && position < part.endTime) {
+                section = i;
+                break;
+            }
+        }
+    }
+    return seekPrepared(id, section, position);
+}
+
+int MpvObject::selectPreparedSection(int id, int section) {
+    return seekPrepared(id, section, std::nullopt);
+}
+
+int MpvObject::seekPrepared(int id, int section, std::optional<double> requestedPosition) {
     auto &deck = *m_deck;
     if (deck.stage != SecondDeck::Ready || deck.id != id || !deck.seekable
-        || !std::isfinite(position) || position < deck.rangeStart || position >= deck.rangeEnd)
+        || section < -1 || section >= deck.data.m_sections.size())
         return 0;
-    if (position == deck.start)
+    const auto [from, to] = preparedRange(deck.data, section, deck.mediaDuration);
+    const double position = requestedPosition.value_or(from);
+    if (!std::isfinite(position) || position < from || position >= to)
+        return 0;
+    if (position == deck.start && section == deck.section)
         return id;
 
     // Keep the paused player and its selected tracks. A new token invalidates
@@ -1969,6 +2029,9 @@ int MpvObject::seekPreparedVideo(int id, double position) {
         return 0;
     deck.seekFromId = id;
     ++deck.id;
+    deck.section = section;
+    deck.rangeStart = from;
+    deck.rangeEnd = std::isfinite(to) ? to : 0.;
     deck.start = position;
     deck.restarted = false;
     deck.stage = SecondDeck::Loading;
@@ -2020,7 +2083,9 @@ void MpvObject::resetDeck(bool failed) {
     deck.stage = failed ? SecondDeck::Failed : SecondDeck::Idle;
     if (!failed) {
         deck.index = -1;
+        deck.section = -1;
         deck.item.clear();
+        Q_EMIT preparedSectionsChanged();
     }
     mpvRedraw(this);
     Q_EMIT standbyChanged();
@@ -2118,20 +2183,15 @@ void MpvObject::deckTick() {
                 return mpv::qt::get_property(deck.handle, QString::fromLatin1(key));
             };
             const QSize size(read("width").toInt(), read("height").toInt());
+            deck.mediaDuration = read("duration").toDouble();
             if (size.isEmpty() || (deck.audio >= 0 && read("aid").toInt() != deck.audio + 1)
-                || (read("duration").toDouble() > 0 && deck.start >= read("duration").toDouble())) {
+                || (deck.mediaDuration > 0 && deck.start >= deck.mediaDuration)) {
                 resetDeck(true);
                 return;
             }
-            deck.rangeEnd = read("duration").toDouble();
-            if (deck.data.useListFileEndTime())
-                deck.rangeEnd = std::min(deck.rangeEnd, deck.data.listFileEndTime());
-            if (deck.section >= 0) {
-                const auto &section = deck.data.m_sections.at(deck.section);
-                deck.rangeStart = std::max(deck.rangeStart, section.startTime);
-                if (section.endTime > section.startTime)
-                    deck.rangeEnd = std::min(deck.rangeEnd, section.endTime);
-            }
+            const auto [from, to] = preparedRange(deck.data, deck.section, deck.mediaDuration);
+            deck.rangeStart = from;
+            deck.rangeEnd = std::isfinite(to) ? to : 0.;
             deck.seekable = read("seekable").toBool() && deck.rangeEnd > deck.rangeStart;
             deck.restarted = true;
             {

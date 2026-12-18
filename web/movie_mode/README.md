@@ -97,13 +97,13 @@ pnpm check        # svelte-check / TypeScript
 | Method | Path | |
 | --- | --- | --- |
 | GET | `/events?topics=movie,position,duration,pause,volume,audiotracks,playing_in_audiotracks,visibility,sync_image_volume_fade,main_video_load[&since=&wait=]` | Snapshot, then long polling |
-| GET | `/movie_state` | Playlist, sections of each item and of the loaded file, playing item and section. The `standby` object gives id, index, position and state (`idle`, `loading`, `ready`, `failed` or `fading`) |
+| GET | `/movie_state` | Playlist, sections of each item and of the loaded file, playing item and section. The `standby` object gives id, index, section (-1 for none), position, full video duration and state (`idle`, `loading`, `ready`, `failed` or `fading`) |
 | GET | `/position`, `/duration` | Seconds (polled when the event feed does not run) |
 | GET, POST | `/volume?level=0..100` | Current volume; POST sets it |
 | GET | `/audiotracks`, `/playing_in_audiotracks` | Loaded audio choices and selection (polled when the event feed does not run) |
 | POST | `/load_from_audiotracks?index=N` | Selects the loaded audio track/file at zero-based index N |
 | GET | `/movie_media?index=N` | `{tracks: [{index, id, text}], duration}`, the audio and seconds of item N, also when not loaded (422 when the file cannot be opened) |
-| POST | `/movie_prepare?index=N&section=S&position=T&audio=A` | Preloads playlist video N and returns `{id}`. Optional position in seconds overrides section start and playlist start. Audio is zero-based. |
+| POST | `/movie_prepare?index=N&section=S&position=T&audio=A` | Preloads playlist video N and returns `{id}`. Section and audio indices are zero-based. Use -1 for no section. An optional position in file seconds must fall within the selected section and playlist range. |
 | POST | `/movie_take?id=ID&play=0\|1` | Crossfades only if the matching preparation is ready. Omit play for Auto Play. A stale or unavailable preparation returns HTTP 409. |
 | POST | `/movie_discard?id=ID` | Releases the matching standby without changing playback. |
 | POST | `/movie_cue?index=N&section=S&position=T&audio=A&play=0\|1` | Loads item N unless loaded, then audio track A (zero-based), section S (-1 for none) and time T (seconds); left out parameters keep what C-Play has |

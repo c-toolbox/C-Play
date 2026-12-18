@@ -49,6 +49,7 @@ ItemDelegate {
 
     down: model.isPlaying
     font.pointSize: 9
+    hoverEnabled: true
     implicitWidth: ListView.view.width
     padding: 0
     rightPadding: dragHandleRect.width + Kirigami.Units.smallSpacing
@@ -81,16 +82,19 @@ ItemDelegate {
             subtitle: root.subText()
             title: root.mainText()
         }
-        Button {
+        ToolButton {
             objectName: "playlistPrepare"
-            visible: root.showPrepare && !root.dragging
+            visible: (root.showPrepare || root.hovered || hovered) && !root.dragging
             enabled: mpv.standby.state !== "fading"
+            display: AbstractButton.IconOnly
+            icon.name: "view-preview"
             text: qsTr("Prepare")
+            Accessible.name: text
             onClicked: {
                 if (!mpv.prepareVideo(index))
                     osd.message(qsTr("Cannot prepare this playlist item"))
             }
-            ToolTip.text: qsTr("Load this video while playback continues")
+            ToolTip.text: qsTr("Prepare this video while playback continues")
             ToolTip.visible: hovered
             ToolTip.delay: Kirigami.Units.toolTipDelay
         }
