@@ -909,7 +909,7 @@ GridLayout {
     }
 
     // YouTube hint for custom stream paths: mpv resolves YouTube URLs through the external
-    // yt-dlp tool, which must be available on every machine that plays the layer.
+    // yt-dlp tool, which must be available on each machine opening the URL.
     Label {
         id: youtubeHintLabel
 
@@ -928,7 +928,7 @@ GridLayout {
                 return qsTr("! YouTube URL - yt-dlp not found. Add yt-dlp.exe next to C-Play.exe (or into <working directory>/plugins/), "
                           + "add it to PATH, or set the path in Settings -> Playback.");
             }
-            return qsTr("YouTube URL - played via yt-dlp (every cluster node also needs yt-dlp).");
+            return qsTr("Each machine that opens the YouTube URL needs yt-dlp. Use a YouTube layer to stream audio and video from the master.");
         }
     }
 
@@ -2282,6 +2282,15 @@ GridLayout {
         ToolTip {
             text: qsTr("Choose where the nodes get this layer's content from. 'Nodes read from original source' loads and decodes the layer on every node; 'Master sends content to nodes' enables Node stream, so the master renders the layer once and streams its texture to all nodes.")
         }
+    }
+    Label {
+        Layout.columnSpan: 2
+        Layout.fillWidth: true
+        wrapMode: Text.WordWrap
+        visible: nodeSourceComboBoxItem.visible && typeComboBoxItem.currentText === "YouTube"
+        text: nodeSourceComboBoxItem.currentIndex === 1
+            ? qsTr("Only the master needs yt-dlp and access to YouTube. Enable Nodes / Clients in Audio settings to send sound to the nodes’ live layer output.")
+            : qsTr("Each node needs yt-dlp and access to YouTube to play the video and audio.")
     }
     Item {
         visible: root.showSpacers && webNodeSourceHint.visible

@@ -42,6 +42,8 @@ public:
 
     // Receiver thread.
     void onPacket(const PacketHeader &header, const float *samples, int64_t nowNs, const std::string &source);
+    // Drop queued samples immediately on a pause, seek or stop.
+    void clear();
 
     // Audio thread: fills frames x channels interleaved samples for an output buffer that is heard
     // at dacNs (master steady clock). delayNs: extra delay from the settings. requiredMarginNs: how

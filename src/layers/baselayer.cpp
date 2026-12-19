@@ -95,6 +95,7 @@
 #include <sgct/clustermanager.h>
 #endif
 #include <nodeaudio/nodeaudioplayer.h>
+#include <nodeaudio/layeraudiorelay.h>
 #include <nodeaudio/nodeaudiosender.h>
 #include <sgct/clustermanager.h>
 #include <format>
@@ -1138,9 +1139,12 @@ std::vector<std::shared_ptr<BaseLayer>>& BaseLayer::getSubLayers() const {
     return empty;
 }
 
-void BaseLayer::encodeBaseCore(std::vector<std::byte>& data) const {
+void BaseLayer::encodeBaseCore(std::vector<std::byte>& data, bool includePath) const {
     sgct::serializeObject(data, m_hierachy);
-    sgct::serializeObject(data, m_filepath);
+    if (includePath)
+        sgct::serializeObject(data, m_filepath);
+    else
+        sgct::serializeObject(data, std::string{});
     sgct::serializeObject(data, renderData.flipY);
     sgct::serializeObject(data, m_receiveOnNodesOnly.load());
 }
@@ -1407,6 +1411,7 @@ void BaseLayer::decodeFull(const std::vector<std::byte>& data, unsigned int& pos
     decodeTypeCore(data, pos);
     decodeTypeAlways(data, pos);
     decodeTypeProperties(data, pos);
+    decodeNodeStreamAudio(data, pos);
 }
 
 void BaseLayer::encodeAlways(std::vector<std::byte>& data) {
@@ -1417,6 +1422,24 @@ void BaseLayer::encodeAlways(std::vector<std::byte>& data) {
 void BaseLayer::decodeAlways(const std::vector<std::byte>& data, unsigned int& pos) {
     decodeBaseAlways(data, pos);
     decodeTypeAlways(data, pos);
+    decodeNodeStreamAudio(data, pos);
+}
+
+void BaseLayer::decodeNodeStreamAudio(const std::vector<std::byte>& data, unsigned int& pos) {
+#ifdef NODE_STREAM_SUPPORT
+    // Only the two node stream receivers can have an audio trailer in their layer packet.
+    if (pos >= data.size() || (m_type != NODESTREAM
+#ifdef NDI_LAYER
+        && m_type != NDI
+#endif
+    ))
+        return;
+    if (!SyncHelper::instance().variables.enableAudioOnNodes)
+        return;
+    if (!m_nodeStreamAudio)
+        m_nodeStreamAudio = std::make_unique<nodeaudio::LayerAudioOutput>(identifier());
+    m_nodeStreamAudio->receive(*this, data, pos);
+#endif
 }
 
 bool BaseLayer::hasInitialized() const {
@@ -3151,12 +3174,18 @@ void BaseLayer::encodeFullForNodes(std::vector<std::byte>& data) {
         encodeBaseAlways(data);
         encodeBaseProperties(data);
         NdiLayer::encodeNodeDefaultsForNodes(data, true);
+        encodeNodeStreamAudio(data);
         return;
 #endif
     }
     if (nodeStreamOutputEnabled() && !masterPlaceholderEnabled()) {
         // Mirrors encodeFull with the NodeStreamLayer type sections.
+#ifdef YOUTUBE_LAYER
+        // The receiver consumes only the master's picture and sound.
+        encodeBaseCore(data, m_type != YOUTUBE);
+#else
         encodeBaseCore(data);
+#endif
         encodeBaseAlways(data);
         encodeBaseProperties(data);
 
@@ -3174,6 +3203,7 @@ void BaseLayer::encodeFullForNodes(std::vector<std::byte>& data) {
         sgct::serializeObject(data, settings.allowPartialFrames);
 
         encodeNodeStreamTypeAlways(data);
+        encodeNodeStreamAudio(data);
         return;
     }
 #endif
@@ -3219,12 +3249,14 @@ void BaseLayer::encodeAlwaysForNodes(std::vector<std::byte>& data) {
         // Mirrors NdiLayer::decodeAlways.
         encodeBaseAlways(data);
         NdiLayer::encodeNodeDefaultsForNodes(data, false);
+        encodeNodeStreamAudio(data);
         return;
 #endif
     }
     if (nodeStreamOutputEnabled() && !masterPlaceholderEnabled()) {
         encodeBaseAlways(data);
         encodeNodeStreamTypeAlways(data);
+        encodeNodeStreamAudio(data);
         return;
     }
 #endif

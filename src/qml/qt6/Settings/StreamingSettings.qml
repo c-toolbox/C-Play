@@ -104,8 +104,7 @@ SettingsBasePage {
                 font.italic: true
                 wrapMode: Text.WordWrap
                 color: Kirigami.Theme.neutralTextColor
-                text: qsTr("YouTube URLs in Stream layers are resolved by mpv via the external yt-dlp tool. "
-                         + "Every cluster node playing such a layer needs yt-dlp too. Status on this machine: ")
+                text: qsTr("Only computers that open YouTube URLs need yt-dlp. With a YouTube layer streamed from the master, only the master opens the URL. Status on this machine: ")
                       + (CPlay.resolveYtdlpPath() === ""
                          ? qsTr("yt-dlp NOT found - download yt-dlp.exe and place it next to C-Play.exe (or into <working directory>/plugins/), on PATH, or set the path above.")
                          : qsTr("found: %1").arg(CPlay.resolveYtdlpPath()))

@@ -9,6 +9,7 @@
 #include "mpvlayer.h"
 #include "utils/syncframe.h"
 #include "audio/jackaudioinput.h"
+#include "nodeaudio/layeraudiorelay.h"
 #include "application.h"
 #include "audiosettings.h"
 #include "track.h"
@@ -17,6 +18,7 @@
 #include "utils/streampageresolver.h"
 #include "utils/ytdlpresolver.h"
 #include <sgct/sgct.h>
+#include <algorithm>
 #include <cmath>
 #include <map>
 #include <set>
@@ -65,6 +67,26 @@ bool hasLoadedFile(MpvLayer::mpvData& vd) {
 void reloadAudioOutput(MpvLayer::mpvData& vd) {
     if (vd.mpvInitialized && vd.handle && hasLoadedFile(vd))
         mpv::qt::command_async(vd.handle, QStringList() << QStringLiteral("ao-reload"));
+}
+
+void applyAudioOutput(MpvLayer::mpvData& vd) {
+    if (vd.relayingAudio()) {
+        // The PCM pipe is the only mpv output. Volume and mute apply at transmission.
+        mpv::qt::set_property(vd.handle, QStringLiteral("mute"), false, vd.loggingOn);
+        mpv::qt::set_property(vd.handle, QStringLiteral("volume"), 100, vd.loggingOn);
+        return;
+    }
+    if (AudioSettings::useCustomAudioOutput()) {
+        if (AudioSettings::useAudioDevice()) {
+            mpv::qt::set_property(vd.handle, QStringLiteral("audio-device"), AudioSettings::preferredAudioOutputDevice(), vd.loggingOn);
+        }
+        else if (AudioSettings::useAudioDriver()) {
+            mpv::qt::set_property(vd.handle, QStringLiteral("ao"), AudioSettings::preferredAudioOutputDriver(), vd.loggingOn);
+        }
+    }
+    if (vd.isMaster && vd.audioEnabled) {
+        mpv::qt::set_property(vd.handle, QStringLiteral("mute"), vd.volumeMute || !AudioSettings::enableAudioOnMaster(), vd.loggingOn);
+    }
 }
 } // namespace
 
@@ -151,11 +173,21 @@ void loadAudioId(MpvLayer::mpvData& vd) {
                 mpv::qt::set_property(vd.handle, QStringLiteral("aid"), QStringLiteral("auto"), vd.loggingOn);
             return;
         }
-        if (vd.audioId < 0) {
+        // A YouTube URL can resolve to a different set of tracks on each load or node.
+        // Keep the requested id for later track-list changes, but play the default if
+        // that track is missing. Release the lock before calling back into mpv.
+        const int requested = vd.audioId;
+        bool useDefault = requested <= 0;
+        if (vd.isYoutube && !useDefault) {
+            const std::lock_guard<std::mutex> lock(vd.tracksMutex);
+            useDefault = std::none_of(vd.audioTracks.begin(), vd.audioTracks.end(),
+                [requested](const Track& track) { return track.id() == requested; });
+        }
+        if (useDefault) {
             mpv::qt::set_property(vd.handle, QStringLiteral("aid"), QStringLiteral("auto"), vd.loggingOn);
         }
         else {
-            mpv::qt::set_property(vd.handle, QStringLiteral("aid"), vd.audioId, vd.loggingOn);
+            mpv::qt::set_property(vd.handle, QStringLiteral("aid"), requested, vd.loggingOn);
         }
     }
 }
@@ -259,6 +291,11 @@ void on_mpv_events(MpvLayer::mpvData &vd, BaseLayer::RenderParams) {
             break;
         }
         switch (event->event_id) {
+        case MPV_EVENT_SEEK:
+        case MPV_EVENT_START_FILE:
+            if (vd.relayingAudio())
+                vd.audioRelay->reset();
+            break;
         case MPV_EVENT_FILE_LOADED: {
             // The file is open and playing - any pending load failure no longer applies.
             {
@@ -272,7 +309,7 @@ void on_mpv_events(MpvLayer::mpvData &vd, BaseLayer::RenderParams) {
             loadTracks(vd);
             if (vd.audioEnabled) {
                 loadAudioId(vd);
-                mpv::qt::set_property(vd.handle, QStringLiteral("volume"), vd.volume, vd.loggingOn);
+                mpv::qt::set_property(vd.handle, QStringLiteral("volume"), vd.relayingAudio() ? 100 : vd.volume, vd.loggingOn);
             }
             if (vd.isStream && !vd.isYoutube) {
                 // A stream path with a known duration is a finished recording (an HLS
@@ -314,6 +351,9 @@ void on_mpv_events(MpvLayer::mpvData &vd, BaseLayer::RenderParams) {
                     vd.pendingWidth = vm[QStringLiteral("w")].toInt();
                     vd.pendingHeight = vm[QStringLiteral("h")].toInt();
                 }
+            } else if (strcmp(prop->name, "paused-for-cache") == 0) {
+                if (vd.relayingAudio() && prop->format == MPV_FORMAT_FLAG)
+                    vd.audioRelay->setBuffering(*static_cast<int *>(prop->data) != 0);
             } else if (strcmp(prop->name, "pause") == 0) {
                 if (prop->format == MPV_FORMAT_FLAG) {
                     bool isPaused = *reinterpret_cast<bool *>(prop->data);
@@ -380,6 +420,8 @@ void on_mpv_events(MpvLayer::mpvData &vd, BaseLayer::RenderParams) {
         }
 
         case MPV_EVENT_END_FILE: {
+            if (vd.relayingAudio())
+                vd.audioRelay->reset();
             // A load that ends in an error never produced FILE_LOADED - report it so the master
             // can see which files failed to open on this node. EOF/STOP/QUIT are not loader
             // failures (with keep-open=yes an EOF just holds the last frame). An intentional
@@ -552,22 +594,7 @@ bool initMPV(MpvLayer::mpvData& vd) {
         mpv::qt::set_property(vd.handle, QStringLiteral("aid"), QStringLiteral("auto"), vd.loggingOn);
         mpv::qt::set_property(vd.handle, QStringLiteral("volume-max"), QStringLiteral("100"), vd.loggingOn);
 
-        if (AudioSettings::useCustomAudioOutput()) {
-            if (AudioSettings::useAudioDevice()) {
-                mpv::qt::set_property(vd.handle, QStringLiteral("audio-device"), AudioSettings::preferredAudioOutputDevice(), vd.loggingOn);
-            }
-            else if (AudioSettings::useAudioDriver()) {
-                mpv::qt::set_property(vd.handle, QStringLiteral("ao"), AudioSettings::preferredAudioOutputDriver(), vd.loggingOn);
-            }
-        }
-        if (vd.isMaster) {
-            if (vd.audioEnabled && AudioSettings::enableAudioOnMaster()) {
-                mpv::qt::set_property(vd.handle, QStringLiteral("mute"), false, vd.loggingOn);
-            }
-            else if (vd.audioEnabled && !AudioSettings::enableAudioOnMaster()) {
-                mpv::qt::set_property(vd.handle, QStringLiteral("mute"), true, vd.loggingOn);
-            }
-        }
+        applyAudioOutput(vd);
     }
     else {
         mpv::qt::set_property(vd.handle, QStringLiteral("aid"), QStringLiteral("no"), vd.loggingOn);
@@ -611,6 +638,8 @@ bool initMPV(MpvLayer::mpvData& vd) {
         mpv_observe_property(vd.handle, 0, "video-params", MPV_FORMAT_NODE);
     }
     mpv_observe_property(vd.handle, 0, "pause", MPV_FORMAT_FLAG);
+    if (vd.audioRelay && vd.isMaster)
+        mpv_observe_property(vd.handle, 0, "paused-for-cache", MPV_FORMAT_FLAG);
     mpv_observe_property(vd.handle, 0, "time-pos", MPV_FORMAT_DOUBLE);
     mpv_observe_property(vd.handle, 0, "duration", MPV_FORMAT_DOUBLE);
     // Live streams (e.g. TS multicast) can report their tracks after FILE_LOADED;
@@ -720,6 +749,8 @@ void MpvLayer::cleanup() {
         mpv_destroy(m_data.handle);
         m_data.handle = nullptr;
     }
+    if (m_data.audioRelay)
+        m_data.audioRelay->shutdown();
     m_data.mpvInitialized = false;
     m_data.threadRunning = false;
     m_data.threadDone = true;
@@ -804,6 +835,8 @@ void MpvLayer::update(bool updateRendering) {
             }
         } else if (m_data.loadedFile != effectivePath) {
             loadFile(effectivePath);
+        } else if (m_data.audioRelay) {
+            updateAudioRelay();
         }
 
         if (!isMaster()) {
@@ -933,14 +966,19 @@ bool MpvLayer::hasAudio() const {
 }
 
 int MpvLayer::audioId() {
-    if (m_data.mpvInitialized && m_data.handle && !m_data.loadedFile.empty())
-        return mpv::qt::get_property(m_data.handle, QStringLiteral("aid")).toInt();
-    else
-        return m_data.audioId;
+    if (m_data.mpvInitialized && m_data.handle && hasLoadedFile(m_data)) {
+        // "no" (e.g. audio plays on the nodes) and "auto" both convert to 0.
+        // Saving that as a track id leaves mpv with no audio on the next load.
+        const int selected = mpv::qt::get_property(m_data.handle, QStringLiteral("aid")).toInt();
+        if (selected > 0)
+            return selected;
+    }
+    return m_data.audioId;
 }
 
 void MpvLayer::setAudioId(int value) {
-    if (value == audioId() || value < 0) {
+    // Track ids start at one. Ignore zero from older presentations.
+    if (value <= 0 || value == audioId()) {
         return;
     }
 
@@ -954,7 +992,57 @@ void MpvLayer::setAudioId(int value) {
         setNeedSync();
 }
 
+bool MpvLayer::mpvData::relayingAudio() const {
+    return audioRelay && audioRelay->active();
+}
+
+void MpvLayer::updateAudioRelay(bool reapply) {
+    if (!m_data.audioRelay || !isMaster() || !m_data.mpvInitialized)
+        return;
+    const bool wanted = nodeStreamOutputEnabled() && !masterPlaceholderEnabled() && AudioSettings::enableAudioOnNodes();
+    const bool changed = wanted != m_data.audioRelay->requested();
+    if (!changed && !(wanted && reapply))
+        return;
+
+    // Switch on the existing player. Opening the URL again can give a different
+    // presentation timeline and would require another YouTube connection.
+    if (changed)
+        mpv_set_property_string(m_data.handle, "mute", "yes");
+    m_data.audioRelay->configure(m_data.handle, wanted);
+    if (changed && !reapply) {
+        const char *args[] = { "ao-reload", nullptr };
+        mpv_command(m_data.handle, args);
+    }
+    enableAudio(AudioSettings::enableAudioOnMaster());
+    applyAudioOutput(m_data);
+    if (!m_data.relayingAudio())
+        mpv::qt::set_property(m_data.handle, QStringLiteral("volume"), m_data.volume, m_data.loggingOn);
+}
+
+void MpvLayer::encodeNodeStreamAudio(std::vector<std::byte>& data) {
+    if (!m_data.audioRelay)
+        return;
+    // A later switch to direct playback must sync the current position, not an
+    // explicit seek that the master has already performed while streaming.
+    {
+        std::lock_guard lock(m_data.seekMutex);
+        m_data.timeIsDirty = false;
+    }
+    if (!m_data.relayingAudio() || !AudioSettings::enableAudioOnNodes())
+        return;
+    unsigned int pos = static_cast<unsigned int>(data.size());
+    m_data.audioRelay->encode(data, identifier(), m_data.mediaIsPaused,
+                              m_data.volumeMute ? 0 : m_data.volume);
+    if (AudioSettings::enableAudioOnMaster() && pos < data.size()) {
+        if (!m_nodeStreamAudio)
+            m_nodeStreamAudio = std::make_unique<nodeaudio::LayerAudioOutput>(identifier());
+        m_nodeStreamAudio->receive(*this, data, pos);
+    }
+}
+
 void MpvLayer::enableAudio(bool enabled) {
+    // Disabling the master's speakers must not deselect the track being relayed.
+    enabled = enabled || m_data.relayingAudio();
     if (m_data.audioEnabled == enabled)
         return;
 
@@ -965,10 +1053,11 @@ void MpvLayer::enableAudio(bool enabled) {
 
     // This will also be triggered on mpv initialization
     if (enabled) {
+        applyAudioOutput(m_data);
+        mpv::qt::set_property(m_data.handle, QStringLiteral("volume-max"), QStringLiteral("100"), m_data.loggingOn);
+        mpv::qt::set_property(m_data.handle, QStringLiteral("volume"), m_data.relayingAudio() ? 100 : m_data.volume, m_data.loggingOn);
         // The selected track (audioId, or the file-based selection of node media folders); "auto" when none.
         loadAudioId(m_data);
-        mpv::qt::set_property(m_data.handle, QStringLiteral("volume-max"), QStringLiteral("100"), m_data.loggingOn);
-        updateAudioOutput();
     }
     else {
         mpv::qt::set_property(m_data.handle, QStringLiteral("aid"), QStringLiteral("no"), m_data.loggingOn);
@@ -988,23 +1077,13 @@ std::vector<Track> MpvLayer::audioTracks() {
 }
 
 void MpvLayer::updateAudioOutput() {
-    if (m_data.mpvInitialized) {
-        if (AudioSettings::useCustomAudioOutput()) {
-            if (AudioSettings::useAudioDevice()) {
-                mpv::qt::set_property(m_data.handle, QStringLiteral("audio-device"), AudioSettings::preferredAudioOutputDevice(), m_data.loggingOn);
-            }
-            else if (AudioSettings::useAudioDriver()) {
-                mpv::qt::set_property(m_data.handle, QStringLiteral("ao"), AudioSettings::preferredAudioOutputDriver(), m_data.loggingOn);
-            }
-        }
-        if (isMaster()) {
-            if (m_data.audioEnabled && AudioSettings::enableAudioOnMaster()) {
-                mpv::qt::set_property(m_data.handle, QStringLiteral("mute"), false, m_data.loggingOn);
-            }
-            else if (m_data.audioEnabled && !AudioSettings::enableAudioOnMaster()) {
-                mpv::qt::set_property(m_data.handle, QStringLiteral("mute"), true, m_data.loggingOn);
-            }
-        }
+    // start() deselects audio on a video-only master. Enabling master sound while
+    // the YouTube layer is playing must select a track again as well as unmute it.
+    if (isMaster() && m_data.isYoutube && !m_data.audioEnabled && AudioSettings::enableAudioOnMaster()) {
+        enableAudio(true);
+    }
+    else if (m_data.mpvInitialized) {
+        applyAudioOutput(m_data);
     }
 #ifdef CPLAY_JACK_AUDIO_INPUT
     if (m_jackInput)
@@ -1046,7 +1125,7 @@ void MpvLayer::updateAudioSpatialSource() {
     BaseLayer::updateAudioSpatialSource();
 #ifdef CPLAY_JACK_AUDIO_INPUT
     // The JACK input exists while mpv's audio is routed to it and audio plays on this machine.
-    if (!m_data.jackAudio || !m_data.audioEnabled || !m_data.mpvInitialized) {
+    if (!m_data.jackAudio || !m_data.audioEnabled || !m_data.mpvInitialized || m_data.relayingAudio()) {
         m_jackInput.reset();
         return;
     }
@@ -1068,7 +1147,7 @@ void MpvLayer::setVolume(int v, bool storeLevel) {
         return;
 
     m_data.volume = v;
-    if (m_data.mpvInitialized) {
+    if (m_data.mpvInitialized && !m_data.relayingAudio()) {
         mpv::qt::set_property(m_data.handle, QStringLiteral("volume"), v, m_data.loggingOn);
     }
 
@@ -1080,16 +1159,10 @@ void MpvLayer::setVolumeMute(bool v) {
     if (m_data.volumeMute == v)
         return;
 
-    if (m_data.mpvInitialized) {
-        if (isMaster() && AudioSettings::enableAudioOnMaster()) {
-            m_data.volumeMute = v;
-            mpv::qt::set_property(m_data.handle, QStringLiteral("mute"), v, m_data.loggingOn);
-        }
-        if (!isMaster() && m_data.audioEnabled) {
-            m_data.volumeMute = v;
-            mpv::qt::set_property(m_data.handle, QStringLiteral("mute"), v, m_data.loggingOn);
-        }
-    }
+    m_data.volumeMute = v;
+    if (m_data.mpvInitialized && !m_data.relayingAudio()
+        && (isMaster() ? AudioSettings::enableAudioOnMaster() : m_data.audioEnabled))
+        mpv::qt::set_property(m_data.handle, QStringLiteral("mute"), v, m_data.loggingOn);
 
     if (isMaster() && AudioSettings::enableAudioOnNodes())
         setNeedSync();
@@ -1589,6 +1662,7 @@ void MpvLayer::applyMpvOptions() {
 
     m_data.mpvOptionsNameApplied = m_data.mpvOptionsName;
     m_data.mpvOptionsApplied = true;
+    updateAudioRelay(true);
 }
 
 void MpvLayer::reportSwap() {

@@ -185,6 +185,17 @@ When choosing *"YouTube"*, a single **URL** field becomes visible instead of the
 
 ![Add YouTube layer](/assets/ui/layer_add_youtube.png)
 
+#### Picture but no sound
+
+On a cluster, choose **Master sends content to nodes** for the YouTube layer. For an existing layer, turn on **Nodes** in *Inspect* and leave **Nodes only** off. Only the master needs yt-dlp and access to YouTube.
+
+* **Speakers on a node** — Enable **Nodes / Clients** in *Settings → Audio* on the master. You can leave **Master** disabled. Check the **Audio output for live layers** device on the playback node. A film may use a different output.
+* **Speakers on the master** — Enable **Master** in *Settings → Audio*. If you also enable **Nodes / Clients**, the master monitors the same audio through its live layer output.
+
+With **Nodes read from original source** each node opens YouTube itself. [**Nodes only**](/media/layer-operations#receive-on-the-nodes-only) also requires each node to have access to YouTube and replaces the master's preview with a placeholder.
+
+If the layer is still silent, open *Inspect → Audio File* and select the audio track. A green icon means C-Play found a track. The layer volume, slide volume and master volume can each lower the sound.
+
 #### YouTube playback and yt-dlp
 
 YouTube URLs are resolved by mpv's `ytdl_hook.lua`, which spawns the external **yt-dlp** executable. C-Play locates yt-dlp on each machine in this order:
@@ -196,7 +207,7 @@ YouTube URLs are resolved by mpv's `ytdl_hook.lua`, which spawns the external **
 
 If none is found, the layer reports a load error and shows an error overlay in the *Inspect* view. The layer-properties dialog and the settings page both show whether yt-dlp was found on the current machine.
 
-> **Every cluster node needs yt-dlp too.** A YouTube layer stores its URL verbatim and syncs it to all machines; each machine resolves the URL locally with its own yt-dlp. A node without yt-dlp shows the error overlay while the master keeps playing — this is expected.
+> Each computer that opens the original URL needs its own yt-dlp. Nodes receiving the picture from the master do not need yt-dlp for that layer.
 
 An optional **yt-dlp format** string in [*Settings → Streaming*](/settings/streaming#youtube-playback) is passed to `ytdl_hook` (`ytdl-format`) to cap resolution or pick specific codecs (for example `bv*[height<=1080]+ba/b`). Leave it empty to use the mpv/yt-dlp default.
 

@@ -68,7 +68,11 @@ PaDeviceIndex chooseOutputDevice() {
 } // namespace
 
 NodeAudioPlayer::NodeAudioPlayer(uint32_t layerId)
-    : m_layerId(layerId), m_stream(NodeAudioReceiver::instance().subscribe(layerId)) {
+    : NodeAudioPlayer(NodeAudioReceiver::instance().subscribe(layerId)) {
+}
+
+NodeAudioPlayer::NodeAudioPlayer(std::shared_ptr<NodeAudioStream> stream)
+    : m_layerId(stream->layerId()), m_stream(std::move(stream)) {
     m_lastKeepAlive = std::chrono::steady_clock::now();
     m_thread = std::thread([this] { run(); });
 }
@@ -85,7 +89,8 @@ NodeAudioPlayer::~NodeAudioPlayer() {
 
 void NodeAudioPlayer::keepAlive(float volume, bool reportLevels, bool mixToOutput, const cplay::audio::SpatialSource &source,
                                 uint16_t port, int delayMs) {
-    NodeAudioReceiver::instance().setPort(port);
+    if (port)
+        NodeAudioReceiver::instance().setPort(port);
     m_volume.store(std::clamp(volume, 0.f, 1.f));
     m_reportLevels.store(reportLevels);
     m_delayNs.store(static_cast<int64_t>(delayMs) * 1'000'000);
@@ -239,7 +244,7 @@ bool NodeAudioPlayer::open(int sampleRate, int channels) {
     const auto fail = [this](const std::string &msg) {
         if (msg != m_lastLoggedError) {
             m_lastLoggedError = msg;
-            sgct::Log::Warning("Audio to master: " + msg);
+            sgct::Log::Warning(std::format("Cluster audio: layer {}: {}", m_layerId, msg));
         }
         close();
         return false;
@@ -257,7 +262,7 @@ bool NodeAudioPlayer::open(int sampleRate, int channels) {
     const PaDeviceInfo *device = params.device != paNoDevice ? Pa_GetDeviceInfo(params.device) : nullptr;
     const int maxChannels = params.device != paNoDevice ? cplay::audio::outputMaxChannels(params.device) : 0;
     if (!device || maxChannels <= 0)
-        return fail("no audio output device for the audio of the nodes");
+        return fail("no audio output device");
     // Up/down mix to the output layout, or the source channels unmixed (as the other live layers).
     const int wanted = m_mixToOutput.load() ? cplay::audio::configuredOutputChannels(maxChannels) : channels;
     const int outChannels = std::clamp(wanted, 1, maxChannels);
@@ -295,7 +300,7 @@ bool NodeAudioPlayer::open(int sampleRate, int channels) {
         std::lock_guard<std::mutex> lock(m_mutex);
         m_deviceName = std::format("'{}' ({} ch)", device->name, outChannels);
     }
-    sgct::Log::Info(std::format("Audio to master: layer {} plays node audio {} Hz {} ch -> '{}' ({} ch)", m_layerId,
+    sgct::Log::Info(std::format("Cluster audio: layer {} plays {} Hz {} ch -> '{}' ({} ch)", m_layerId,
                                 sampleRate, channels, device->name, outChannels));
     return true;
 #else

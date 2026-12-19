@@ -56,7 +56,13 @@ The master block-compresses each rendered layer texture on the GPU (BC1/BC3/BC7)
 
 To save bandwidth, the master by default sends only the regions of the layer that changed since the previous frame (**delta frames**), with a full **keyframe** at the keyframe interval (default 500 ms), whenever the layer size or format changes, or when most of the layer changed. Unchanged layers send nothing until the next keyframe. A node applies delta frames only on top of the exact frame they were made for; if it missed one, it holds the image until the next keyframe (or, with *Show frames with lost packets*, applies them anyway). When **Compress streams with LZ4** is enabled (off by default), each packet is additionally compressed losslessly with **LZ4**, which mostly helps flat graphics, text and slides; larger datagrams (jumbo frames) compress slightly better.
 
-The stream carries **video only**: the layer's audio continues to play from the master, where the media is actually decoded — the node-side receiver does not decode any media. All other layer parameters (grid/mapping mode, visibility, position, etc.) keep applying on each node as usual; only the texture source changes from "load locally" to "receive from the master".
+Grid, mapping, visibility and position still apply on each node. Most layer types stream only the picture.
+
+## YouTube audio
+
+For a **YouTube** layer, enable **Nodes / Clients** in *Settings → Audio* and leave **Nodes only** off in *Inspect*. Only the master opens YouTube. The master can stay silent while the nodes play the selected track through their [live layer audio output](/media/layers#picture-but-no-sound).
+
+Use C-Play 2.4.2 Beta 7 or later on both master and nodes. Audio travels in the cluster sync connection alongside either video transport. Stereo 48 kHz, 16-bit audio adds about 1.54 Mbit/s per playing layer per node and requires no additional port.
 
 ## Streaming over NDI
 
@@ -68,6 +74,6 @@ When C-Play is built with both node streaming and NDI support, layers can be str
 
 Limitations of the NDI path:
 
-- **Video only** — no audio is sent with the NDI source yet; the node's receiver layer stays silent.
+- The NDI source itself carries video only. C-Play nodes receive [YouTube audio](#youtube-audio) separately through cluster sync.
 - **No frame-locked mode** — NDI delivery is asynchronous, so the frame-locked sync mode and the latency-guard settings are UDP-only (the options are hidden in the UI when NDI is used).
 - Requires NDI to be available on **both** master and nodes at runtime; if it is not, the layer falls back to UDP multicast.

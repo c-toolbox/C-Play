@@ -17,9 +17,8 @@ import "../Components/WindowHelpers.js" as WindowHelpers
 SettingsBasePage {
     id: root
 
-    // Layers playing through PortAudio with the audio mapping: the live layers, and the mpv
-    // layers (Video/Audio/Stream/YouTube) routed through JACK.
-    readonly property bool portAudioLayers: CPlay.hasNdi || CPlay.hasOmt || CPlay.hasCapture || CPlay.hasJackAudioMapping
+    // Live layers, streamed YouTube and mpv layers routed through JACK use PortAudio.
+    readonly property bool portAudioLayers: CPlay.hasNdi || CPlay.hasOmt || CPlay.hasCapture || CPlay.hasJackAudioMapping || CPlay.hasNodeStream
     // Either the "jack" driver or a JACK entry in mpv's device list ("jack" or "jack/<port>").
     readonly property bool mpvUsesJack: AudioSettings.useCustomAudioOutput
                                         && ((AudioSettings.useAudioDriver && AudioSettings.preferredAudioOutputDriver === "jack")
@@ -458,8 +457,8 @@ SettingsBasePage {
             Layout.topMargin: 20
             Layout.fillWidth: true
             text: CPlay.hasJackAudioMapping
-                  ? qsTr("Audio output for live layers and mpv layers mapped via JACK")
-                  : qsTr("Audio settings for Live video layers (NDI/OMT/Capture/DirectShow/WebRTC)")
+                  ? qsTr("Audio output for live layers, streamed YouTube and mpv layers mapped via JACK")
+                  : qsTr("Audio output for live layers and streamed YouTube")
             level: 4
         }
         Item {

@@ -22,6 +22,9 @@
 namespace cplay::audio {
 class JackAudioInput;
 }
+namespace nodeaudio {
+class LayerAudioRelay;
+}
 
 class MpvLayer : public BaseLayer {
 public:
@@ -48,6 +51,8 @@ public:
         // initializeMpv() before the mpv thread starts; read by initMPV to configure
         // ytdl_hook and skip the live-stream low-latency/untimed options).
         bool isYoutube = false;
+        std::shared_ptr<nodeaudio::LayerAudioRelay> audioRelay;
+        bool relayingAudio() const;
         // Value of isYoutube when initMPV() ran. ytdl_hook script-opts are pre-init only,
         // so switching a live layer to/from a YouTube URL cannot fully re-configure mpv.
         bool isYoutubeAtInit = false;
@@ -316,6 +321,8 @@ protected:
     std::unique_ptr<cplay::audio::JackAudioInput> m_jackInput;
 
 private:
+    void updateAudioRelay(bool reapply = false);
+    void encodeNodeStreamAudio(std::vector<std::byte>& data) override;
     void releaseJackNumber();
     // Per-type number in the JACK name (cplay-<type>-layer-<n>); 0 when none is held.
     std::string m_jackType;

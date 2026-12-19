@@ -16,7 +16,7 @@ These settings apply to [YouTube layers](/media/layers#youtube-playback-and-yt-d
 * **yt-dlp path** — Path to the yt-dlp executable used on this machine (with browse and clear buttons). Empty = auto-detect: next to C-Play.exe, then `<working directory>/plugins/`, and finally anywhere on PATH. The page shows whether yt-dlp was found on this machine.
 * **yt-dlp format** — Optional yt-dlp format selector passed to mpv's `ytdl_hook` (`ytdl-format`) to cap resolution or pick specific codecs (for example `bv*[height<=1080]+ba/b`). Empty = mpv/yt-dlp default.
 
-> **Every cluster node needs yt-dlp too.** A YouTube layer stores its URL verbatim and syncs it to all machines; each machine resolves the URL locally with its own yt-dlp.
+> Each computer that opens the original URL needs yt-dlp. With a dedicated YouTube layer, choose **Master sends content to nodes** and enable [sound on the nodes](/media/layers#picture-but-no-sound) to stream both picture and sound from the master.
 
 ### NDI
 
@@ -31,7 +31,7 @@ Configure each receiving computer separately, including nodes. Supported formats
 These settings configure the defaults for [streaming layer textures from the master to the nodes](/playback/node-streaming) (builds with `BUILD_CPLAY_WITH_NODE_STREAM`). Each layer can override the group and port individually in its node stream options.
 
 * **Prefer NDI for streaming layers to the nodes** — Stream the layers to the nodes as NDI sources received by automatically created NDI layers on the nodes, instead of UDP multicast (default off). Can be overridden per layer. Only shown when both node streaming and NDI support are built in; requires NDI on the master and the nodes.
-* **Enable NodeStream by default for new layers** — Layer types (*DirectShow*, *Spout*, *Stream*, *YouTube*) for which the *Add new layer* dialog preselects **Master sends content to nodes** instead of **Nodes read from original source**.
+* **Enable NodeStream by default for new layers** — Select the layer types (*DirectShow*, *Spout*, *Stream*, *YouTube*) for which *Add new layer* preselects **Master sends content to nodes**. You can override this choice in the dialog.
 * **Base multicast group** — Multicast group of the layer streams to the nodes (default `239.192.77.1`). Each layer uses the base group plus its layer id, unless a group is set on the layer.
 * **Base port** — UDP port of the layer streams to the nodes (1024–65535, default 50100), unless overridden on the layer.
 * **Master interface address** — IPv4 address of the network interface to send from. Empty uses the master address of the cluster configuration.

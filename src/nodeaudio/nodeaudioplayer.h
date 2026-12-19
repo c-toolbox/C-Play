@@ -23,7 +23,7 @@ namespace nodeaudio {
 
 class NodeAudioStream;
 
-// Master: plays the audio a node sends back for one layer (see NodeAudioStream) on the PortAudio
+// Plays the audio received for one layer (see NodeAudioStream) on the PortAudio
 // output device of the audio settings, through the layer's channel mapping (standard up/down mix
 // or spatial mapping), like the layers that capture their audio on the master.
 //
@@ -33,13 +33,15 @@ class NodeAudioStream;
 class NodeAudioPlayer {
 public:
     explicit NodeAudioPlayer(uint32_t layerId);
+    // Audio supplied directly by layer sync, without subscribing to the audio-to-master socket.
+    explicit NodeAudioPlayer(std::shared_ptr<NodeAudioStream> stream);
     ~NodeAudioPlayer();
 
     NodeAudioPlayer(const NodeAudioPlayer &) = delete;
     NodeAudioPlayer &operator=(const NodeAudioPlayer &) = delete;
 
     // Render thread, every frame while the audio should play. volume is linear 0..1, delayMs the
-    // extra delay of the audio settings; port: the UDP port to receive on.
+    // extra delay of the audio settings; port: the UDP port, or zero for layer sync.
     void keepAlive(float volume, bool reportLevels, bool mixToOutput, const cplay::audio::SpatialSource &source,
                    uint16_t port, int delayMs);
     // Reopens the output, e.g. after the output device setting changed.
