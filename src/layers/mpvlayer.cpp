@@ -16,6 +16,7 @@
 #include "utils/streampageresolver.h"
 #include "utils/ytdlpresolver.h"
 #include <sgct/sgct.h>
+#include <algorithm>
 #include <cmath>
 #include <map>
 #include <set>
@@ -64,6 +65,20 @@ bool hasLoadedFile(MpvLayer::mpvData& vd) {
 void reloadAudioOutput(MpvLayer::mpvData& vd) {
     if (vd.mpvInitialized && vd.handle && hasLoadedFile(vd))
         mpv::qt::command_async(vd.handle, QStringList() << QStringLiteral("ao-reload"));
+}
+
+void applyAudioOutput(MpvLayer::mpvData& vd) {
+    if (AudioSettings::useCustomAudioOutput()) {
+        if (AudioSettings::useAudioDevice()) {
+            mpv::qt::set_property(vd.handle, QStringLiteral("audio-device"), AudioSettings::preferredAudioOutputDevice(), vd.loggingOn);
+        }
+        else if (AudioSettings::useAudioDriver()) {
+            mpv::qt::set_property(vd.handle, QStringLiteral("ao"), AudioSettings::preferredAudioOutputDriver(), vd.loggingOn);
+        }
+    }
+    if (vd.isMaster && vd.audioEnabled) {
+        mpv::qt::set_property(vd.handle, QStringLiteral("mute"), vd.volumeMute || !AudioSettings::enableAudioOnMaster(), vd.loggingOn);
+    }
 }
 } // namespace
 
@@ -150,11 +165,21 @@ void loadAudioId(MpvLayer::mpvData& vd) {
                 mpv::qt::set_property(vd.handle, QStringLiteral("aid"), QStringLiteral("auto"), vd.loggingOn);
             return;
         }
-        if (vd.audioId < 0) {
+        // A YouTube URL can resolve to a different set of tracks on each load or node.
+        // Keep the requested id for later track-list changes, but play the default if
+        // that track is missing. Release the lock before calling back into mpv.
+        const int requested = vd.audioId;
+        bool useDefault = requested <= 0;
+        if (vd.isYoutube && !useDefault) {
+            const std::lock_guard<std::mutex> lock(vd.tracksMutex);
+            useDefault = std::none_of(vd.audioTracks.begin(), vd.audioTracks.end(),
+                [requested](const Track& track) { return track.id() == requested; });
+        }
+        if (useDefault) {
             mpv::qt::set_property(vd.handle, QStringLiteral("aid"), QStringLiteral("auto"), vd.loggingOn);
         }
         else {
-            mpv::qt::set_property(vd.handle, QStringLiteral("aid"), vd.audioId, vd.loggingOn);
+            mpv::qt::set_property(vd.handle, QStringLiteral("aid"), requested, vd.loggingOn);
         }
     }
 }
@@ -551,22 +576,7 @@ bool initMPV(MpvLayer::mpvData& vd) {
         mpv::qt::set_property(vd.handle, QStringLiteral("aid"), QStringLiteral("auto"), vd.loggingOn);
         mpv::qt::set_property(vd.handle, QStringLiteral("volume-max"), QStringLiteral("100"), vd.loggingOn);
 
-        if (AudioSettings::useCustomAudioOutput()) {
-            if (AudioSettings::useAudioDevice()) {
-                mpv::qt::set_property(vd.handle, QStringLiteral("audio-device"), AudioSettings::preferredAudioOutputDevice(), vd.loggingOn);
-            }
-            else if (AudioSettings::useAudioDriver()) {
-                mpv::qt::set_property(vd.handle, QStringLiteral("ao"), AudioSettings::preferredAudioOutputDriver(), vd.loggingOn);
-            }
-        }
-        if (vd.isMaster) {
-            if (vd.audioEnabled && AudioSettings::enableAudioOnMaster()) {
-                mpv::qt::set_property(vd.handle, QStringLiteral("mute"), false, vd.loggingOn);
-            }
-            else if (vd.audioEnabled && !AudioSettings::enableAudioOnMaster()) {
-                mpv::qt::set_property(vd.handle, QStringLiteral("mute"), true, vd.loggingOn);
-            }
-        }
+        applyAudioOutput(vd);
     }
     else {
         mpv::qt::set_property(vd.handle, QStringLiteral("aid"), QStringLiteral("no"), vd.loggingOn);
@@ -931,14 +941,19 @@ bool MpvLayer::hasAudio() const {
 }
 
 int MpvLayer::audioId() {
-    if (m_data.mpvInitialized && m_data.handle && !m_data.loadedFile.empty())
-        return mpv::qt::get_property(m_data.handle, QStringLiteral("aid")).toInt();
-    else
-        return m_data.audioId;
+    if (m_data.mpvInitialized && m_data.handle && hasLoadedFile(m_data)) {
+        // "no" (e.g. audio plays on the nodes) and "auto" both convert to 0.
+        // Saving that as a track id leaves mpv with no audio on the next load.
+        const int selected = mpv::qt::get_property(m_data.handle, QStringLiteral("aid")).toInt();
+        if (selected > 0)
+            return selected;
+    }
+    return m_data.audioId;
 }
 
 void MpvLayer::setAudioId(int value) {
-    if (value == audioId() || value < 0) {
+    // Track ids start at one. Ignore zero from older presentations.
+    if (value <= 0 || value == audioId()) {
         return;
     }
 
@@ -963,10 +978,11 @@ void MpvLayer::enableAudio(bool enabled) {
 
     // This will also be triggered on mpv initialization
     if (enabled) {
+        applyAudioOutput(m_data);
+        mpv::qt::set_property(m_data.handle, QStringLiteral("volume-max"), QStringLiteral("100"), m_data.loggingOn);
+        mpv::qt::set_property(m_data.handle, QStringLiteral("volume"), m_data.volume, m_data.loggingOn);
         // The selected track (audioId, or the file-based selection of node media folders); "auto" when none.
         loadAudioId(m_data);
-        mpv::qt::set_property(m_data.handle, QStringLiteral("volume-max"), QStringLiteral("100"), m_data.loggingOn);
-        updateAudioOutput();
     }
     else {
         mpv::qt::set_property(m_data.handle, QStringLiteral("aid"), QStringLiteral("no"), m_data.loggingOn);
@@ -986,23 +1002,13 @@ std::vector<Track> MpvLayer::audioTracks() {
 }
 
 void MpvLayer::updateAudioOutput() {
-    if (m_data.mpvInitialized) {
-        if (AudioSettings::useCustomAudioOutput()) {
-            if (AudioSettings::useAudioDevice()) {
-                mpv::qt::set_property(m_data.handle, QStringLiteral("audio-device"), AudioSettings::preferredAudioOutputDevice(), m_data.loggingOn);
-            }
-            else if (AudioSettings::useAudioDriver()) {
-                mpv::qt::set_property(m_data.handle, QStringLiteral("ao"), AudioSettings::preferredAudioOutputDriver(), m_data.loggingOn);
-            }
-        }
-        if (isMaster()) {
-            if (m_data.audioEnabled && AudioSettings::enableAudioOnMaster()) {
-                mpv::qt::set_property(m_data.handle, QStringLiteral("mute"), false, m_data.loggingOn);
-            }
-            else if (m_data.audioEnabled && !AudioSettings::enableAudioOnMaster()) {
-                mpv::qt::set_property(m_data.handle, QStringLiteral("mute"), true, m_data.loggingOn);
-            }
-        }
+    // start() deselects audio on a video-only master. Enabling master sound while
+    // the YouTube layer is playing must select a track again as well as unmute it.
+    if (isMaster() && m_data.isYoutube && !m_data.audioEnabled && AudioSettings::enableAudioOnMaster()) {
+        enableAudio(true);
+    }
+    else if (m_data.mpvInitialized) {
+        applyAudioOutput(m_data);
     }
 #ifdef CPLAY_JACK_AUDIO_INPUT
     if (m_jackInput)

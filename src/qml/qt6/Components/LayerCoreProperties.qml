@@ -196,7 +196,12 @@ GridLayout {
             case "DirectShow": enabled = StreamSettings.nodeStreamDefaultDirectShow; break;
             case "Spout": enabled = StreamSettings.nodeStreamDefaultSpout; break;
             case "Stream": enabled = StreamSettings.nodeStreamDefaultStream; break;
-            case "YouTube": enabled = StreamSettings.nodeStreamDefaultYouTube; break;
+            case "YouTube":
+                // Node stream carries only the picture. A node that provides the
+                // only audio output needs to open the original YouTube URL.
+                enabled = StreamSettings.nodeStreamDefaultYouTube
+                    && !(AudioSettings.enableAudioOnNodes && !AudioSettings.enableAudioOnMaster);
+                break;
             // The master renders the page once and streams it, so all nodes show the same frame.
             // Each node can render the page itself instead (see the hint under the combo box).
             case "Web": enabled = true; break;
@@ -2271,6 +2276,17 @@ GridLayout {
         ToolTip {
             text: qsTr("Choose where the nodes get this layer's content from. 'Nodes read from original source' loads and decodes the layer on every node; 'Master sends content to nodes' enables Node stream, so the master renders the layer once and streams its texture to all nodes.")
         }
+    }
+    Label {
+        Layout.columnSpan: 2
+        Layout.fillWidth: true
+        wrapMode: Text.WordWrap
+        visible: nodeSourceComboBox.visible && typeComboBox.currentText === "YouTube"
+                 && AudioSettings.enableAudioOnNodes
+        color: nodeSourceComboBox.currentIndex === 1 ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.textColor
+        text: nodeSourceComboBox.currentIndex === 1
+            ? qsTr("The master sends video only. For sound on the nodes, choose “Nodes read from original source”.")
+            : qsTr("Each node needs yt-dlp and access to YouTube to play the video and audio.")
     }
     Item {
         visible: root.showSpacers && webNodeSourceHint.visible
