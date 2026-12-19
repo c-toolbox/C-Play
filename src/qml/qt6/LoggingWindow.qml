@@ -5,6 +5,8 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Window
 import QtQuick.Layouts
@@ -16,6 +18,8 @@ import "Components/WindowHelpers.js" as WindowHelpers
 
 Kirigami.ApplicationWindow {
     id: root
+
+    required property Main hostWindow
 
     color: Kirigami.Theme.alternateBackgroundColor
     height: 800
@@ -35,16 +39,16 @@ Kirigami.ApplicationWindow {
 
     ListModel { id: displayIssueModel }
 
-    // Last result from playerController.nodeDisplaySync.
+    // Last result from CPlay.player.nodeDisplaySync.
     property var displaySync: ({})
 
-    // Last summary from playerController.nodeMeasurement.
+    // Last summary from CPlay.player.nodeMeasurement.
     property var measurement: ({})
     readonly property bool measurementRunning: measurement.running === true
     readonly property bool measurementHasData: (measurement.rows || []).length > 0
 
     // --- measurement timeline graph ---
-    // Downsampled series from playerController.nodeMeasurementTimeline().
+    // Downsampled series from CPlay.player.nodeMeasurementTimeline().
     property var timeline: ({})
     property real timelineCrosshair: -1
     readonly property bool timelineVisible: root.visible && nodeTelemetryCheck.checked
@@ -92,7 +96,7 @@ Kirigami.ApplicationWindow {
         if (!timelineVisible)
             return;
         // About one time slot per two pixels of plot width.
-        timeline = playerController.nodeMeasurementTimeline(Math.max(50, Math.floor((renderChart.plotW || 600) / 2)));
+        timeline = CPlay.player.nodeMeasurementTimeline(Math.max(50, Math.floor((renderChart.plotW || 600) / 2)));
     }
 
     onTimelineVisibleChanged: refreshTimeline()
@@ -109,8 +113,8 @@ Kirigami.ApplicationWindow {
             // Center over the main application window. From this nested component "window" is
             // that outer window, not this one. The top edge is clamped so a dialog taller than
             // the main window never rises above its top corner.
-            x = window.x + (window.width - width) / 2;
-            y = Math.max(window.y, window.y + (window.height - height) / 2);
+            x = root.hostWindow.x + (root.hostWindow.width - width) / 2;
+            y = Math.max(root.hostWindow.y, root.hostWindow.y + (root.hostWindow.height - height) / 2);
             if (nodeTelemetryCheck.checked) {
                 updateNodeTable();
                 updateDisplaySyncTable();
@@ -121,19 +125,19 @@ Kirigami.ApplicationWindow {
     }
 
     Connections {
-        target: playerController
+        target: CPlay.player
         function onNodeTelemetryChanged() {
             if (root.visible && nodeTelemetryCheck.checked)
-                updateNodeTable();
+                root.updateNodeTable();
         }
         function onNodeDisplaySyncChanged() {
             if (root.visible && nodeTelemetryCheck.checked)
-                updateDisplaySyncTable();
+                root.updateDisplaySyncTable();
         }
         function onNodeMeasurementChanged() {
             if (!root.visible)
                 return;
-            updateMeasurementTable();
+            root.updateMeasurementTable();
             if (!root.measurementRunning)
                 root.refreshTimeline();          // started, stopped: show it now
             else if (!timelineRefreshTimer.running)
@@ -217,7 +221,7 @@ Kirigami.ApplicationWindow {
     }
 
     function updateMeasurementTable() {
-        measurement = playerController.nodeMeasurement || {};
+        measurement = CPlay.player.nodeMeasurement || {};
         const rows = measurement.rows || [];
         // Updated in place, like the telemetry table, so open tooltips stay open.
         while (measurementModel.count > rows.length)
@@ -257,16 +261,16 @@ Kirigami.ApplicationWindow {
     // Node load failures are always-on (independent of the telemetry toggle), so this table is
     // refreshed whenever the failure set changes and shown only while there are entries.
     Connections {
-        target: playerController
+        target: CPlay.player
         function onNodeLoadFailuresChanged() {
             if (root.visible)
-                updateNodeLoadFailureTable();
+                root.updateNodeLoadFailureTable();
         }
     }
 
     function updateNodeLoadFailureTable() {
         loadFailuresModel.clear();
-        const rows = playerController.nodeLoadFailures;
+        const rows = CPlay.player.nodeLoadFailures;
         if (!rows)
             return;
         for (const r of rows) {
@@ -468,7 +472,7 @@ Kirigami.ApplicationWindow {
     }
 
     function updateNodeTable() {
-        const rows = playerController.nodeTelemetry || [];
+        const rows = CPlay.player.nodeTelemetry || [];
         // Rows are updated in place (set), not cleared: recreated delegates would close the
         // tooltip being read on every report.
         while (nodeModel.count > rows.length)
@@ -545,7 +549,7 @@ Kirigami.ApplicationWindow {
     }
 
     function updateDisplaySyncTable() {
-        displaySync = playerController.nodeDisplaySync || {};
+        displaySync = CPlay.player.nodeDisplaySync || {};
         const rows = displaySync.rows || [];
         // Updated in place, like the node table, so an open tooltip stays.
         while (displaySyncModel.count > rows.length)
@@ -592,23 +596,23 @@ Kirigami.ApplicationWindow {
     }
 
     Connections {
-        target: playerController.mpv
+        target: CPlay.player.mpv
         function onPerformanceStatsChanged() {
-            updateStatsTable();
+            root.updateStatsTable();
         }
     }
 
     function updateStatsTable() {
         statsModel.clear();
-        if (!playerController.mpv)
+        if (!CPlay.player.mpv)
             return;
-        var stats = playerController.mpv.performanceStats;
+        var stats = CPlay.player.mpv.performanceStats;
         if (!stats)
             return;
         // Show the drop counters first, then all perf-info entries in their original order.
         statsModel.append({ name: qsTr("VO dropped frames (since enabled)"), value: String(stats["vo-frame-drop-count"] ?? 0) });
         statsModel.append({ name: qsTr("Decoder dropped frames (since enabled)"), value: String(stats["decoder-frame-drop-count"] ?? 0) });
-        for (var key in stats) {
+        for (let key in stats) {
             if (key === "vo-frame-drop-count" || key === "decoder-frame-drop-count")
                 continue;
             statsModel.append({ name: key, value: String(stats[key]) });
@@ -622,13 +626,11 @@ Kirigami.ApplicationWindow {
         anchors.fill: parent
         anchors.margins: Kirigami.Units.largeSpacing
         contentWidth: availableWidth
-        contentHeight: page.height
         ScrollBar.horizontal.policy: ScrollBar.AlwaysOff
         // Keep the content clear of the vertical scroll bar.
-        rightPadding: ScrollBar.vertical.visible ? ScrollBar.vertical.width + Kirigami.Units.smallSpacing : 0
+        rightPadding: ScrollBar.vertical.width + Kirigami.Units.smallSpacing
 
         ColumnLayout {
-            id: page
             width: pageScroll.availableWidth
             height: Math.max(implicitHeight, pageScroll.availableHeight)
             spacing: Kirigami.Units.smallSpacing
@@ -645,8 +647,8 @@ Kirigami.ApplicationWindow {
                 onCheckedChanged: {
                     LoggingSettings.generalLoggingEnabled = checked;
                     LoggingSettings.save();
-                    if (playerController.mpv)
-                        playerController.mpv.loggingEnabled = checked;
+                    if (CPlay.player.mpv)
+                        CPlay.player.mpv.loggingEnabled = checked;
                 }
             }
             Label {
@@ -670,8 +672,8 @@ Kirigami.ApplicationWindow {
                 onCheckedChanged: {
                     LoggingSettings.performanceMetricsEnabled = checked;
                     LoggingSettings.save();
-                    if (playerController.mpv)
-                        playerController.mpv.performanceMetricsEnabled = checked;
+                    if (CPlay.player.mpv)
+                        CPlay.player.mpv.performanceMetricsEnabled = checked;
                 }
             }
 
@@ -719,16 +721,18 @@ Kirigami.ApplicationWindow {
                 }
 
                 delegate: RowLayout {
+                    id: valueRow
+                    required property var model
                     width: statsTable.width
                     spacing: Kirigami.Units.smallSpacing
 
                     Label {
-                        text: model.name
+                        text: valueRow.model.name
                         elide: Text.ElideRight
                         Layout.fillWidth: true
                     }
                     Label {
-                        text: model.value
+                        text: valueRow.model.value
                         horizontalAlignment: Text.AlignLeft
                         Layout.preferredWidth: 140
                     }
@@ -746,8 +750,8 @@ Kirigami.ApplicationWindow {
             ComboBox {
                 id: syncTestCombo
                 model: [qsTr("Off"), qsTr("Pattern only"), qsTr("Pattern over the content")]
-                currentIndex: playerController.nodeSyncTestMode
-                onActivated: playerController.nodeSyncTestMode = currentIndex
+                currentIndex: CPlay.player.nodeSyncTestMode
+                onActivated: CPlay.player.nodeSyncTestMode = currentIndex
                 Layout.preferredWidth: Kirigami.Units.gridUnit * 14
             }
             Label {
@@ -773,7 +777,7 @@ Kirigami.ApplicationWindow {
                 Button {
                     icon.name: "network-workgroup"
                     text: qsTr("Node Configuration...")
-                    onClicked: WindowHelpers.showWindow(nodeConfigurationWindow)
+                    onClicked: WindowHelpers.showWindow(root.hostWindow.nodeSettings)
                     ToolTip.visible: hovered
                     ToolTip.text: qsTr("Edit data/nodes.json: which IP address is which node id.")
                 }
@@ -787,11 +791,11 @@ Kirigami.ApplicationWindow {
                         LoggingSettings.nodeTelemetryEnabled = checked;
                         LoggingSettings.save();
                     }
-                    playerController.setNodeTelemetryEnabled(checked);
+                    CPlay.player.setNodeTelemetryEnabled(checked);
                     if (checked) {
-                        updateNodeTable();
-                        updateDisplaySyncTable();
-                        updateMeasurementTable();
+                        root.updateNodeTable();
+                        root.updateDisplaySyncTable();
+                        root.updateMeasurementTable();
                     }
                 }
             }
@@ -835,64 +839,66 @@ Kirigami.ApplicationWindow {
                 }
 
                 delegate: RowLayout {
+                    id: nodeRow
+                    required property var model
                     width: nodeTable.width
                     spacing: Kirigami.Units.smallSpacing
 
-                    TipLabel { text: model.rowName; tip: model.tipName; elide: Text.ElideRight; Layout.fillWidth: true }
+                    TipLabel { text: nodeRow.model.rowName; tip: nodeRow.model.tipName; elide: Text.ElideRight; Layout.fillWidth: true }
                     TipLabel {
-                        text: model.rowFps
-                        tip: model.tipFps
+                        text: nodeRow.model.rowFps
+                        tip: nodeRow.model.tipFps
                         Layout.preferredWidth: 52
-                        color: model.rowOnline && Number(model.rowFps) < 24 ? "orange" : Kirigami.Theme.textColor
+                        color: nodeRow.model.rowOnline && Number(nodeRow.model.rowFps) < 24 ? "orange" : Kirigami.Theme.textColor
                     }
                     TipLabel {
-                        text: model.rowVoDrops
-                        tip: model.tipVoDrops
+                        text: nodeRow.model.rowVoDrops
+                        tip: nodeRow.model.tipVoDrops
                         Layout.preferredWidth: 70
-                        color: model.rowOnline && Number(model.rowVoDrops) > 0 ? "orange" : Kirigami.Theme.textColor
+                        color: nodeRow.model.rowOnline && Number(nodeRow.model.rowVoDrops) > 0 ? "orange" : Kirigami.Theme.textColor
                     }
                     TipLabel {
-                        text: model.rowDecDrops
-                        tip: model.tipDecDrops
+                        text: nodeRow.model.rowDecDrops
+                        tip: nodeRow.model.tipDecDrops
                         Layout.preferredWidth: 70
-                        color: model.rowOnline && Number(model.rowDecDrops) > 0 ? "orange" : Kirigami.Theme.textColor
+                        color: nodeRow.model.rowOnline && Number(nodeRow.model.rowDecDrops) > 0 ? "orange" : Kirigami.Theme.textColor
                     }
                     TipLabel {
-                        text: model.rowOffset
-                        tip: model.rowOnline ? qsTr("Distance between this node's playback position and the master's.\nRed above 100 ms. Not measured for live streams.") : ""
+                        text: nodeRow.model.rowOffset
+                        tip: nodeRow.model.rowOnline ? qsTr("Distance between this node's playback position and the master's.\nRed above 100 ms. Not measured for live streams.") : ""
                         Layout.preferredWidth: 82
-                        color: model.rowOnline && parseFloat(model.rowOffset) > 100 ? "crimson" : Kirigami.Theme.textColor
+                        color: nodeRow.model.rowOnline && parseFloat(nodeRow.model.rowOffset) > 100 ? "crimson" : Kirigami.Theme.textColor
                     }
                     TipLabel {
-                        text: model.rowGpu
-                        tip: qsTr("Render load (busiest 3D engine).") + "\n" + model.tipGpu
+                        text: nodeRow.model.rowGpu
+                        tip: qsTr("Render load (busiest 3D engine).") + "\n" + nodeRow.model.tipGpu
                         Layout.preferredWidth: 46
                     }
                     TipLabel {
-                        text: model.rowGpuDec
-                        tip: qsTr("Hardware video decode load (busiest VideoDecode engine, e.g. NVDEC).") + "\n" + model.tipGpu
+                        text: nodeRow.model.rowGpuDec
+                        tip: qsTr("Hardware video decode load (busiest VideoDecode engine, e.g. NVDEC).") + "\n" + nodeRow.model.tipGpu
                         Layout.preferredWidth: 52
                     }
-                    TipLabel { text: model.rowInput; tip: model.tipInput; Layout.preferredWidth: 76 }
+                    TipLabel { text: nodeRow.model.rowInput; tip: nodeRow.model.tipInput; Layout.preferredWidth: 76 }
                     TipLabel {
-                        text: model.rowDisk
-                        tip: model.tipDisk
+                        text: nodeRow.model.rowDisk
+                        tip: nodeRow.model.tipDisk
                         Layout.preferredWidth: 76
                         // Orange when the disk is busy nearly all the time: it may not keep up.
-                        color: model.rowDiskBusy >= 90 ? "orange" : Kirigami.Theme.textColor
+                        color: nodeRow.model.rowDiskBusy >= 90 ? "orange" : Kirigami.Theme.textColor
                     }
-                    TipLabel { text: model.rowDecoder; tip: model.tipDecoder; elide: Text.ElideRight; Layout.preferredWidth: 170 }
-                    TipLabel { text: model.rowLayers; tip: model.tipLayers; Layout.preferredWidth: 48 }
+                    TipLabel { text: nodeRow.model.rowDecoder; tip: nodeRow.model.tipDecoder; elide: Text.ElideRight; Layout.preferredWidth: 170 }
+                    TipLabel { text: nodeRow.model.rowLayers; tip: nodeRow.model.tipLayers; Layout.preferredWidth: 48 }
                     TipLabel {
-                        text: model.rowLatency
+                        text: nodeRow.model.rowLatency
                         tip: qsTr("Sync round-trip time between the master and this node, measured by the master.")
                         Layout.preferredWidth: 76
                     }
                     TipLabel {
-                        text: model.rowOnline ? qsTr("online") : qsTr("offline")
-                        tip: model.tipStatus
+                        text: nodeRow.model.rowOnline ? qsTr("online") : qsTr("offline")
+                        tip: nodeRow.model.tipStatus
                         Layout.preferredWidth: 60
-                        color: model.rowOnline ? "lime" : "crimson"
+                        color: nodeRow.model.rowOnline ? "lime" : "crimson"
                     }
                 }
 
@@ -953,24 +959,26 @@ Kirigami.ApplicationWindow {
                 }
 
                 delegate: RowLayout {
+                    id: failureRow
+                    required property var model
                     width: displaySyncTable.width
                     spacing: Kirigami.Units.smallSpacing
 
-                    TipLabel { text: model.rowName; tip: model.tipDetails; elide: Text.ElideRight; Layout.preferredWidth: 150 }
-                    TipLabel { text: model.rowGpu; tip: model.tipDetails; elide: Text.ElideRight; Layout.fillWidth: true; Layout.preferredWidth: 2 }
-                    TipLabel { text: model.rowDriver; tip: model.tipDetails; elide: Text.ElideRight; Layout.preferredWidth: 150 }
-                    TipLabel { text: model.rowDisplays; tip: model.tipDetails; elide: Text.ElideRight; Layout.fillWidth: true; Layout.preferredWidth: 3 }
-                    TipLabel { text: model.rowSwap; tip: model.tipDetails; elide: Text.ElideRight; Layout.preferredWidth: 120 }
+                    TipLabel { text: failureRow.model.rowName; tip: failureRow.model.tipDetails; elide: Text.ElideRight; Layout.preferredWidth: 150 }
+                    TipLabel { text: failureRow.model.rowGpu; tip: failureRow.model.tipDetails; elide: Text.ElideRight; Layout.fillWidth: true; Layout.preferredWidth: 2 }
+                    TipLabel { text: failureRow.model.rowDriver; tip: failureRow.model.tipDetails; elide: Text.ElideRight; Layout.preferredWidth: 150 }
+                    TipLabel { text: failureRow.model.rowDisplays; tip: failureRow.model.tipDetails; elide: Text.ElideRight; Layout.fillWidth: true; Layout.preferredWidth: 3 }
+                    TipLabel { text: failureRow.model.rowSwap; tip: failureRow.model.tipDetails; elide: Text.ElideRight; Layout.preferredWidth: 120 }
                     TipLabel {
-                        text: model.rowFrame
+                        text: failureRow.model.rowFrame
                         tip: qsTr("Frame lock counter (NVIDIA swap group). Nodes held by the swap barrier show the same master frame at the same count.")
                         Layout.preferredWidth: 70
                     }
-                    TipLabel { text: model.rowBoard; tip: model.tipDetails; elide: Text.ElideRight; Layout.fillWidth: true; Layout.preferredWidth: 2 }
+                    TipLabel { text: failureRow.model.rowBoard; tip: failureRow.model.tipDetails; elide: Text.ElideRight; Layout.fillWidth: true; Layout.preferredWidth: 2 }
                     TipLabel {
-                        text: model.rowOnline ? root.severityText(model.rowSeverity) : qsTr("offline")
-                        tip: model.tipDetails
-                        color: model.rowOnline ? root.severityColor(model.rowSeverity) : "crimson"
+                        text: failureRow.model.rowOnline ? root.severityText(failureRow.model.rowSeverity) : qsTr("offline")
+                        tip: failureRow.model.tipDetails
+                        color: failureRow.model.rowOnline ? root.severityColor(failureRow.model.rowSeverity) : "crimson"
                         Layout.preferredWidth: 60
                     }
                 }
@@ -988,18 +996,20 @@ Kirigami.ApplicationWindow {
                 model: displayIssueModel
 
                 delegate: RowLayout {
+                    id: detailRow
+                    required property var model
                     width: displayIssueList.width
                     spacing: Kirigami.Units.smallSpacing
 
                     Label {
-                        text: model.rowNode
-                        color: root.severityColor(model.rowSeverity)
+                        text: detailRow.model.rowNode
+                        color: root.severityColor(detailRow.model.rowSeverity)
                         elide: Text.ElideRight
                         Layout.preferredWidth: 150
                     }
                     Label {
-                        text: model.rowText
-                        color: root.severityColor(model.rowSeverity)
+                        text: detailRow.model.rowText
+                        color: root.severityColor(detailRow.model.rowSeverity)
                         wrapMode: Text.WordWrap
                         Layout.fillWidth: true
                     }
@@ -1029,8 +1039,8 @@ Kirigami.ApplicationWindow {
                 }
                 CheckBox {
                     text: qsTr("Start/stop with playback")
-                    checked: playerController.nodeMeasurementFollowsPlayback
-                    onToggled: playerController.nodeMeasurementFollowsPlayback = checked
+                    checked: CPlay.player.nodeMeasurementFollowsPlayback
+                    onToggled: CPlay.player.nodeMeasurementFollowsPlayback = checked
                     ToolTip.visible: hovered
                     ToolTip.text: qsTr("Play starts a new measurement; pause, stop/rewind or the end of the file stops it.")
                 }
@@ -1040,9 +1050,9 @@ Kirigami.ApplicationWindow {
                     onClicked: {
                         exportResultLabel.text = "";
                         if (root.measurementRunning)
-                            playerController.stopNodeMeasurement();
+                            CPlay.player.stopNodeMeasurement();
                         else
-                            playerController.startNodeMeasurement();
+                            CPlay.player.startNodeMeasurement();
                     }
                     ToolTip.visible: hovered
                     ToolTip.text: root.measurementRunning ? qsTr("Stop recording and keep the results.")
@@ -1053,9 +1063,9 @@ Kirigami.ApplicationWindow {
                     text: qsTr("Export CSV")
                     enabled: (root.measurement.sampleCount || 0) > 0
                     onClicked: {
-                        const path = playerController.exportNodeMeasurementCsv();
+                        const path = CPlay.player.exportNodeMeasurementCsv();
                         exportResultLabel.isError = path === "";
-                        exportResultLabel.text = path !== "" ? qsTr("Saved %1").arg(path) : playerController.nodeMeasurementError();
+                        exportResultLabel.text = path !== "" ? qsTr("Saved %1").arg(path) : CPlay.player.nodeMeasurementError();
                     }
                     ToolTip.visible: hovered
                     ToolTip.text: qsTr("Write every recorded report (one row per node and report) to data/log/node_measurement_<date>_<time>.csv.")
@@ -1123,35 +1133,37 @@ Kirigami.ApplicationWindow {
                 }
 
                 delegate: RowLayout {
+                    id: syncRow
+                    required property var model
                     width: measurementTable.width
                     spacing: Kirigami.Units.smallSpacing
 
-                    TipLabel { text: model.rowName; tip: model.tipName; elide: Text.ElideRight; Layout.fillWidth: true }
-                    TipLabel { text: model.rowSamples; tip: model.tipName; Layout.preferredWidth: 60 }
-                    TipLabel { text: model.rowFps; tip: model.tipFps; Layout.preferredWidth: 90 }
-                    TipLabel { text: model.rowGpu; tip: model.tipGpu; Layout.preferredWidth: 96 }
-                    TipLabel { text: model.rowGpuDec; tip: model.tipGpuDec; Layout.preferredWidth: 110 }
+                    TipLabel { text: syncRow.model.rowName; tip: syncRow.model.tipName; elide: Text.ElideRight; Layout.fillWidth: true }
+                    TipLabel { text: syncRow.model.rowSamples; tip: syncRow.model.tipName; Layout.preferredWidth: 60 }
+                    TipLabel { text: syncRow.model.rowFps; tip: syncRow.model.tipFps; Layout.preferredWidth: 90 }
+                    TipLabel { text: syncRow.model.rowGpu; tip: syncRow.model.tipGpu; Layout.preferredWidth: 96 }
+                    TipLabel { text: syncRow.model.rowGpuDec; tip: syncRow.model.tipGpuDec; Layout.preferredWidth: 110 }
                     TipLabel {
-                        text: model.rowVoDrops
+                        text: syncRow.model.rowVoDrops
                         tip: qsTr("Frames dropped because they were late for display, total over the measurement.")
                         Layout.preferredWidth: 70
-                        color: Number(model.rowVoDrops) > 0 ? "orange" : Kirigami.Theme.textColor
+                        color: Number(syncRow.model.rowVoDrops) > 0 ? "orange" : Kirigami.Theme.textColor
                     }
                     TipLabel {
-                        text: model.rowDecDrops
+                        text: syncRow.model.rowDecDrops
                         tip: qsTr("Frames the decoder skipped to keep up, total over the measurement.")
                         Layout.preferredWidth: 70
-                        color: Number(model.rowDecDrops) > 0 ? "orange" : Kirigami.Theme.textColor
+                        color: Number(syncRow.model.rowDecDrops) > 0 ? "orange" : Kirigami.Theme.textColor
                     }
                     TipLabel {
-                        text: model.rowOffset
+                        text: syncRow.model.rowOffset
                         tip: qsTr("Largest distance between this node's playback position and the master's.")
                         Layout.preferredWidth: 80
-                        color: parseFloat(model.rowOffset) > 100 ? "crimson" : Kirigami.Theme.textColor
+                        color: parseFloat(syncRow.model.rowOffset) > 100 ? "crimson" : Kirigami.Theme.textColor
                     }
-                    TipLabel { text: model.rowInput; tip: model.tipInput; Layout.preferredWidth: 120 }
-                    TipLabel { text: model.rowDisk; tip: model.tipDisk; Layout.preferredWidth: 120 }
-                    TipLabel { text: model.rowDecoder; tip: model.tipDecoder; elide: Text.ElideRight; Layout.preferredWidth: 170 }
+                    TipLabel { text: syncRow.model.rowInput; tip: syncRow.model.tipInput; Layout.preferredWidth: 120 }
+                    TipLabel { text: syncRow.model.rowDisk; tip: syncRow.model.tipDisk; Layout.preferredWidth: 120 }
+                    TipLabel { text: syncRow.model.rowDecoder; tip: syncRow.model.tipDecoder; elide: Text.ElideRight; Layout.preferredWidth: 170 }
                 }
 
                 ScrollBar.vertical: ScrollBar {}
@@ -1171,15 +1183,16 @@ Kirigami.ApplicationWindow {
                     Repeater {
                         model: root.timelineLegend
                         delegate: Row {
+                            id: legendRow
                             required property var modelData
                             spacing: Kirigami.Units.smallSpacing
                             Rectangle {
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: 16
-                                height: modelData.other ? 1 : 2
-                                color: modelData.color
+                                height: legendRow.modelData.other ? 1 : 2
+                                color: legendRow.modelData.color
                             }
-                            Label { text: modelData.name }
+                            Label { text: legendRow.modelData.name }
                         }
                     }
                 }
@@ -1222,10 +1235,10 @@ Kirigami.ApplicationWindow {
                 font.pointSize: 14
                 font.bold: true
                 Layout.topMargin: Kirigami.Units.largeSpacing
-                visible: playerController.nodeLoadFailures.length > 0
+                visible: CPlay.player.nodeLoadFailures.length > 0
             }
             Label {
-                visible: playerController.nodeLoadFailures.length > 0
+                visible: CPlay.player.nodeLoadFailures.length > 0
                 text: qsTr("Files that a cluster node could not open or decode. Reported automatically (independent of the telemetry toggle); entries disappear when the node loads the file successfully, goes offline, or stays silent for 30 seconds.")
                 font.italic: true
                 opacity: 0.7
@@ -1235,7 +1248,7 @@ Kirigami.ApplicationWindow {
 
             ListView {
                 id: loadFailuresTable
-                visible: playerController.nodeLoadFailures.length > 0
+                visible: CPlay.player.nodeLoadFailures.length > 0
                 clip: true
                 Layout.fillWidth: true
                 Layout.minimumHeight: 80
@@ -1253,13 +1266,15 @@ Kirigami.ApplicationWindow {
                 }
 
                 delegate: RowLayout {
+                    id: statsRow
+                    required property var model
                     width: loadFailuresTable.width
                     spacing: Kirigami.Units.smallSpacing
 
-                    Label { text: model.rowName; elide: Text.ElideRight; Layout.preferredWidth: 140 }
-                    Label { text: model.rowPath; elide: Text.ElideMiddle; Layout.fillWidth: true }
-                    Label { text: model.rowLayer; elide: Text.ElideRight; Layout.preferredWidth: 160 }
-                    Label { text: model.rowError; elide: Text.ElideRight; Layout.preferredWidth: 220; color: "crimson" }
+                    Label { text: statsRow.model.rowName; elide: Text.ElideRight; Layout.preferredWidth: 140 }
+                    Label { text: statsRow.model.rowPath; elide: Text.ElideMiddle; Layout.fillWidth: true }
+                    Label { text: statsRow.model.rowLayer; elide: Text.ElideRight; Layout.preferredWidth: 160 }
+                    Label { text: statsRow.model.rowError; elide: Text.ElideRight; Layout.preferredWidth: 220; color: "crimson" }
                 }
 
                 ScrollBar.vertical: ScrollBar {}

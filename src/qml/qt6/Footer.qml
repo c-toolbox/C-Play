@@ -6,15 +6,18 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-import org.kde.kirigami as Kirigami
 import org.ctoolbox.cplay
 
 ToolBar {
     id: root
+
+    required property Main hostWindow
 
     property alias footerRow: footerRow
     property alias playPauseButton: playPauseButton
@@ -27,34 +30,34 @@ ToolBar {
     hoverEnabled: true
     padding: 5
     position: ToolBar.Footer
-    visible: UserInterfaceSettings.showFooter && !window.hideUI
+    visible: UserInterfaceSettings.showFooter && !root.hostWindow.hideUI
 
     Component {
         id: toggleSectionsButton
 
         ToolButton {
-            action: actions.toggleSectionsAction
+            action: root.hostWindow.playerActions.toggleSectionsAction
         }
     }
     Component {
         id: togglePlaylistButton
 
         ToolButton {
-            action: actions.togglePlaylistAction
+            action: root.hostWindow.playerActions.togglePlaylistAction
         }
     }
     Component {
         id: toggleSlidesButton
 
         ToolButton {
-            action: actions.toggleSlidesAction
+            action: root.hostWindow.playerActions.toggleSlidesAction
         }
     }
     Component {
         id: toggleLayersButton
 
         ToolButton {
-            action: actions.toggleLayersAction
+            action: root.hostWindow.playerActions.toggleLayersAction
         }
     }
     RowLayout {
@@ -81,7 +84,7 @@ ToolBar {
         ToolButton {
             id: playPauseButton
 
-            action: actions.playPauseAction
+            action: root.hostWindow.playerActions.playPauseAction
             focusPolicy: Qt.NoFocus
             icon.name: "media-playback-start"
             text: ""
@@ -89,72 +92,72 @@ ToolBar {
             ToolTip {
                 id: playPauseButtonToolTip
 
-                text: mpv.pause ? qsTr("Start Playback") : qsTr("Pause Playback")
+                text: root.hostWindow.video.pause ? qsTr("Start Playback") : qsTr("Pause Playback")
             }
         }
         HProgressBar {
             id: progressBar
 
             Layout.fillWidth: true
-            fadeToActive: mpv.fadeToHereActive
+            fadeToActive: root.hostWindow.video.fadeToHereActive
             fadeToEnabled: true
-            to: mpv.duration
+            to: root.hostWindow.video.duration
 
-            onFadeToRequested: time => mpv.fadeToPosition(time)
+            onFadeToRequested: time => root.hostWindow.video.fadeToPosition(time)
             onPressedChanged: {
                 if (pressed) {
                     seekStarted = true;
                 } else {
-                    mpv.pause = true;
-                    mpv.position = value;
+                    root.hostWindow.video.pause = true;
+                    root.hostWindow.video.position = value;
                     seekStarted = false;
                 }
             }
-            onToChanged: value = mpv.position
+            onToChanged: value = root.hostWindow.video.position
 
             Connections {
                 function onFileLoaded() {
                     // What mpv opened; seek previews are only made of local files.
-                    const path = mpv.getProperty("path");
+                    const path = root.hostWindow.video.getProperty("path");
                     progressBar.previewFile = path ? String(path) : "";
                     progressBar.sectionIndicator.startPosition = -1;
                     progressBar.sectionIndicator.endPosition = -1;
 
-                    var idx = mpv.playlistModel.getPlayingVideo();
+                    var idx = root.hostWindow.video.playlistModel.getPlayingVideo();
                     if (idx >= 0) {
-                        var useStart = mpv.playlistModel.useListFileStartTime(idx);
-                        var useEnd = mpv.playlistModel.useListFileEndTime(idx);
+                        let useStart = root.hostWindow.video.playlistModel.useListFileStartTime(idx);
+                        let useEnd = root.hostWindow.video.playlistModel.useListFileEndTime(idx);
                         if (useStart || useEnd) {
-                            progressBar.sectionIndicator.startPosition = useStart ? mpv.playlistModel.listFileStartTime(idx) : 0;
-                            progressBar.sectionIndicator.endPosition = useEnd ? mpv.playlistModel.listFileEndTime(idx) : -1;
+                            progressBar.sectionIndicator.startPosition = useStart ? root.hostWindow.video.playlistModel.listFileStartTime(idx) : 0;
+                            progressBar.sectionIndicator.endPosition = useEnd ? root.hostWindow.video.playlistModel.listFileEndTime(idx) : -1;
                         }
                     }
                 }
                 function onPositionChanged() {
                     if (!progressBar.seekStarted) {
-                        progressBar.value = mpv.position;
+                        progressBar.value = root.hostWindow.video.position;
                     }
                 }
                 function onRewind() {
                     progressBar.sectionIndicator.startPosition = -1;
                     progressBar.sectionIndicator.endPosition = -1;
 
-                    var idx = mpv.playlistModel.getPlayingVideo();
+                    var idx = root.hostWindow.video.playlistModel.getPlayingVideo();
                     if (idx >= 0) {
-                        var useStart = mpv.playlistModel.useListFileStartTime(idx);
-                        var useEnd = mpv.playlistModel.useListFileEndTime(idx);
+                        let useStart = root.hostWindow.video.playlistModel.useListFileStartTime(idx);
+                        let useEnd = root.hostWindow.video.playlistModel.useListFileEndTime(idx);
                         if (useStart || useEnd) {
-                            progressBar.sectionIndicator.startPosition = useStart ? mpv.playlistModel.listFileStartTime(idx) : 0;
-                            progressBar.sectionIndicator.endPosition = useEnd ? mpv.playlistModel.listFileEndTime(idx) : -1;
+                            progressBar.sectionIndicator.startPosition = useStart ? root.hostWindow.video.playlistModel.listFileStartTime(idx) : 0;
+                            progressBar.sectionIndicator.endPosition = useEnd ? root.hostWindow.video.playlistModel.listFileEndTime(idx) : -1;
                         }
                     }
                 }
                 function onSectionLoaded(sectionIdx) {
-                    progressBar.sectionIndicator.startPosition = mpv.playSectionsModel.sectionStartTime(sectionIdx);
-                    progressBar.sectionIndicator.endPosition = mpv.playSectionsModel.sectionEndTime(sectionIdx);
+                    progressBar.sectionIndicator.startPosition = root.hostWindow.video.playSectionsModel.sectionStartTime(sectionIdx);
+                    progressBar.sectionIndicator.endPosition = root.hostWindow.video.playSectionsModel.sectionEndTime(sectionIdx);
                 }
 
-                target: mpv
+                target: root.hostWindow.video
             }
         }
         ToolButton {
@@ -165,7 +168,7 @@ ToolBar {
             text: ""
 
             onClicked: {
-                mpv.performRewind();
+                root.hostWindow.video.performRewind();
             }
 
             ToolTip {
@@ -181,9 +184,9 @@ ToolBar {
             font.pointSize: 9
             fontSizeMode: Text.Fit
             horizontalAlignment: Qt.AlignHCenter
-            text: app.formatTime(mpv.position) + " / " + app.formatTime(mpv.duration)
+            text: CPlay.formatTime(root.hostWindow.video.position) + " / " + CPlay.formatTime(root.hostWindow.video.duration)
             toolTipFontSize: timeInfo.font.pointSize + 2
-            toolTipText: qsTr("Remaining: ") + app.formatTime(mpv.remaining)
+            toolTipText: qsTr("Remaining: ") + CPlay.formatTime(root.hostWindow.video.remaining)
         }
         Loader {
             sourceComponent: togglePlaylistButton

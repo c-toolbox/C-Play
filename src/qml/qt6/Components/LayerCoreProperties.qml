@@ -5,13 +5,12 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Window
 import QtQuick.Layouts
 import QtQuick.Controls
-import QtQuick.Shapes
-import QtQuick.Dialogs
-import Qt5Compat.GraphicalEffects
 
 import org.kde.kirigami as Kirigami
 import org.ctoolbox.cplay
@@ -25,7 +24,6 @@ GridLayout {
     // Only handle right clicks so the source control keeps its normal left-click behavior.
     component SourceCopyArea: MouseArea {
         id: copyArea
-        anchors.fill: parent
         acceptedButtons: Qt.RightButton
         property string identifier: ""
         property string copyText: qsTr("Copy source identifier")
@@ -40,13 +38,13 @@ GridLayout {
             MenuItem {
                 text: copyArea.copyText
                 enabled: copyArea.identifier !== ""
-                onTriggered: app.copyToClipboard(copyArea.identifier)
+                onTriggered: CPlay.copyToClipboard(copyArea.identifier)
             }
             MenuItem {
                 text: qsTr("Copy audio device identifier")
                 visible: copyArea.showAudioIdentifier
                 enabled: copyArea.audioIdentifier !== ""
-                onTriggered: app.copyToClipboard(copyArea.audioIdentifier)
+                onTriggered: CPlay.copyToClipboard(copyArea.audioIdentifier)
             }
         }
     }
@@ -59,7 +57,7 @@ GridLayout {
     // YouTube). Hidden in contexts where Node stream does not apply (e.g. the floating window).
     property bool showNodeSourceParams: true
 
-    property alias typeComboBox: typeComboBox
+    property alias typeComboBox: typeComboBoxItem
     property alias fileForLayer: fileForLayer
     property alias layerTitle: layerTitle
     property alias streamsLayout: streamsLayout
@@ -71,10 +69,10 @@ GridLayout {
     property alias ndiSenderComboBox: ndiSenderComboBox
     property alias spoutSenderComboBox: spoutSenderComboBox
     property alias omtSenderComboBox: omtSenderComboBox
-    property alias directShowVideoDeviceComboBox: directShowVideoDeviceComboBox
-    property alias directShowAudioDeviceComboBox: directShowAudioDeviceComboBox
+    property alias directShowVideoDeviceComboBox: directShowVideoDeviceComboBoxItem
+    property alias directShowAudioDeviceComboBox: directShowAudioDeviceComboBoxItem
     property alias directShowPresetsLayout: directShowPresetsLayout
-    property alias directShowPresetsComboBox: directShowPresetsComboBox
+    property alias directShowPresetsComboBox: directShowPresetsComboBoxItem
     property alias whepUrlField: whepUrlField
     property alias webUrlField: webUrlField
     property alias webWidthSpinBox: webWidthSpinBox
@@ -83,21 +81,21 @@ GridLayout {
     property alias stereoscopicModeForLayer: stereoscopicModeForLayer
     property alias gridModeForLayer: gridModeForLayer
     property alias textForLayer: textForLayer
-    property alias controlOperationComboBox: controlOperationComboBox
+    property alias controlOperationComboBox: controlOperationComboBoxItem
     property alias controlParameterField: controlParameterField
-    property alias restCommandsLayout: restCommandsLayout
+    property alias restCommandsLayout: restCommandsLayoutItem
     property alias restCommandsComboBox: restCommandsComboBox
     property alias tcpCommandsComboBox: tcpCommandsComboBox
-    property alias restCustomUrlField: restCustomUrlField
-    property alias restMethodComboBox: restMethodComboBox
+    property alias restCustomUrlField: restCustomUrlFieldItem
+    property alias restMethodComboBox: restMethodComboBoxItem
     property alias restIgnoreStatusCheckBox: restIgnoreStatusCheckBox
-    property alias nodeSourceComboBox: nodeSourceComboBox
+    property alias nodeSourceComboBox: nodeSourceComboBoxItem
     property alias capturePresetsLayout: capturePresetsLayout
-    property alias capturePresetsComboBox: capturePresetsComboBox
+    property alias capturePresetsComboBox: capturePresetsComboBoxItem
     property alias captureNodeComboBox: captureNodeComboBox
 
     // Local capture sources reported by the cluster nodes, available with any capture backend.
-    property var captureNodes: app.captureNodes
+    property var captureNodes: CPlay.captureNodes
     property string selectedCaptureNodeRole: ""
     onSelectedCaptureNodeRoleChanged: Qt.callLater(updateCaptureNodeIndex)
     // "Master only": the master captures its own source (predefined setup or custom selection) and
@@ -108,39 +106,39 @@ GridLayout {
     property string selectedRemoteVideo: ""
     property string selectedRemoteAudio: ""
     property var captureTargetNodeRow: {
-        for (var i = 0; i < captureNodes.length; ++i)
+        for (let i = 0; i < captureNodes.length; ++i)
             if (captureNodes[i].role === selectedCaptureNodeRole) return captureNodes[i];
         return null;
     }
     property bool captureNodeTargeted: selectedCaptureNodeRole !== ""
-    property bool nodeCaptureType: typeComboBox.currentText === "Capture" || typeComboBox.currentText === "Spout" || typeComboBox.currentText === "DirectShow"
-    property var directShowVideoDevices: captureNodeTargeted && typeComboBox.currentText === "DirectShow"
-        ? (captureTargetNodeRow ? captureTargetNodeRow.videoDevices : []) : (app.directShowModel ? app.directShowModel.videoDevices : [])
-    property var directShowAudioDevices: captureNodeTargeted && typeComboBox.currentText === "DirectShow"
-        ? (captureTargetNodeRow ? captureTargetNodeRow.audioDevices : []) : (app.directShowModel ? app.directShowModel.audioDevices : [])
+    property bool nodeCaptureType: typeComboBoxItem.currentText === "Capture" || typeComboBoxItem.currentText === "Spout" || typeComboBoxItem.currentText === "DirectShow"
+    property var directShowVideoDevices: captureNodeTargeted && typeComboBoxItem.currentText === "DirectShow"
+        ? (captureTargetNodeRow ? captureTargetNodeRow.videoDevices : []) : (CPlay.directShowModel ? CPlay.directShowModel.videoDevices : [])
+    property var directShowAudioDevices: captureNodeTargeted && typeComboBoxItem.currentText === "DirectShow"
+        ? (captureTargetNodeRow ? captureTargetNodeRow.audioDevices : []) : (CPlay.directShowModel ? CPlay.directShowModel.audioDevices : [])
 
     // True when data/predefined-captures.json provides at least one enabled capture setup.
-    property bool capturePresetAvailable: !!app.capturePresetsModel && app.capturePresetsModel.numberOfPresets > 0
+    property bool capturePresetAvailable: !!CPlay.capturePresetsModel && CPlay.capturePresetsModel.numberOfPresets > 0
     readonly property var captureGangingValues: ["", "off", "2x1", "1x2", "2x2", "3x1", "1x3", "4x1", "1x4"]
     // Capture backends compiled into this build ("datapath", "blackmagic"); ganging is Datapath only.
-    readonly property var captureBackends: app.captureModel && app.captureModel.backends.length > 0 ? app.captureModel.backends : ["datapath"]
+    readonly property var captureBackends: CPlay.captureModel && CPlay.captureModel.backends.length > 0 ? CPlay.captureModel.backends : ["datapath"]
     readonly property string captureBackend: captureBackendComboBox.currentIndex >= 0 && captureBackendComboBox.currentIndex < captureBackends.length
                                              ? captureBackends[captureBackendComboBox.currentIndex] : "datapath"
     readonly property bool captureDatapathOptions: captureBackend === "datapath"
 
     // True when data/predefined-directshows.json provides at least one enabled capture setup.
-    property bool directShowPresetAvailable: app.directShowPresetsModel && app.directShowPresetsModel.numberOfPresets > 0
+    property bool directShowPresetAvailable: CPlay.directShowPresetsModel && CPlay.directShowPresetsModel.numberOfPresets > 0
 
     // MediaMTX support is a build option (BUILD_CPLAY_WITH_MEDIA_MTX); in builds without it the
     // models simply do not exist on app, so this stays false and the MediaMTX stream picker is hidden.
-    property bool mediaMtxAvailable: !!app.mediaMtxServersModel && !!app.mediaMtxModel
+    property bool mediaMtxAvailable: !!CPlay.mediaMtxServersModel && !!CPlay.mediaMtxModel
 
     // The audio device selected in the DirectShow section; an empty string means "No audio capture"
     // (the first entry of the audio combobox) or that no selection is available.
     property string directShowAudioDeviceSelection: {
-        if (directShowAudioDeviceComboBox.currentIndex <= 0)
+        if (directShowAudioDeviceComboBoxItem.currentIndex <= 0)
             return "";
-        return directShowAudioDeviceComboBox.currentText;
+        return directShowAudioDeviceComboBoxItem.currentText;
     }
 
     property string restParametersJson: ""
@@ -152,7 +150,7 @@ GridLayout {
     property string youtubeAutoFilledTitle: ""
 
     function resetValues() {
-        typeComboBox.currentIndex = 0;
+        typeComboBoxItem.currentIndex = 0;
         fileForLayer.text = "";
         layerTitle.text = "";
         masterRelayCheckBox.checked = true;
@@ -180,19 +178,19 @@ GridLayout {
         // Drop any in-flight YouTube metadata fetch and its auto-filled title.
         youtubeFetchTimer.stop();
         youtubeAutoFilledTitle = "";
-        if (app.ytdlpMetadataModel) {
-            app.ytdlpMetadataModel.clear();
+        if (CPlay.ytdlpMetadataModel) {
+            CPlay.ytdlpMetadataModel.clear();
         }
 
         resetNodeSourceDefault();
     }
 
     function resetNodeSourceDefault() {
-        if (!nodeSourceComboBox)
+        if (!nodeSourceComboBoxItem)
             return;
         var enabled = false;
-        if (showNodeSourceParams && NODE_STREAM_SUPPORT) {
-            switch (typeComboBox.currentText) {
+        if (showNodeSourceParams && CPlay.hasNodeStream) {
+            switch (typeComboBoxItem.currentText) {
             case "DirectShow": enabled = StreamSettings.nodeStreamDefaultDirectShow; break;
             case "Spout": enabled = StreamSettings.nodeStreamDefaultSpout; break;
             case "Stream": enabled = StreamSettings.nodeStreamDefaultStream; break;
@@ -202,18 +200,18 @@ GridLayout {
             case "Web": enabled = true; break;
             }
         }
-        nodeSourceComboBox.currentIndex = enabled ? 1 : 0;
+        nodeSourceComboBoxItem.currentIndex = enabled ? 1 : 0;
     }
 
     // True when the Capture layer is created from a predefined setup (rather than a custom input).
     function captureUsesPreset() {
-        return capturePresetAvailable && !captureNodeTargeted && !capturePresetsLayout.customEntry && capturePresetsComboBox.currentIndex >= 0;
+        return capturePresetAvailable && !captureNodeTargeted && !capturePresetsLayout.customEntry && capturePresetsComboBoxItem.currentIndex >= 0;
     }
 
     // Index 0 is "All machines", 1 is "Master only" and the nodes follow.
     function updateCaptureNodeIndex() {
         var index = captureMasterOnly ? 1 : 0;
-        for (var i = 0; i < captureNodes.length; ++i)
+        for (let i = 0; i < captureNodes.length; ++i)
             if (captureNodes[i].role === selectedCaptureNodeRole) index = i + 2;
         captureNodeComboBox.currentIndex = index;
     }
@@ -230,38 +228,38 @@ GridLayout {
             return;
         var idx = captureNodeInputComboBox.currentIndex;
         if (idx >= 0 && idx < row.inputSources.length) {
-            var m = /^(\w+):(\d+)/.exec(row.inputSources[idx]);
+            let m = /^(\w+):(\d+)/.exec(row.inputSources[idx]);
             if (m) {
-                var backendIndex = root.captureBackends.indexOf(m[1].toLowerCase());
+                let backendIndex = root.captureBackends.indexOf(m[1].toLowerCase());
                 if (backendIndex >= 0)
                     captureBackendComboBox.currentIndex = backendIndex;
                 captureInputSpinBox.value = parseInt(m[2]);
             }
         }
-        if (layerTitle.text === "" || layerTitle.text.startsWith("Capture:") || layerTitle.text === capturePresetsComboBox.currentText)
+        if (layerTitle.text === "" || layerTitle.text.startsWith("Capture:") || layerTitle.text === capturePresetsComboBoxItem.currentText)
             layerTitle.text = "Capture:" + row.role + ":" + captureInputSpinBox.value;
     }
 
     // The Capture layer file path: the selected setup's default source, or the custom selection.
     function getCaptureSourceString() {
-        if (!app.captureModel)
+        if (!CPlay.captureModel)
             return "";
         if (captureUsesPreset()) {
-            var m = app.capturePresetsModel;
-            return m.data(m.index(capturePresetsComboBox.currentIndex, 0), Qt.UserRole + 1);
+            let m = CPlay.capturePresetsModel;
+            return m.data(m.index(capturePresetsComboBoxItem.currentIndex, 0), Qt.UserRole + 1);
         }
         var datapath = root.captureDatapathOptions;
-        return app.captureModel.sourceString(root.captureBackend, captureInputSpinBox.value,
+        return CPlay.captureModel.sourceString(root.captureBackend, captureInputSpinBox.value,
                                              datapath ? captureGangingValues[captureGangingComboBox.currentIndex] : "",
                                              captureDirectGpuCheckBox.checked, captureAudioCheckBox.checked);
     }
 
     // Returns the video/audio device combination of the currently selected predefined DirectShow setup, or null when none is available.
     function getDirectShowPresetDevices() {
-        var m = app.directShowPresetsModel;
-        if (!m || directShowPresetsComboBox.currentIndex < 0)
+        var m = CPlay.directShowPresetsModel;
+        if (!m || directShowPresetsComboBoxItem.currentIndex < 0)
             return null;
-        var idx = directShowPresetsComboBox.currentIndex;
+        var idx = directShowPresetsComboBoxItem.currentIndex;
         return { video: m.data(m.index(idx, 0), Qt.UserRole), audio: m.data(m.index(idx, 0), Qt.UserRole + 1) };
     }
 
@@ -269,31 +267,31 @@ GridLayout {
     // custom options starts from the same devices. Devices not present on this machine are left unselected.
     function applyDirectShowPresetToDevices() {
         var devices = getDirectShowPresetDevices();
-        if (!devices || !app.directShowModel)
+        if (!devices || !CPlay.directShowModel)
             return;
-        var vi = app.directShowModel.videoDevices.indexOf(devices.video);
-        directShowVideoDeviceComboBox.currentIndex = vi >= 0 ? vi : -1;
-        var ai = app.directShowModel.audioDevices.indexOf(devices.audio);
+        var vi = CPlay.directShowModel.videoDevices.indexOf(devices.video);
+        directShowVideoDeviceComboBoxItem.currentIndex = vi >= 0 ? vi : -1;
+        var ai = CPlay.directShowModel.audioDevices.indexOf(devices.audio);
         // Index 0 of the audio combobox is "No audio capture"; real devices start at index 1.
-        directShowAudioDeviceComboBox.currentIndex = ai >= 0 ? ai + 1 : (devices.audio === "" ? 0 : -1);
+        directShowAudioDeviceComboBoxItem.currentIndex = ai >= 0 ? ai + 1 : (devices.audio === "" ? 0 : -1);
     }
 
     function getRestParametersJson() {
         var arr = [];
         if (isRestObsCommand()) {
-            var requestType = restObsRequestType();
+            let requestType = restObsRequestType();
             if (requestType !== "") {
                 arr.push({"name": "requestType", "value": requestType});
-                var optionParameterName = restObsOptionParameterName();
+                let optionParameterName = restObsOptionParameterName();
                 if (optionParameterName !== "" && restObsOptionComboBox.currentText !== "") {
                     arr.push({"name": "requestData." + optionParameterName, "value": restObsOptionComboBox.currentText});
                 }
             }
         }
-        for (var i = 0; i < restCoreParamsModel.count; i++) {
-            var item = restCoreParamsModel.get(i);
+        for (let i = 0; i < restCoreParamsModel.count; i++) {
+            let item = restCoreParamsModel.get(i);
             if (item.paramName !== "") {
-                var paramName = isRestObsCommand() && restObsRequestType() !== "" ? "requestData." + item.paramName : item.paramName;
+                let paramName = isRestObsCommand() && restObsRequestType() !== "" ? "requestData." + item.paramName : item.paramName;
                 arr.push({"name": paramName, "value": item.paramValue});
             }
         }
@@ -311,16 +309,16 @@ GridLayout {
         if (!jsonStr || jsonStr === "")
             return;
         try {
-            var arr = JSON.parse(jsonStr);
+            let arr = JSON.parse(jsonStr);
             if (Array.isArray(arr)) {
-                for (var i = 0; i < arr.length; i++) {
-                    var name = arr[i].name || "";
-                    var value = arr[i].value || "";
+                for (let i = 0; i < arr.length; i++) {
+                    let name = arr[i].name || "";
+                    let value = arr[i].value || "";
                     if (name === "requestType") {
                         restObsConnectCheckBox.checked = true;
                         setRestObsActionFromRequestType(value);
                     } else if (name.indexOf("requestData.") === 0) {
-                        var dataName = name.substring(12);
+                        let dataName = name.substring(12);
                         if (dataName === "profileName" || dataName === "sceneName" || dataName === "sceneCollectionName") {
                             restObsOptionComboBox.editText = value;
                         } else {
@@ -332,9 +330,9 @@ GridLayout {
                 }
             }
         } catch(e) {
-            var pairs = jsonStr.split("&");
-            for (var j = 0; j < pairs.length; j++) {
-                var eqIdx = pairs[j].indexOf("=");
+            let pairs = jsonStr.split("&");
+            for (let j = 0; j < pairs.length; j++) {
+                let eqIdx = pairs[j].indexOf("=");
                 if (eqIdx >= 0) {
                     restCoreParamsModel.append({"paramName": pairs[j].substring(0, eqIdx), "paramValue": pairs[j].substring(eqIdx + 1)});
                 } else if (pairs[j] !== "") {
@@ -349,8 +347,8 @@ GridLayout {
     }
 
     function isRestObsCommand() {
-        return typeComboBox.currentText === "REST" && restCommandsLayout.customEntry === true
-            && restObsConnectCheckBox.checked && restMethodComboBox.currentIndex === 4;
+        return typeComboBoxItem.currentText === "REST" && restCommandsLayoutItem.customEntry === true
+            && restObsConnectCheckBox.checked && restMethodComboBoxItem.currentIndex === 4;
     }
 
     function restObsRequestType() {
@@ -380,7 +378,7 @@ GridLayout {
             return;
         if (restObsCustomRequestType.text === "")
             restObsCustomRequestType.text = "SetCurrentProgramScene";
-        for (var i = 0; i < restCoreParamsModel.count; i++) {
+        for (let i = 0; i < restCoreParamsModel.count; i++) {
             if (restCoreParamsModel.get(i).paramName === "sceneName")
                 return;
         }
@@ -402,9 +400,9 @@ GridLayout {
     }
 
     function updateRestObsOptions() {
-        if (!isRestObsCommand() || restObsActionComboBox.currentIndex === 3 || restCustomUrlField.text === "")
+        if (!isRestObsCommand() || restObsActionComboBox.currentIndex === 3 || restCustomUrlFieldItem.text === "")
             return;
-        app.wwsClientModel.updateObsOptions(restCustomUrlField.text, restObsActionComboBox.currentIndex);
+        CPlay.wwsClientModel.updateObsOptions(restCustomUrlFieldItem.text, restObsActionComboBox.currentIndex);
     }
 
     CPlayFileDialog {
@@ -413,19 +411,16 @@ GridLayout {
 
         parentWindow: root.Window.window
         fileMode: CPlayFileDialog.OpenFile
-        currentFolder: fileToLoadAsImageLayerDialog.acceptedOnes ? app.pathToUrl(LocationSettings.imageFileDialogLastLocation) : app.pathToUrl(LocationSettings.imageFileDialogLocation)
-        nameFilters: [playerController.supportedImageNameFilters()]
+        currentFolder: fileToLoadAsImageLayerDialog.acceptedOnes ? CPlay.pathToUrl(LocationSettings.imageFileDialogLastLocation) : CPlay.pathToUrl(LocationSettings.imageFileDialogLocation)
+        nameFilters: [CPlay.player.supportedImageNameFilters()]
         title: "Choose image file"
 
         onAccepted: {
-            fileForLayer.text = playerController.checkAndCorrectPath(fileToLoadAsImageLayerDialog.selectedFile);
-            layerTitle.text = playerController.returnFileBaseName(fileForLayer.text);
-            LocationSettings.imageFileDialogLastLocation = app.parentUrl(fileToLoadAsImageLayerDialog.selectedFile);
+            fileForLayer.text = CPlay.player.checkAndCorrectPath(fileToLoadAsImageLayerDialog.selectedFile);
+            layerTitle.text = CPlay.player.returnFileBaseName(fileForLayer.text);
+            LocationSettings.imageFileDialogLastLocation = CPlay.parentUrl(fileToLoadAsImageLayerDialog.selectedFile);
             LocationSettings.save();
             fileToLoadAsImageLayerDialog.acceptedOnes = true;
-            if (typeComboBox.currentText === "Image") {
-                analyzeImageSequence(fileForLayer.text);
-            }
         }
     }
     CPlayFileDialog {
@@ -434,14 +429,14 @@ GridLayout {
 
         parentWindow: root.Window.window
         fileMode: CPlayFileDialog.OpenFile
-        currentFolder: fileToLoadAsPdfLayerDialog.acceptedOnes ? app.pathToUrl(LocationSettings.pdfFileDialogLastLocation) : app.pathToUrl(LocationSettings.pdfFileDialogLocation)
+        currentFolder: fileToLoadAsPdfLayerDialog.acceptedOnes ? CPlay.pathToUrl(LocationSettings.pdfFileDialogLastLocation) : CPlay.pathToUrl(LocationSettings.pdfFileDialogLocation)
         nameFilters: ["PDF files (*.pdf)"]
         title: "Choose pdf file"
 
         onAccepted: {
-            fileForLayer.text = playerController.checkAndCorrectPath(fileToLoadAsPdfLayerDialog.selectedFile);
-            layerTitle.text = playerController.returnFileBaseName(fileForLayer.text);
-            LocationSettings.pdfFileDialogLastLocation = app.parentUrl(fileToLoadAsPdfLayerDialog.selectedFile);
+            fileForLayer.text = CPlay.player.checkAndCorrectPath(fileToLoadAsPdfLayerDialog.selectedFile);
+            layerTitle.text = CPlay.player.returnFileBaseName(fileForLayer.text);
+            LocationSettings.pdfFileDialogLastLocation = CPlay.parentUrl(fileToLoadAsPdfLayerDialog.selectedFile);
             LocationSettings.save();
             fileToLoadAsPdfLayerDialog.acceptedOnes = true;
         }
@@ -452,13 +447,13 @@ GridLayout {
 
         parentWindow: root.Window.window
         fileMode: CPlayFileDialog.OpenFile
-        currentFolder: fileToLoadAsVideoLayerDialog.acceptedOnes ? app.pathToUrl(LocationSettings.videoFileDialogLastLocation) : app.pathToUrl(LocationSettings.videoFileDialogLocation)
+        currentFolder: fileToLoadAsVideoLayerDialog.acceptedOnes ? CPlay.pathToUrl(LocationSettings.videoFileDialogLastLocation) : CPlay.pathToUrl(LocationSettings.videoFileDialogLocation)
         title: "Choose video file"
 
         onAccepted: {
-            fileForLayer.text = playerController.checkAndCorrectPath(fileToLoadAsVideoLayerDialog.selectedFile);
-            layerTitle.text = playerController.returnFileBaseName(fileForLayer.text);
-            LocationSettings.videoFileDialogLastLocation = app.parentUrl(fileToLoadAsVideoLayerDialog.selectedFile);
+            fileForLayer.text = CPlay.player.checkAndCorrectPath(fileToLoadAsVideoLayerDialog.selectedFile);
+            layerTitle.text = CPlay.player.returnFileBaseName(fileForLayer.text);
+            LocationSettings.videoFileDialogLastLocation = CPlay.parentUrl(fileToLoadAsVideoLayerDialog.selectedFile);
             LocationSettings.save();
             fileToLoadAsVideoLayerDialog.acceptedOnes = true;
         }
@@ -469,13 +464,13 @@ GridLayout {
 
         parentWindow: root.Window.window
         fileMode: CPlayFileDialog.OpenFile
-        currentFolder: fileToLoadAsAudioLayerDialog.acceptedOnes ? app.pathToUrl(LocationSettings.audioFileDialogLastLocation) : app.pathToUrl(LocationSettings.audioFileDialogLocation)
+        currentFolder: fileToLoadAsAudioLayerDialog.acceptedOnes ? CPlay.pathToUrl(LocationSettings.audioFileDialogLastLocation) : CPlay.pathToUrl(LocationSettings.audioFileDialogLocation)
         title: "Choose audio file"
 
         onAccepted: {
-            fileForLayer.text = playerController.checkAndCorrectPath(fileToLoadAsAudioLayerDialog.selectedFile);
-            layerTitle.text = playerController.returnFileBaseName(fileForLayer.text);
-            LocationSettings.audioFileDialogLastLocation = app.parentUrl(fileToLoadAsAudioLayerDialog.selectedFile);
+            fileForLayer.text = CPlay.player.checkAndCorrectPath(fileToLoadAsAudioLayerDialog.selectedFile);
+            layerTitle.text = CPlay.player.returnFileBaseName(fileForLayer.text);
+            LocationSettings.audioFileDialogLastLocation = CPlay.parentUrl(fileToLoadAsAudioLayerDialog.selectedFile);
             LocationSettings.save();
             fileToLoadAsAudioLayerDialog.acceptedOnes = true;
         }
@@ -487,14 +482,14 @@ GridLayout {
 
         parentWindow: root.Window.window
         fileMode: CPlayFileDialog.OpenFile
-        currentFolder: fileToLoadAsMultiVideoLayerDialog.acceptedOnes ? app.pathToUrl(LocationSettings.videoFileDialogLastLocation) : app.pathToUrl(LocationSettings.videoFileDialogLocation)
+        currentFolder: fileToLoadAsMultiVideoLayerDialog.acceptedOnes ? CPlay.pathToUrl(LocationSettings.videoFileDialogLastLocation) : CPlay.pathToUrl(LocationSettings.videoFileDialogLocation)
         nameFilters: ["Multi-Video composition files (*.cplaymulti *.json)", "All files (*)"]
         title: "Choose multi-video composition JSON"
 
         onAccepted: {
-            fileForLayer.text = playerController.checkAndCorrectPath(fileToLoadAsMultiVideoLayerDialog.selectedFile);
-            layerTitle.text = playerController.returnFileBaseName(fileForLayer.text);
-            LocationSettings.videoFileDialogLastLocation = app.parentUrl(fileToLoadAsMultiVideoLayerDialog.selectedFile);
+            fileForLayer.text = CPlay.player.checkAndCorrectPath(fileToLoadAsMultiVideoLayerDialog.selectedFile);
+            layerTitle.text = CPlay.player.returnFileBaseName(fileForLayer.text);
+            LocationSettings.videoFileDialogLastLocation = CPlay.parentUrl(fileToLoadAsMultiVideoLayerDialog.selectedFile);
             LocationSettings.save();
             fileToLoadAsMultiVideoLayerDialog.acceptedOnes = true;
         }
@@ -506,105 +501,105 @@ GridLayout {
         text: qsTr("Type:")
     }
     ComboBox {
-        id: typeComboBox
+        id: typeComboBoxItem
 
         Layout.fillWidth: true
-        model: app.slides.selected.layersTypeModel
+        model: CPlay.slides.selected.layersTypeModel
         textRole: "typeName"
 
         onCurrentTextChanged: root.resetNodeSourceDefault()
 
         onActivated: {
-            selectedCaptureNodeRole = "";
-            captureMasterOnly = false;
-            if (root.nodeCaptureType) app.refreshCaptureNodes();
+            root.selectedCaptureNodeRole = "";
+            root.captureMasterOnly = false;
+            if (root.nodeCaptureType) CPlay.refreshCaptureNodes();
             // A layer-type switch invalidates any in-flight YouTube metadata fetch.
             youtubeFetchTimer.stop();
-            if (typeComboBox.currentText !== "YouTube") {
-                youtubeAutoFilledTitle = "";
-                if (app.ytdlpMetadataModel) {
-                    app.ytdlpMetadataModel.clear();
+            if (typeComboBoxItem.currentText !== "YouTube") {
+                root.youtubeAutoFilledTitle = "";
+                if (CPlay.ytdlpMetadataModel) {
+                    CPlay.ytdlpMetadataModel.clear();
                 }
             }
-            if (typeComboBox.currentText === "NDI") {
-                app.ndiSendersModel.updateSendersList();
-                ndiSenderComboBox.currentIndex = app.ndiSendersModel.numberOfSenders - 1;
+            if (typeComboBoxItem.currentText === "NDI") {
+                CPlay.ndiSendersModel.updateSendersList();
+                ndiSenderComboBox.currentIndex = CPlay.ndiSendersModel.numberOfSenders - 1;
                 layerTitle.text = ndiSenderComboBox.currentText;
             }
-            else if (typeComboBox.currentText === "Spout") {
-                app.spoutSendersModel.updateSendersList();
-                spoutSenderComboBox.currentIndex = app.spoutSendersModel.numberOfSenders - 1;
+            else if (typeComboBoxItem.currentText === "Spout") {
+                CPlay.spoutSendersModel.updateSendersList();
+                spoutSenderComboBox.currentIndex = CPlay.spoutSendersModel.numberOfSenders - 1;
                 layerTitle.text = spoutSenderComboBox.currentText;
             }
-            else if (typeComboBox.currentText === "OMT") {
-                app.omtSendersModel.updateSendersList();
-                omtSenderComboBox.currentIndex = app.omtSendersModel.numberOfSenders - 1;
+            else if (typeComboBoxItem.currentText === "OMT") {
+                CPlay.omtSendersModel.updateSendersList();
+                omtSenderComboBox.currentIndex = CPlay.omtSendersModel.numberOfSenders - 1;
                 layerTitle.text = omtSenderComboBox.currentText;
             }
-            else if (typeComboBox.currentText === "DirectShow") {
-                if (app.directShowModel) {
-                    app.directShowModel.updateDeviceLists();
-                    directShowVideoDeviceComboBox.currentIndex = root.directShowVideoDevices.length - 1;
+            else if (typeComboBoxItem.currentText === "DirectShow") {
+                if (CPlay.directShowModel) {
+                    CPlay.directShowModel.updateDeviceLists();
+                    directShowVideoDeviceComboBoxItem.currentIndex = root.directShowVideoDevices.length - 1;
                     // Index 0 of the audio combobox is "No audio capture"; default to the last real device.
-                    directShowAudioDeviceComboBox.currentIndex = root.directShowAudioDevices.length;
+                    directShowAudioDeviceComboBoxItem.currentIndex = root.directShowAudioDevices.length;
                 }
                 if (root.directShowPresetAvailable) {
                     // Predefined setups exist: default to the first one, like Stream layers do.
                     directShowPresetsLayout.customEntry = false;
-                    directShowPresetsComboBox.currentIndex = 0;
-                    applyDirectShowPresetToDevices();
-                    layerTitle.text = directShowPresetsComboBox.currentText;
+                    directShowPresetsComboBoxItem.currentIndex = 0;
+                    root.applyDirectShowPresetToDevices();
+                    layerTitle.text = directShowPresetsComboBoxItem.currentText;
                 } else {
-                    layerTitle.text = "DirectShow:" + (directShowVideoDeviceComboBox.currentText || "");
+                    layerTitle.text = "DirectShow:" + (directShowVideoDeviceComboBoxItem.currentText || "");
                 }
             }
-            else if (typeComboBox.currentText === "Capture") {
-                if (app.captureModel) {
-                    app.captureModel.updateInputList();
-                    app.captureModel.refreshNodes();
+            else if (typeComboBoxItem.currentText === "Capture") {
+                if (CPlay.captureModel) {
+                    CPlay.captureModel.updateInputList();
+                    CPlay.captureModel.refreshNodes();
                 }
-                selectedCaptureNodeRole = "";
-                if (app.capturePresetsModel)
-                    app.capturePresetsModel.updatePresetsList();
+                root.selectedCaptureNodeRole = "";
+                if (CPlay.capturePresetsModel)
+                    CPlay.capturePresetsModel.updatePresetsList();
                 if (root.capturePresetAvailable) {
                     capturePresetsLayout.customEntry = false;
-                    capturePresetsComboBox.currentIndex = 0;
-                    layerTitle.text = capturePresetsComboBox.currentText;
+                    capturePresetsComboBoxItem.currentIndex = 0;
+                    layerTitle.text = capturePresetsComboBoxItem.currentText;
                 } else {
                     layerTitle.text = "Capture:" + captureInputSpinBox.value;
                 }
             }
-            else if (typeComboBox.currentText === "Stream") {
-                app.streamsModel.updateStreamsList();
+            else if (typeComboBoxItem.currentText === "Stream") {
+                CPlay.streamsModel.updateStreamsList();
                 streamsLayout.customEntry = false;
                 streamsLayout.mediaMtxEntry = false;
                 streamsComboBox.currentIndex = 0;
                 streamCustomEntryField.text = "";
                 layerTitle.text = streamsComboBox.currentText;
             }
-            else if (typeComboBox.currentText === "Control") {
-                controlOperationComboBox.currentIndex = 0;
-                layerTitle.text = "Ctrl:" + controlOperationComboBox.currentText;
+            else if (typeComboBoxItem.currentText === "Control") {
+                controlOperationComboBoxItem.currentIndex = 0;
+                layerTitle.text = "Ctrl:" + controlOperationComboBoxItem.currentText;
             }
-            else if (typeComboBox.currentText === "REST") {
-                app.httpClientModel.updateCommandsList();
-                restCommandsLayout.customEntry = false;
+            else if (typeComboBoxItem.currentText === "REST") {
+                CPlay.httpClientModel.updateCommandsList();
+                restCommandsLayoutItem.customEntry = false;
                 restCommandsComboBox.currentIndex = 0;
                 layerTitle.text = restCommandsComboBox.currentText;
-                var idx = restCommandsComboBox.currentIndex;
-                restCustomUrlField.text = app.httpClientModel.data(app.httpClientModel.index(idx, 0), Qt.UserRole + 1);
-                restMethodComboBox.currentIndex = app.httpClientModel.data(app.httpClientModel.index(idx, 0), Qt.UserRole + 2);
-                loadRestParametersFromJson(app.httpClientModel.data(app.httpClientModel.index(idx, 0), Qt.UserRole + 3));
-                restIgnoreStatusCheckBox.checked = app.httpClientModel.data(app.httpClientModel.index(idx, 0), Qt.UserRole + 4) || false;
+                let idx = restCommandsComboBox.currentIndex;
+                restCustomUrlFieldItem.text = CPlay.httpClientModel.data(CPlay.httpClientModel.index(idx, 0), Qt.UserRole + 1);
+                restMethodComboBoxItem.currentIndex = CPlay.httpClientModel.data(CPlay.httpClientModel.index(idx, 0), Qt.UserRole + 2);
+                root.loadRestParametersFromJson(CPlay.httpClientModel.data(CPlay.httpClientModel.index(idx, 0), Qt.UserRole + 3));
+                restIgnoreStatusCheckBox.checked = CPlay.httpClientModel.data(CPlay.httpClientModel.index(idx, 0), Qt.UserRole + 4) || false;
             }
-            else if (typeComboBox.currentText === "WebRTC") {
+            else if (typeComboBoxItem.currentText === "WebRTC") {
                 whepUrlField.text = "";
             }
-            else if (typeComboBox.currentText === "Web") {
+            else if (typeComboBoxItem.currentText === "Web") {
                 webUrlField.text = "";
                 layerTitle.text = "";
             }
-            else if (typeComboBox.currentText === "YouTube") {
+            else if (typeComboBoxItem.currentText === "YouTube") {
                 youtubeUrlField.text = "";
                 layerTitle.text = "";
             }
@@ -623,11 +618,11 @@ GridLayout {
         Layout.alignment: Qt.AlignRight
         font.pointSize: 9
         text: qsTr("File:")
-        visible: typeComboBox.currentText != "Stream" && typeComboBox.currentText != "YouTube" && typeComboBox.currentText != "DirectShow"&& typeComboBox.currentText != "NDI" && typeComboBox.currentText != "Spout" && typeComboBox.currentText != "OMT" && typeComboBox.currentText != "WebRTC" && typeComboBox.currentText != "Text" && typeComboBox.currentText != "Control" && typeComboBox.currentText != "REST" && typeComboBox.currentText != "TCP" && typeComboBox.currentText != "Capture" && typeComboBox.currentText != "Web"
+        visible: typeComboBoxItem.currentText != "Stream" && typeComboBoxItem.currentText != "YouTube" && typeComboBoxItem.currentText != "DirectShow"&& typeComboBoxItem.currentText != "NDI" && typeComboBoxItem.currentText != "Spout" && typeComboBoxItem.currentText != "OMT" && typeComboBoxItem.currentText != "WebRTC" && typeComboBoxItem.currentText != "Text" && typeComboBoxItem.currentText != "Control" && typeComboBoxItem.currentText != "REST" && typeComboBoxItem.currentText != "TCP" && typeComboBoxItem.currentText != "Capture" && typeComboBoxItem.currentText != "Web"
     }
     RowLayout {
         Layout.fillWidth: true
-        visible: typeComboBox.currentText != "Stream" && typeComboBox.currentText != "YouTube" && typeComboBox.currentText != "DirectShow" && typeComboBox.currentText != "NDI" && typeComboBox.currentText != "Spout" && typeComboBox.currentText != "OMT" && typeComboBox.currentText != "WebRTC" && typeComboBox.currentText != "Text" && typeComboBox.currentText != "Control" && typeComboBox.currentText != "REST" && typeComboBox.currentText != "TCP" && typeComboBox.currentText != "Capture" && typeComboBox.currentText != "Web"
+        visible: typeComboBoxItem.currentText != "Stream" && typeComboBoxItem.currentText != "YouTube" && typeComboBoxItem.currentText != "DirectShow" && typeComboBoxItem.currentText != "NDI" && typeComboBoxItem.currentText != "Spout" && typeComboBoxItem.currentText != "OMT" && typeComboBoxItem.currentText != "WebRTC" && typeComboBoxItem.currentText != "Text" && typeComboBoxItem.currentText != "Control" && typeComboBoxItem.currentText != "REST" && typeComboBoxItem.currentText != "TCP" && typeComboBoxItem.currentText != "Capture" && typeComboBoxItem.currentText != "Web"
 
         TextField {
             id: fileForLayer
@@ -648,14 +643,14 @@ GridLayout {
                 keys: ["text/uri-list"]
 
                 onDropped: function(drop) {
-                    if(app.slides.selected.layersEnabled){
-                        layerType = app.slides.selected.getLayerTypeBasedOnMime(drop.urls[0]);
-                        if(layerType > 0 && layerType < typeComboBox.count) {
-                            if (layerType !== typeComboBox.currentIndex + 1) {
-                                typeComboBox.currentIndex = layerType - 1;
+                    if(CPlay.slides.selected.layersEnabled){
+                        layerType = CPlay.slides.selected.getLayerTypeBasedOnMime(drop.urls[0]);
+                        if(layerType > 0 && layerType < typeComboBoxItem.count) {
+                            if (layerType !== typeComboBoxItem.currentIndex + 1) {
+                                typeComboBoxItem.currentIndex = layerType - 1;
                             }
-                            fileForLayer.text = playerController.checkAndCorrectPath(drop.urls[0]);
-                            layerTitle.text = playerController.returnFileBaseName(fileForLayer.text);
+                            fileForLayer.text = CPlay.player.checkAndCorrectPath(drop.urls[0]);
+                            layerTitle.text = CPlay.player.returnFileBaseName(fileForLayer.text);
                         }
                     }
                 }
@@ -674,15 +669,15 @@ GridLayout {
             text: ""
 
             onClicked: {
-                if (typeComboBox.currentText === "Image")
+                if (typeComboBoxItem.currentText === "Image")
                     fileToLoadAsImageLayerDialog.open();
-                else if (typeComboBox.currentText === "PDF")
+                else if (typeComboBoxItem.currentText === "PDF")
                     fileToLoadAsPdfLayerDialog.open();
-                else if (typeComboBox.currentText === "Video")
+                else if (typeComboBoxItem.currentText === "Video")
                     fileToLoadAsVideoLayerDialog.open();
-                else if (typeComboBox.currentText === "Audio")
+                else if (typeComboBoxItem.currentText === "Audio")
                     fileToLoadAsAudioLayerDialog.open();
-                else if (typeComboBox.currentText === "MultiVideo")
+                else if (typeComboBoxItem.currentText === "MultiVideo")
                     fileToLoadAsMultiVideoLayerDialog.open();
             }
         }
@@ -691,11 +686,11 @@ GridLayout {
     Label {
         Layout.alignment: Qt.AlignRight
         text: qsTr("URL:")
-        visible: typeComboBox.currentText === "YouTube"
+        visible: typeComboBoxItem.currentText === "YouTube"
     }
     RowLayout {
         Layout.fillWidth: true
-        visible: typeComboBox.currentText === "YouTube"
+        visible: typeComboBoxItem.currentText === "YouTube"
 
         TextField {
             id: youtubeUrlField
@@ -711,10 +706,10 @@ GridLayout {
                 // Any change invalidates the previous fetch - drop its state so the status line
                 // never shows info for a URL that is no longer in the field, and "Fetching..."
                 // appears immediately instead of a stale result.
-                if (app.ytdlpMetadataModel) {
-                    app.ytdlpMetadataModel.clear();
+                if (CPlay.ytdlpMetadataModel) {
+                    CPlay.ytdlpMetadataModel.clear();
                 }
-                if (typeComboBox.currentText === "YouTube" && app.isYouTubeUrl(text.trim())) {
+                if (typeComboBoxItem.currentText === "YouTube" && CPlay.isYouTubeUrl(text.trim())) {
                     youtubeFetchTimer.restart();
                 } else {
                     youtubeFetchTimer.stop();
@@ -734,8 +729,8 @@ GridLayout {
         interval: 700
         repeat: false
         onTriggered: {
-            if (app.ytdlpMetadataModel) {
-                app.ytdlpMetadataModel.fetch(youtubeUrlField.text.trim());
+            if (CPlay.ytdlpMetadataModel) {
+                CPlay.ytdlpMetadataModel.fetch(youtubeUrlField.text.trim());
             }
         }
     }
@@ -745,19 +740,19 @@ GridLayout {
     // is truncated to fit the field's maximumLength (30 characters).
     Connections {
         id: youtubeTitleConnections
-        target: app.ytdlpMetadataModel
+        target: CPlay.ytdlpMetadataModel
 
         function onDataChanged() {
-            if (typeComboBox.currentText !== "YouTube" || !app.ytdlpMetadataModel)
+            if (typeComboBoxItem.currentText !== "YouTube" || !CPlay.ytdlpMetadataModel)
                 return;
-            const fetchedTitle = app.ytdlpMetadataModel.title;
+            const fetchedTitle = CPlay.ytdlpMetadataModel.title;
             if (fetchedTitle === "")
                 return; // fetch started or failed - keep whatever is in the field
-            if (layerTitle.text === "" || layerTitle.text === youtubeAutoFilledTitle) {
+            if (layerTitle.text === "" || layerTitle.text === root.youtubeAutoFilledTitle) {
                 // fetchedTitle is a JS string - use substring(), not QString's left().
                 const t = fetchedTitle.length > layerTitle.maximumLength ? fetchedTitle.substring(0, layerTitle.maximumLength) : fetchedTitle;
                 layerTitle.text = t;
-                youtubeAutoFilledTitle = t;
+                root.youtubeAutoFilledTitle = t;
             }
         }
     }
@@ -765,12 +760,12 @@ GridLayout {
     Label {
         Layout.alignment: Qt.AlignRight
         text: qsTr("Path:")
-        visible: typeComboBox.currentText === "Stream"
+        visible: typeComboBoxItem.currentText === "Stream"
     }
     RowLayout {
         id: streamsLayout
         Layout.fillWidth: true
-        visible: typeComboBox.currentText === "Stream"
+        visible: typeComboBoxItem.currentText === "Stream"
         property bool customEntry: false
         property bool mediaMtxEntry: false
 
@@ -778,18 +773,19 @@ GridLayout {
             id: streamsComboBox
 
             SourceCopyArea {
-                identifier: streamsComboBox.currentIndex >= 0 ? streamsComboBox.currentValue : ""
+                anchors.fill: parent
+                identifier: streamsComboBox.currentValue ?? ""
             }
 
             Layout.fillWidth: true
-            model: app.streamsModel
+            model: CPlay.streamsModel
             currentIndex: 0
             textRole: "title"
             valueRole: "path"
             visible: streamsLayout.customEntry === false && streamsLayout.mediaMtxEntry === false
 
             Component.onCompleted: {
-                app.streamsModel.updateStreamsList();
+                CPlay.streamsModel.updateStreamsList();
                 streamsLayout.customEntry = false;
                 streamsComboBox.currentIndex = 0;
                 layerTitle.text = streamsComboBox.currentText;
@@ -818,13 +814,13 @@ GridLayout {
 
             Layout.fillWidth: true
             Layout.preferredWidth: font.pointSize * 8
-            model: app.mediaMtxServersModel
+            model: CPlay.mediaMtxServersModel
             textRole: "name"
             currentIndex: 0
             visible: root.mediaMtxAvailable && streamsLayout.mediaMtxEntry === true
 
             onActivated: {
-                app.mediaMtxModel.refresh(mediaMtxServerComboBox.currentIndex);
+                CPlay.mediaMtxModel.refresh(mediaMtxServerComboBox.currentIndex);
             }
 
             ToolTip {
@@ -836,7 +832,7 @@ GridLayout {
 
             Layout.fillWidth: true
             Layout.preferredWidth: font.pointSize * 12
-            model: app.mediaMtxModel
+            model: CPlay.mediaMtxModel
             textRole: "name"
             valueRole: "rtspUrl"
             currentIndex: 0
@@ -858,10 +854,10 @@ GridLayout {
             icon.name: "view-refresh"
             text: ""
             visible: root.mediaMtxAvailable && streamsLayout.mediaMtxEntry === true
-            enabled: root.mediaMtxAvailable && !app.mediaMtxModel.refreshInProgress && app.mediaMtxServersModel.numberOfServers > 0
+            enabled: root.mediaMtxAvailable && !CPlay.mediaMtxModel.refreshInProgress && CPlay.mediaMtxServersModel.numberOfServers > 0
 
             onClicked: {
-                app.mediaMtxModel.refresh(mediaMtxServerComboBox.currentIndex);
+                CPlay.mediaMtxModel.refresh(mediaMtxServerComboBox.currentIndex);
             }
 
             ToolTip {
@@ -882,11 +878,11 @@ GridLayout {
                     if (root.mediaMtxAvailable) {
                         // custom -> MediaMTX
                         streamsLayout.mediaMtxEntry = true;
-                        app.mediaMtxServersModel.updateServersList();
+                        CPlay.mediaMtxServersModel.updateServersList();
                         layerTitle.text = mediaMtxStreamsComboBox.currentText;
                     } else {
                         // custom -> predefined list (no MediaMTX in this build)
-                        app.streamsModel.updateStreamsList();
+                        CPlay.streamsModel.updateStreamsList();
                         streamsComboBox.currentIndex = 0;
                         layerTitle.text = streamsComboBox.currentText;
                     }
@@ -894,7 +890,7 @@ GridLayout {
                 else if(streamsLayout.mediaMtxEntry) {
                     // MediaMTX -> predefined list
                     streamsLayout.mediaMtxEntry = false;
-                    app.streamsModel.updateStreamsList();
+                    CPlay.streamsModel.updateStreamsList();
                     streamsComboBox.currentIndex = 0;
                     layerTitle.text = streamsComboBox.currentText;
                 }
@@ -923,12 +919,12 @@ GridLayout {
         font.pointSize: 9
         font.italic: true
         wrapMode: Text.WordWrap
-        visible: typeComboBox.currentText === "Stream" && streamsLayout.customEntry
+        visible: typeComboBoxItem.currentText === "Stream" && streamsLayout.customEntry
                  && streamCustomEntryField.text.length > 0
-                 && app.isYouTubeUrl(streamCustomEntryField.text)
+                 && CPlay.isYouTubeUrl(streamCustomEntryField.text)
         color: youtubeHintLabel.text.startsWith("!") ? "crimson" : Kirigami.Theme.neutralTextColor
         text: {
-            if (app.resolveYtdlpPath() === "") {
+            if (CPlay.resolveYtdlpPath() === "") {
                 return qsTr("! YouTube URL - yt-dlp not found. Add yt-dlp.exe next to C-Play.exe (or into <working directory>/plugins/), "
                           + "add it to PATH, or set the path in Settings -> Playback.");
             }
@@ -939,28 +935,29 @@ GridLayout {
     Label {
         Layout.alignment: Qt.AlignRight
         text: qsTr("Name:")
-        visible: typeComboBox.currentText === "NDI" || typeComboBox.currentText === "Spout" || typeComboBox.currentText === "OMT"
+        visible: typeComboBoxItem.currentText === "NDI" || typeComboBoxItem.currentText === "Spout" || typeComboBoxItem.currentText === "OMT"
     }
     RowLayout {
         Layout.fillWidth: true
-        visible: typeComboBox.currentText === "NDI"
+        visible: typeComboBoxItem.currentText === "NDI"
 
         ComboBox {
             id: ndiSenderComboBox
 
             SourceCopyArea {
+                anchors.fill: parent
                 identifier: ndiSenderComboBox.currentIndex >= 0 ? ndiSenderComboBox.currentText : ""
             }
 
             Layout.fillWidth: true
-            model: app.ndiSendersModel
-            currentIndex: (app.ndiSendersModel ? app.ndiSendersModel.numberOfSenders - 1 : -1)
+            model: CPlay.ndiSendersModel
+            currentIndex: (CPlay.ndiSendersModel ? CPlay.ndiSendersModel.numberOfSenders - 1 : -1)
             textRole: "typeName"
 
             Component.onCompleted: {
-                if(app.ndiSendersModel){
-                    app.ndiSendersModel.updateSendersList();
-                    ndiSenderComboBox.currentIndex = app.ndiSendersModel.numberOfSenders - 1;
+                if(CPlay.ndiSendersModel){
+                    CPlay.ndiSendersModel.updateSendersList();
+                    ndiSenderComboBox.currentIndex = CPlay.ndiSendersModel.numberOfSenders - 1;
                     layerTitle.text = ndiSenderComboBox.currentText;
                 }
             }
@@ -977,9 +974,9 @@ GridLayout {
             text: ""
 
             onClicked: {
-                if(app.ndiSendersModel){
-                    app.ndiSendersModel.updateSendersList();
-                    ndiSenderComboBox.currentIndex = app.ndiSendersModel.numberOfSenders - 1;
+                if(CPlay.ndiSendersModel){
+                    CPlay.ndiSendersModel.updateSendersList();
+                    ndiSenderComboBox.currentIndex = CPlay.ndiSendersModel.numberOfSenders - 1;
                     layerTitle.text = ndiSenderComboBox.currentText;
                 }
             }
@@ -987,26 +984,27 @@ GridLayout {
     }
     RowLayout {
         Layout.fillWidth: true
-        visible: typeComboBox.currentText === "Spout"
+        visible: typeComboBoxItem.currentText === "Spout"
 
         ComboBox {
             id: spoutSenderComboBox
 
             SourceCopyArea {
+                anchors.fill: parent
                 identifier: spoutSenderComboBox.currentIndex >= 0 ? spoutSenderComboBox.currentText : ""
             }
 
             Layout.fillWidth: true
-            model: root.captureNodeTargeted ? (root.captureTargetNodeRow ? root.captureTargetNodeRow.spoutSenders : []) : app.spoutSendersModel
-            currentIndex: root.captureNodeTargeted ? (root.captureTargetNodeRow && root.captureTargetNodeRow.spoutSenders.length > 0 ? 0 : -1) : (app.spoutSendersModel ? app.spoutSendersModel.numberOfSenders - 1 : -1)
+            model: root.captureNodeTargeted ? (root.captureTargetNodeRow ? root.captureTargetNodeRow.spoutSenders : []) : CPlay.spoutSendersModel
+            currentIndex: root.captureNodeTargeted ? (root.captureTargetNodeRow && root.captureTargetNodeRow.spoutSenders.length > 0 ? 0 : -1) : (CPlay.spoutSendersModel ? CPlay.spoutSendersModel.numberOfSenders - 1 : -1)
             textRole: root.captureNodeTargeted ? "" : "typeName"
 
             Component.onCompleted: {
                 if (root.captureNodeTargeted) {
-                    app.refreshCaptureNodes();
-                } else if(app.spoutSendersModel){
-                    app.spoutSendersModel.updateSendersList();
-                    spoutSenderComboBox.currentIndex = app.spoutSendersModel.numberOfSenders - 1;
+                    CPlay.refreshCaptureNodes();
+                } else if(CPlay.spoutSendersModel){
+                    CPlay.spoutSendersModel.updateSendersList();
+                    spoutSenderComboBox.currentIndex = CPlay.spoutSendersModel.numberOfSenders - 1;
                     layerTitle.text = spoutSenderComboBox.currentText;
                 }
             }
@@ -1034,39 +1032,40 @@ GridLayout {
 
             onClicked: {
                 if (root.captureNodeTargeted) {
-                    app.refreshCaptureNodes();
-                } else if(app.spoutSendersModel){
-                    app.spoutSendersModel.updateSendersList();
-                    spoutSenderComboBox.currentIndex = app.spoutSendersModel.numberOfSenders - 1;
+                    CPlay.refreshCaptureNodes();
+                } else if(CPlay.spoutSendersModel){
+                    CPlay.spoutSendersModel.updateSendersList();
+                    spoutSenderComboBox.currentIndex = CPlay.spoutSendersModel.numberOfSenders - 1;
                     layerTitle.text = spoutSenderComboBox.currentText;
                 }
             }
         }
     }
     Item {
-        visible: root.showSpacers && typeComboBox.currentText === "Spout"
+        visible: root.showSpacers && typeComboBoxItem.currentText === "Spout"
         Layout.fillWidth: true
     }
     RowLayout {
         Layout.fillWidth: true
-        visible: typeComboBox.currentText === "OMT"
+        visible: typeComboBoxItem.currentText === "OMT"
 
         ComboBox {
             id: omtSenderComboBox
 
             SourceCopyArea {
+                anchors.fill: parent
                 identifier: omtSenderComboBox.currentIndex >= 0 ? omtSenderComboBox.currentText : ""
             }
 
             Layout.fillWidth: true
-            model: app.omtSendersModel
-            currentIndex: (app.omtSendersModel ? app.omtSendersModel.numberOfSenders - 1 : -1)
+            model: CPlay.omtSendersModel
+            currentIndex: (CPlay.omtSendersModel ? CPlay.omtSendersModel.numberOfSenders - 1 : -1)
             textRole: "typeName"
 
             Component.onCompleted: {
-                if(app.omtSendersModel){
-                    app.omtSendersModel.updateSendersList();
-                    omtSenderComboBox.currentIndex = app.omtSendersModel.numberOfSenders - 1;
+                if(CPlay.omtSendersModel){
+                    CPlay.omtSendersModel.updateSendersList();
+                    omtSenderComboBox.currentIndex = CPlay.omtSendersModel.numberOfSenders - 1;
                     layerTitle.text = omtSenderComboBox.currentText;
                 }
             }
@@ -1083,35 +1082,36 @@ GridLayout {
             text: ""
 
             onClicked: {
-                if(app.omtSendersModel){
-                    app.omtSendersModel.updateSendersList();
-                    omtSenderComboBox.currentIndex = app.omtSendersModel.numberOfSenders - 1;
+                if(CPlay.omtSendersModel){
+                    CPlay.omtSendersModel.updateSendersList();
+                    omtSenderComboBox.currentIndex = CPlay.omtSendersModel.numberOfSenders - 1;
                     layerTitle.text = omtSenderComboBox.currentText;
                 }
             }
         }
     }
     Item {
-        visible: root.showSpacers && typeComboBox.currentText === "OMT"
+        visible: root.showSpacers && typeComboBoxItem.currentText === "OMT"
         Layout.fillWidth: true
     }
 
     Label {
         Layout.alignment: Qt.AlignRight
         text: qsTr("Setup:")
-        visible: typeComboBox.currentText === "DirectShow" && root.directShowPresetAvailable && !root.captureNodeTargeted
+        visible: typeComboBoxItem.currentText === "DirectShow" && root.directShowPresetAvailable && !root.captureNodeTargeted
     }
     RowLayout {
         id: directShowPresetsLayout
 
         Layout.fillWidth: true
         property bool customEntry: false
-        visible: typeComboBox.currentText === "DirectShow" && root.directShowPresetAvailable && !root.captureNodeTargeted
+        visible: typeComboBoxItem.currentText === "DirectShow" && root.directShowPresetAvailable && !root.captureNodeTargeted
 
         ComboBox {
-            id: directShowPresetsComboBox
+            id: directShowPresetsComboBoxItem
 
             SourceCopyArea {
+                anchors.fill: parent
                 property var devices: root.getDirectShowPresetDevices()
                 identifier: devices?.video ?? ""
                 copyText: qsTr("Copy video device identifier")
@@ -1120,22 +1120,22 @@ GridLayout {
             }
 
             Layout.fillWidth: true
-            model: app.directShowPresetsModel ? app.directShowPresetsModel : []
+            model: CPlay.directShowPresetsModel ? CPlay.directShowPresetsModel : []
             currentIndex: 0
             textRole: "title"
             visible: directShowPresetsLayout.customEntry === false
 
             Component.onCompleted: {
-                if (app.directShowPresetsModel) {
-                    app.directShowPresetsModel.updatePresetsList();
+                if (CPlay.directShowPresetsModel) {
+                    CPlay.directShowPresetsModel.updatePresetsList();
                     directShowPresetsLayout.customEntry = false;
-                    directShowPresetsComboBox.currentIndex = 0;
-                    layerTitle.text = directShowPresetsComboBox.currentText;
+                    directShowPresetsComboBoxItem.currentIndex = 0;
+                    layerTitle.text = directShowPresetsComboBoxItem.currentText;
                 }
             }
             onActivated: {
-                layerTitle.text = directShowPresetsComboBox.currentText;
-                applyDirectShowPresetToDevices();
+                layerTitle.text = directShowPresetsComboBoxItem.currentText;
+                root.applyDirectShowPresetToDevices();
             }
         }
         ToolButton {
@@ -1148,14 +1148,14 @@ GridLayout {
 
             onClicked: {
                 if (directShowPresetsLayout.customEntry) {
-                    app.directShowPresetsModel.updatePresetsList();
-                    directShowPresetsComboBox.currentIndex = 0;
-                    applyDirectShowPresetToDevices();
+                    CPlay.directShowPresetsModel.updatePresetsList();
+                    directShowPresetsComboBoxItem.currentIndex = 0;
+                    root.applyDirectShowPresetToDevices();
                     directShowPresetsLayout.customEntry = false;
-                    layerTitle.text = directShowPresetsComboBox.currentText;
+                    layerTitle.text = directShowPresetsComboBoxItem.currentText;
                 } else {
                     directShowPresetsLayout.customEntry = true;
-                    layerTitle.text = "DirectShow:" + (directShowVideoDeviceComboBox.currentText || "");
+                    layerTitle.text = "DirectShow:" + (directShowVideoDeviceComboBoxItem.currentText || "");
                 }
             }
 
@@ -1168,35 +1168,36 @@ GridLayout {
     Label {
         Layout.alignment: Qt.AlignRight
         text: qsTr("Video device:")
-        visible: typeComboBox.currentText === "DirectShow" && (root.captureNodeTargeted || !root.directShowPresetAvailable || directShowPresetsLayout.customEntry)
+        visible: typeComboBoxItem.currentText === "DirectShow" && (root.captureNodeTargeted || !root.directShowPresetAvailable || directShowPresetsLayout.customEntry)
     }
     RowLayout {
         Layout.fillWidth: true
-        visible: typeComboBox.currentText === "DirectShow" && (root.captureNodeTargeted || !root.directShowPresetAvailable || directShowPresetsLayout.customEntry)
+        visible: typeComboBoxItem.currentText === "DirectShow" && (root.captureNodeTargeted || !root.directShowPresetAvailable || directShowPresetsLayout.customEntry)
 
         ComboBox {
-            id: directShowVideoDeviceComboBox
+            id: directShowVideoDeviceComboBoxItem
 
             SourceCopyArea {
-                identifier: directShowVideoDeviceComboBox.currentIndex >= 0 ? directShowVideoDeviceComboBox.currentText : ""
+                anchors.fill: parent
+                identifier: directShowVideoDeviceComboBoxItem.currentIndex >= 0 ? directShowVideoDeviceComboBoxItem.currentText : ""
                 copyText: qsTr("Copy video device identifier")
             }
 
             Layout.fillWidth: true
             model: root.directShowVideoDevices
-            currentIndex: (app.directShowModel && root.directShowVideoDevices.length > 0) ? root.directShowVideoDevices.length - 1 : -1
+            currentIndex: (CPlay.directShowModel && root.directShowVideoDevices.length > 0) ? root.directShowVideoDevices.length - 1 : -1
 
             Component.onCompleted: {
                 if (root.captureNodeTargeted) {
-                    app.refreshCaptureNodes();
-                } else if (app.directShowModel) {
-                    app.directShowModel.updateDeviceLists();
+                    CPlay.refreshCaptureNodes();
+                } else if (CPlay.directShowModel) {
+                    CPlay.directShowModel.updateDeviceLists();
                     if (root.directShowPresetAvailable) {
                         // A predefined setup is shown by default - mirror its devices onto the custom comboboxes.
-                        applyDirectShowPresetToDevices();
+                        root.applyDirectShowPresetToDevices();
                     } else {
-                        directShowVideoDeviceComboBox.currentIndex = root.directShowVideoDevices.length - 1;
-                        layerTitle.text = "DirectShow:" + (directShowVideoDeviceComboBox.currentText || "");
+                        directShowVideoDeviceComboBoxItem.currentIndex = root.directShowVideoDevices.length - 1;
+                        layerTitle.text = "DirectShow:" + (directShowVideoDeviceComboBoxItem.currentText || "");
                     }
                 }
             }
@@ -1208,7 +1209,7 @@ GridLayout {
             }
             onActivated: {
                 if (root.captureNodeTargeted) root.selectedRemoteVideo = currentText;
-                layerTitle.text = "DirectShow:" + (directShowVideoDeviceComboBox.currentText || "");
+                layerTitle.text = "DirectShow:" + (directShowVideoDeviceComboBoxItem.currentText || "");
             }
         }
         ToolButton {
@@ -1221,13 +1222,13 @@ GridLayout {
 
             onClicked: {
                 if (root.captureNodeTargeted) {
-                    app.refreshCaptureNodes();
-                } else if (app.directShowModel) {
-                    app.directShowModel.updateDeviceLists();
-                    directShowVideoDeviceComboBox.currentIndex = root.directShowVideoDevices.length - 1;
+                    CPlay.refreshCaptureNodes();
+                } else if (CPlay.directShowModel) {
+                    CPlay.directShowModel.updateDeviceLists();
+                    directShowVideoDeviceComboBoxItem.currentIndex = root.directShowVideoDevices.length - 1;
                     // Index 0 of the audio combobox is "No audio capture"; default to the last real device.
-                    directShowAudioDeviceComboBox.currentIndex = root.directShowAudioDevices.length;
-                    layerTitle.text = "DirectShow:" + (directShowVideoDeviceComboBox.currentText || "");
+                    directShowAudioDeviceComboBoxItem.currentIndex = root.directShowAudioDevices.length;
+                    layerTitle.text = "DirectShow:" + (directShowVideoDeviceComboBoxItem.currentText || "");
                 }
             }
 
@@ -1237,23 +1238,24 @@ GridLayout {
         }
     }
     Item {
-        visible: root.showSpacers && typeComboBox.currentText === "DirectShow" && (root.captureNodeTargeted || !root.directShowPresetAvailable || directShowPresetsLayout.customEntry)
+        visible: root.showSpacers && typeComboBoxItem.currentText === "DirectShow" && (root.captureNodeTargeted || !root.directShowPresetAvailable || directShowPresetsLayout.customEntry)
         Layout.fillWidth: true
     }
 
     Label {
         Layout.alignment: Qt.AlignRight
         text: qsTr("Audio device:")
-        visible: typeComboBox.currentText === "DirectShow" && (root.captureNodeTargeted || !root.directShowPresetAvailable || directShowPresetsLayout.customEntry)
+        visible: typeComboBoxItem.currentText === "DirectShow" && (root.captureNodeTargeted || !root.directShowPresetAvailable || directShowPresetsLayout.customEntry)
     }
     RowLayout {
         Layout.fillWidth: true
-        visible: typeComboBox.currentText === "DirectShow" && (root.captureNodeTargeted || !root.directShowPresetAvailable || directShowPresetsLayout.customEntry)
+        visible: typeComboBoxItem.currentText === "DirectShow" && (root.captureNodeTargeted || !root.directShowPresetAvailable || directShowPresetsLayout.customEntry)
 
         ComboBox {
-            id: directShowAudioDeviceComboBox
+            id: directShowAudioDeviceComboBoxItem
 
             SourceCopyArea {
+                anchors.fill: parent
                 identifier: root.directShowAudioDeviceSelection
                 copyText: qsTr("Copy audio device identifier")
             }
@@ -1262,7 +1264,7 @@ GridLayout {
             // Index 0 is the explicit "No audio capture" option (video-only layer); real devices start at index 1.
             // Note: use .concat(), not "+", which would stringify both arrays into one long string.
             model: [qsTr("No audio capture")].concat(root.directShowAudioDevices)
-            currentIndex: (app.directShowModel && root.directShowAudioDevices.length > 0) ? root.directShowAudioDevices.length : 0
+            currentIndex: (CPlay.directShowModel && root.directShowAudioDevices.length > 0) ? root.directShowAudioDevices.length : 0
 
             onModelChanged: {
                 if (root.captureNodeTargeted)
@@ -1273,15 +1275,15 @@ GridLayout {
             }
 
             Component.onCompleted: {
-                if (app.directShowModel) {
+                if (CPlay.directShowModel) {
                     // Default to the last real device; index 0 is "No audio capture".
-                    directShowAudioDeviceComboBox.currentIndex = root.directShowAudioDevices.length;
+                    directShowAudioDeviceComboBoxItem.currentIndex = root.directShowAudioDevices.length;
                 }
             }
         }
     }
     Item {
-        visible: root.showSpacers && typeComboBox.currentText === "DirectShow" && (root.captureNodeTargeted || !root.directShowPresetAvailable || directShowPresetsLayout.customEntry)
+        visible: root.showSpacers && typeComboBoxItem.currentText === "DirectShow" && (root.captureNodeTargeted || !root.directShowPresetAvailable || directShowPresetsLayout.customEntry)
         Layout.fillWidth: true
     }
 
@@ -1304,9 +1306,9 @@ GridLayout {
             currentIndex: 0
             model: {
                 var items = [qsTr("All machines"), qsTr("Master only")];
-                for (var i = 0; i < root.captureNodes.length; ++i) {
-                    var n = root.captureNodes[i];
-                    var suffix = !n.reported ? qsTr(" - no report") : (!n.online ? qsTr(" - offline") : qsTr(" - %n input(s)", "", typeComboBox.currentText === "Spout" ? n.spoutSenders.length : typeComboBox.currentText === "DirectShow" ? n.videoDevices.length : n.inputNames.length));
+                for (let i = 0; i < root.captureNodes.length; ++i) {
+                    let n = root.captureNodes[i];
+                    let suffix = !n.reported ? qsTr(" - no report") : (!n.online ? qsTr(" - offline") : qsTr(" - %n input(s)", "", typeComboBoxItem.currentText === "Spout" ? n.spoutSenders.length : typeComboBoxItem.currentText === "DirectShow" ? n.videoDevices.length : n.inputNames.length));
                     items.push(n.label + suffix);
                 }
                 return items;
@@ -1318,17 +1320,17 @@ GridLayout {
                 root.selectedRemoteAudio = "";
                 root.selectedCaptureNodeRole = currentIndex > 1 ? root.captureNodes[currentIndex - 2].role : "";
                 root.captureMasterOnly = currentIndex === 1;
-                nodeSourceComboBox.currentIndex = 0;
-                if (root.captureNodeTargeted && typeComboBox.currentText === "Spout") {
+                nodeSourceComboBoxItem.currentIndex = 0;
+                if (root.captureNodeTargeted && typeComboBoxItem.currentText === "Spout") {
                     spoutSenderComboBox.currentIndex = root.captureTargetNodeRow && root.captureTargetNodeRow.spoutSenders.length > 0 ? 0 : -1;
                     root.selectedRemoteSpout = spoutSenderComboBox.currentText;
                     layerTitle.text = spoutSenderComboBox.currentText;
-                } else if (root.captureNodeTargeted && typeComboBox.currentText === "DirectShow") {
+                } else if (root.captureNodeTargeted && typeComboBoxItem.currentText === "DirectShow") {
                     directShowPresetsLayout.customEntry = true;
-                    directShowVideoDeviceComboBox.currentIndex = root.directShowVideoDevices.length > 0 ? 0 : -1;
-                    directShowAudioDeviceComboBox.currentIndex = 0;
-                    root.selectedRemoteVideo = directShowVideoDeviceComboBox.currentText;
-                    layerTitle.text = "DirectShow:" + directShowVideoDeviceComboBox.currentText;
+                    directShowVideoDeviceComboBoxItem.currentIndex = root.directShowVideoDevices.length > 0 ? 0 : -1;
+                    directShowAudioDeviceComboBoxItem.currentIndex = 0;
+                    root.selectedRemoteVideo = directShowVideoDeviceComboBoxItem.currentText;
+                    layerTitle.text = "DirectShow:" + directShowVideoDeviceComboBoxItem.currentText;
                 } else if (root.captureNodeTargeted) {
                     capturePresetsLayout.customEntry = true;
                     captureNodeInputComboBox.currentIndex = root.captureTargetNodeRow.inputSources.length > 0 ? 0 : -1;
@@ -1347,7 +1349,7 @@ GridLayout {
             text: ""
 
             onClicked: {
-                app.refreshCaptureNodes();
+                CPlay.refreshCaptureNodes();
             }
 
             ToolTip {
@@ -1363,12 +1365,13 @@ GridLayout {
     Label {
         Layout.alignment: Qt.AlignRight
         text: qsTr("Node input:")
-        visible: typeComboBox.currentText === "Capture" && root.captureNodeTargeted
+        visible: typeComboBoxItem.currentText === "Capture" && root.captureNodeTargeted
     }
     ComboBox {
         id: captureNodeInputComboBox
 
         SourceCopyArea {
+            anchors.fill: parent
             identifier: root.captureTargetNodeRow && captureNodeInputComboBox.currentIndex >= 0
                         && captureNodeInputComboBox.currentIndex < root.captureTargetNodeRow.inputSources.length
                         ? root.captureTargetNodeRow.inputSources[captureNodeInputComboBox.currentIndex] : ""
@@ -1376,47 +1379,48 @@ GridLayout {
 
         Layout.fillWidth: true
         model: root.captureTargetNodeRow ? root.captureTargetNodeRow.inputNames : []
-        visible: typeComboBox.currentText === "Capture" && root.captureNodeTargeted
+        visible: typeComboBoxItem.currentText === "Capture" && root.captureNodeTargeted
         displayText: currentIndex >= 0 ? currentText : qsTr("No inputs reported - set the input number below")
 
         onActivated: root.applyCaptureNodeInput()
     }
     Item {
-        visible: root.showSpacers && typeComboBox.currentText === "Capture" && root.captureNodeTargeted
+        visible: root.showSpacers && typeComboBoxItem.currentText === "Capture" && root.captureNodeTargeted
         Layout.fillWidth: true
     }
 
     Label {
         Layout.alignment: Qt.AlignRight
         text: qsTr("Setup:")
-        visible: typeComboBox.currentText === "Capture" && root.capturePresetAvailable && !root.captureNodeTargeted
+        visible: typeComboBoxItem.currentText === "Capture" && root.capturePresetAvailable && !root.captureNodeTargeted
     }
     RowLayout {
         id: capturePresetsLayout
 
         Layout.fillWidth: true
         property bool customEntry: false
-        visible: typeComboBox.currentText === "Capture" && root.capturePresetAvailable && !root.captureNodeTargeted
+        visible: typeComboBoxItem.currentText === "Capture" && root.capturePresetAvailable && !root.captureNodeTargeted
 
         ComboBox {
-            id: capturePresetsComboBox
+            id: capturePresetsComboBoxItem
 
             SourceCopyArea {
-                identifier: capturePresetsComboBox.currentIndex >= 0 ? root.getCaptureSourceString() : ""
+                anchors.fill: parent
+                identifier: capturePresetsComboBoxItem.currentIndex >= 0 ? root.getCaptureSourceString() : ""
             }
 
             Layout.fillWidth: true
-            model: app.capturePresetsModel ? app.capturePresetsModel : []
+            model: CPlay.capturePresetsModel ? CPlay.capturePresetsModel : []
             currentIndex: 0
             textRole: "title"
             visible: capturePresetsLayout.customEntry === false
 
             Component.onCompleted: {
-                if (app.capturePresetsModel)
-                    app.capturePresetsModel.updatePresetsList();
+                if (CPlay.capturePresetsModel)
+                    CPlay.capturePresetsModel.updatePresetsList();
             }
             onActivated: {
-                layerTitle.text = capturePresetsComboBox.currentText;
+                layerTitle.text = capturePresetsComboBoxItem.currentText;
             }
 
             ToolTip {
@@ -1431,10 +1435,10 @@ GridLayout {
 
             onClicked: {
                 if (capturePresetsLayout.customEntry) {
-                    app.capturePresetsModel.updatePresetsList();
-                    capturePresetsComboBox.currentIndex = 0;
+                    CPlay.capturePresetsModel.updatePresetsList();
+                    capturePresetsComboBoxItem.currentIndex = 0;
                     capturePresetsLayout.customEntry = false;
-                    layerTitle.text = capturePresetsComboBox.currentText;
+                    layerTitle.text = capturePresetsComboBoxItem.currentText;
                 } else {
                     capturePresetsLayout.customEntry = true;
                     layerTitle.text = "Capture:" + captureInputSpinBox.value;
@@ -1447,18 +1451,18 @@ GridLayout {
         }
     }
     Item {
-        visible: root.showSpacers && typeComboBox.currentText === "Capture" && root.capturePresetAvailable && !root.captureNodeTargeted
+        visible: root.showSpacers && typeComboBoxItem.currentText === "Capture" && root.capturePresetAvailable && !root.captureNodeTargeted
         Layout.fillWidth: true
     }
 
     Label {
         Layout.alignment: Qt.AlignRight
         text: qsTr("Input:")
-        visible: typeComboBox.currentText === "Capture" && (!root.capturePresetAvailable || capturePresetsLayout.customEntry)
+        visible: typeComboBoxItem.currentText === "Capture" && (!root.capturePresetAvailable || capturePresetsLayout.customEntry)
     }
     RowLayout {
         Layout.fillWidth: true
-        visible: typeComboBox.currentText === "Capture" && (!root.capturePresetAvailable || capturePresetsLayout.customEntry)
+        visible: typeComboBoxItem.currentText === "Capture" && (!root.capturePresetAvailable || capturePresetsLayout.customEntry)
 
         ComboBox {
             id: captureBackendComboBox
@@ -1476,6 +1480,7 @@ GridLayout {
             id: captureInputSpinBox
 
             SourceCopyArea {
+                anchors.fill: parent
                 identifier: root.getCaptureSourceString()
             }
 
@@ -1500,8 +1505,8 @@ GridLayout {
             text: ""
 
             onClicked: {
-                if (app.captureModel)
-                    app.captureModel.updateInputList();
+                if (CPlay.captureModel)
+                    CPlay.captureModel.updateInputList();
             }
 
             ToolTip {
@@ -1510,14 +1515,14 @@ GridLayout {
         }
     }
     Item {
-        visible: root.showSpacers && typeComboBox.currentText === "Capture" && (!root.capturePresetAvailable || capturePresetsLayout.customEntry)
+        visible: root.showSpacers && typeComboBoxItem.currentText === "Capture" && (!root.capturePresetAvailable || capturePresetsLayout.customEntry)
         Layout.fillWidth: true
     }
 
     Label {
         Layout.alignment: Qt.AlignRight
         text: qsTr("Ganging:")
-        visible: typeComboBox.currentText === "Capture" && (!root.capturePresetAvailable || capturePresetsLayout.customEntry) && root.captureDatapathOptions
+        visible: typeComboBoxItem.currentText === "Capture" && (!root.capturePresetAvailable || capturePresetsLayout.customEntry) && root.captureDatapathOptions
     }
     ComboBox {
         id: captureGangingComboBox
@@ -1525,56 +1530,56 @@ GridLayout {
         Layout.fillWidth: true
         model: [qsTr("Leave as configured"), qsTr("Off"), "2x1", "1x2", "2x2", "3x1", "1x3", "4x1", "1x4"]
         currentIndex: 0
-        visible: typeComboBox.currentText === "Capture" && (!root.capturePresetAvailable || capturePresetsLayout.customEntry) && root.captureDatapathOptions
+        visible: typeComboBoxItem.currentText === "Capture" && (!root.capturePresetAvailable || capturePresetsLayout.customEntry) && root.captureDatapathOptions
 
         ToolTip {
             text: qsTr("Combine several inputs of the card into one larger image (columns x rows)")
         }
     }
     Item {
-        visible: root.showSpacers && typeComboBox.currentText === "Capture" && (!root.capturePresetAvailable || capturePresetsLayout.customEntry) && root.captureDatapathOptions
+        visible: root.showSpacers && typeComboBoxItem.currentText === "Capture" && (!root.capturePresetAvailable || capturePresetsLayout.customEntry) && root.captureDatapathOptions
         Layout.fillWidth: true
     }
 
     Label {
         Layout.alignment: Qt.AlignRight
         text: qsTr("GPU direct:")
-        visible: typeComboBox.currentText === "Capture" && (!root.capturePresetAvailable || capturePresetsLayout.customEntry)
+        visible: typeComboBoxItem.currentText === "Capture" && (!root.capturePresetAvailable || capturePresetsLayout.customEntry)
     }
     CheckBox {
         id: captureDirectGpuCheckBox
 
         checked: true
         focusPolicy: Qt.NoFocus
-        visible: typeComboBox.currentText === "Capture" && (!root.capturePresetAvailable || capturePresetsLayout.customEntry)
+        visible: typeComboBoxItem.currentText === "Capture" && (!root.capturePresetAvailable || capturePresetsLayout.customEntry)
 
         ToolTip {
             text: qsTr("DMA frames straight into GPU memory (NVIDIA GPUDirect for Video; AMD DirectGMA for Datapath, AMD pinned memory for Blackmagic). Falls back to a copy through system memory when the GPU does not support it.")
         }
     }
     Item {
-        visible: root.showSpacers && typeComboBox.currentText === "Capture" && (!root.capturePresetAvailable || capturePresetsLayout.customEntry)
+        visible: root.showSpacers && typeComboBoxItem.currentText === "Capture" && (!root.capturePresetAvailable || capturePresetsLayout.customEntry)
         Layout.fillWidth: true
     }
 
     Label {
         Layout.alignment: Qt.AlignRight
         text: qsTr("Audio:")
-        visible: typeComboBox.currentText === "Capture" && (!root.capturePresetAvailable || capturePresetsLayout.customEntry)
+        visible: typeComboBoxItem.currentText === "Capture" && (!root.capturePresetAvailable || capturePresetsLayout.customEntry)
     }
     CheckBox {
         id: captureAudioCheckBox
 
         checked: false
         focusPolicy: Qt.NoFocus
-        visible: typeComboBox.currentText === "Capture" && (!root.capturePresetAvailable || capturePresetsLayout.customEntry)
+        visible: typeComboBoxItem.currentText === "Capture" && (!root.capturePresetAvailable || capturePresetsLayout.customEntry)
 
         ToolTip {
             text: qsTr("Also capture the input's audio. With a custom input every machine that captures plays it; use a predefined setup (\"audio\" per machine in data/predefined-captures.json) to choose where audio plays.")
         }
     }
     Item {
-        visible: root.showSpacers && typeComboBox.currentText === "Capture" && (!root.capturePresetAvailable || capturePresetsLayout.customEntry)
+        visible: root.showSpacers && typeComboBoxItem.currentText === "Capture" && (!root.capturePresetAvailable || capturePresetsLayout.customEntry)
         Layout.fillWidth: true
     }
 
@@ -1584,11 +1589,11 @@ GridLayout {
         Layout.leftMargin: 4
         font.pointSize: 9
         wrapMode: Text.WordWrap
-        visible: typeComboBox.currentText === "Capture" && !!app.captureModel && app.captureModel.inputNames.length > 0
-        text: app.captureModel ? qsTr("Inputs on this machine:") + "\n" + app.captureModel.inputNames.join("\n") : ""
+        visible: typeComboBoxItem.currentText === "Capture" && !!CPlay.captureModel && CPlay.captureModel.inputNames.length > 0
+        text: CPlay.captureModel ? qsTr("Inputs on this machine:") + "\n" + CPlay.captureModel.inputNames.join("\n") : ""
     }
     Item {
-        visible: root.showSpacers && typeComboBox.currentText === "Capture" && !!app.captureModel && app.captureModel.inputNames.length > 0
+        visible: root.showSpacers && typeComboBoxItem.currentText === "Capture" && !!CPlay.captureModel && CPlay.captureModel.inputNames.length > 0
         Layout.fillWidth: true
     }
 
@@ -1603,16 +1608,16 @@ GridLayout {
         font.italic: true
         wrapMode: Text.WordWrap
         color: Kirigami.Theme.neutralTextColor
-        visible: typeComboBox.currentText === "Capture" && text !== ""
+        visible: typeComboBoxItem.currentText === "Capture" && text !== ""
         text: {
-            if (!app.captureModel)
+            if (!CPlay.captureModel)
                 return "";
             var lines = [];
-            if (app.captureModel.availableSdks.length === 0)
+            if (CPlay.captureModel.availableSdks.length === 0)
                 lines.push(qsTr("! No capture card driver (Datapath RGBEasy or Blackmagic Desktop Video) found on this machine - only machines with the driver capture."));
-            if (!app.captureModel.professionalGpu)
+            if (!CPlay.captureModel.professionalGpu)
                 lines.push(qsTr("! No professional GPU detected (%1). Frames are copied through system memory; GPU direct capture needs an NVIDIA Quadro/RTX professional GPU (GPUDirect for Video) or an AMD Radeon Pro/FirePro GPU (DirectGMA for Datapath, pinned memory for Blackmagic).")
-                           .arg(app.captureModel.gpuName !== "" ? app.captureModel.gpuName : qsTr("unknown GPU")));
+                           .arg(CPlay.captureModel.gpuName !== "" ? CPlay.captureModel.gpuName : qsTr("unknown GPU")));
             return lines.join("\n");
         }
     }
@@ -1625,7 +1630,7 @@ GridLayout {
         Layout.alignment: Qt.AlignRight
         font.pointSize: 9
         text: qsTr("URL:")
-        visible: typeComboBox.currentText === "Web"
+        visible: typeComboBoxItem.currentText === "Web"
     }
     TextField {
         id: webUrlField
@@ -1634,12 +1639,12 @@ GridLayout {
         Layout.preferredWidth: font.pointSize * 17
         placeholderText: "https://example.com/dome-app/"
         text: ""
-        visible: typeComboBox.currentText === "Web"
+        visible: typeComboBoxItem.currentText === "Web"
 
         onEditingFinished: {
             // Default the layer title to the page's host when the user did not set one.
             if (layerTitle.text === "" && text.trim() !== "") {
-                var noScheme = text.trim().replace(/^[a-zA-Z]+:\/\//, "");
+                let noScheme = text.trim().replace(/^[a-zA-Z]+:\/\//, "");
                 layerTitle.text = noScheme.split(/[/?#]/)[0];
             }
         }
@@ -1649,7 +1654,7 @@ GridLayout {
         }
     }
     Item {
-        visible: root.showSpacers && typeComboBox.currentText === "Web"
+        visible: root.showSpacers && typeComboBoxItem.currentText === "Web"
         Layout.fillWidth: true
     }
 
@@ -1657,11 +1662,11 @@ GridLayout {
         Layout.alignment: Qt.AlignRight
         font.pointSize: 9
         text: qsTr("Page size:")
-        visible: typeComboBox.currentText === "Web"
+        visible: typeComboBoxItem.currentText === "Web"
     }
     RowLayout {
         Layout.fillWidth: true
-        visible: typeComboBox.currentText === "Web"
+        visible: typeComboBoxItem.currentText === "Web"
 
         SpinBox {
             id: webWidthSpinBox
@@ -1692,7 +1697,7 @@ GridLayout {
         }
     }
     Item {
-        visible: root.showSpacers && typeComboBox.currentText === "Web"
+        visible: root.showSpacers && typeComboBoxItem.currentText === "Web"
         Layout.fillWidth: true
     }
 
@@ -1700,7 +1705,7 @@ GridLayout {
         Layout.alignment: Qt.AlignRight
         font.pointSize: 9
         text: qsTr("WHEP URL:")
-        visible: typeComboBox.currentText === "WebRTC"
+        visible: typeComboBoxItem.currentText === "WebRTC"
     }
     TextField {
         id: whepUrlField
@@ -1709,14 +1714,14 @@ GridLayout {
         Layout.preferredWidth: font.pointSize * 17
         placeholderText: "http://host:8889/live/stream/whep"
         text: ""
-        visible: typeComboBox.currentText === "WebRTC"
+        visible: typeComboBoxItem.currentText === "WebRTC"
 
         onEditingFinished: {
             // Default the layer title to the stream name when the user did not set one.
             if (layerTitle.text === "" && text.trim() !== "") {
-                var noQuery = text.trim().split("?")[0];
-                var segments = noQuery.split("/");
-                for (var i = segments.length - 1; i >= 0; --i) {
+                let noQuery = text.trim().split("?")[0];
+                let segments = noQuery.split("/");
+                for (let i = segments.length - 1; i >= 0; --i) {
                     if (segments[i] !== "" && segments[i].toLowerCase() !== "whep") {
                         layerTitle.text = segments[i];
                         break;
@@ -1730,7 +1735,7 @@ GridLayout {
         }
     }
     Item {
-        visible: root.showSpacers && typeComboBox.currentText === "WebRTC"
+        visible: root.showSpacers && typeComboBoxItem.currentText === "WebRTC"
         Layout.fillWidth: true
     }
 
@@ -1738,14 +1743,14 @@ GridLayout {
         Layout.alignment: Qt.AlignRight
         font.pointSize: 9
         text: qsTr("Master relay:")
-        visible: typeComboBox.currentText === "WebRTC"
+        visible: typeComboBoxItem.currentText === "WebRTC"
     }
     CheckBox {
         id: masterRelayCheckBox
 
         checked: true
         focusPolicy: Qt.NoFocus
-        visible: typeComboBox.currentText === "WebRTC"
+        visible: typeComboBoxItem.currentText === "WebRTC"
 
         ToolTip {
             text: qsTr("The master pulls the stream once and relays it to all nodes. When off, every node with this layer pulls its own copy of the stream.")
@@ -1753,14 +1758,14 @@ GridLayout {
     }
 
     Label {
-        visible: showTitleParams
+        visible: root.showTitleParams
         Layout.alignment: Qt.AlignRight
         font.pointSize: 9
         text: qsTr("Title:")
     }
     TextField {
         id: layerTitle
-        visible: showTitleParams
+        visible: root.showTitleParams
         Layout.fillWidth: true
         font.pointSize: 9
         maximumLength: 30
@@ -1770,20 +1775,20 @@ GridLayout {
         // Any content other than the auto-filled YouTube title is user input (or a programmatic
         // name from another layer type) - stop auto-filling so later fetches leave it alone.
         onTextChanged: {
-            if (youtubeAutoFilledTitle !== "" && text !== youtubeAutoFilledTitle) {
-                youtubeAutoFilledTitle = "";
+            if (root.youtubeAutoFilledTitle !== "" && text !== root.youtubeAutoFilledTitle) {
+                root.youtubeAutoFilledTitle = "";
             }
         }
     }
     Item {
-        visible: showTitleParams && root.showSpacers
+        visible: root.showTitleParams && root.showSpacers
         Layout.fillWidth: true
     }
 
     Label {
         Layout.alignment: Qt.AlignRight
         text: qsTr("Stereo:")
-        visible: showStereoParams && typeComboBox.currentText !== "Audio" && typeComboBox.currentText !== "Text" && typeComboBox.currentText !== "Control" && typeComboBox.currentText !== "REST" && typeComboBox.currentText !== "TCP"
+        visible: root.showStereoParams && typeComboBoxItem.currentText !== "Audio" && typeComboBoxItem.currentText !== "Text" && typeComboBoxItem.currentText !== "Control" && typeComboBoxItem.currentText !== "REST" && typeComboBoxItem.currentText !== "TCP"
     }
     ComboBox {
         id: stereoscopicModeForLayer
@@ -1791,7 +1796,7 @@ GridLayout {
         Layout.fillWidth: true
         focusPolicy: Qt.NoFocus
         textRole: "mode"
-        visible: showStereoParams && typeComboBox.currentText !== "Audio" && typeComboBox.currentText !== "Text" && typeComboBox.currentText !== "Control" && typeComboBox.currentText !== "REST" && typeComboBox.currentText !== "TCP"
+        visible: root.showStereoParams && typeComboBoxItem.currentText !== "Audio" && typeComboBoxItem.currentText !== "Text" && typeComboBoxItem.currentText !== "Control" && typeComboBoxItem.currentText !== "REST" && typeComboBoxItem.currentText !== "TCP"
 
         model: ListModel {
             id: stereoscopicModeForLayerList
@@ -1819,14 +1824,14 @@ GridLayout {
         onActivated: {}
     }
     Item {
-        visible: root.showSpacers && typeComboBox.currentText !== "Audio" && typeComboBox.currentText !== "Text" && typeComboBox.currentText !== "Control" && typeComboBox.currentText !== "REST" && typeComboBox.currentText !== "TCP"
+        visible: root.showSpacers && typeComboBoxItem.currentText !== "Audio" && typeComboBoxItem.currentText !== "Text" && typeComboBoxItem.currentText !== "Control" && typeComboBoxItem.currentText !== "REST" && typeComboBoxItem.currentText !== "TCP"
         Layout.fillWidth: true
     }
 
     Label {
         Layout.alignment: Qt.AlignRight
         text: qsTr("Grid:")
-        visible: showGridParams && typeComboBox.currentText !== "Audio" && typeComboBox.currentText !== "Text" && typeComboBox.currentText !== "Control" && typeComboBox.currentText !== "REST" && typeComboBox.currentText !== "TCP"
+        visible: root.showGridParams && typeComboBoxItem.currentText !== "Audio" && typeComboBoxItem.currentText !== "Text" && typeComboBoxItem.currentText !== "Control" && typeComboBoxItem.currentText !== "REST" && typeComboBoxItem.currentText !== "TCP"
     }
     ComboBox {
         id: gridModeForLayer
@@ -1834,7 +1839,7 @@ GridLayout {
         Layout.fillWidth: true
         focusPolicy: Qt.NoFocus
         textRole: "mode"
-        visible: showGridParams && typeComboBox.currentText !== "Audio" && typeComboBox.currentText !== "Text" && typeComboBox.currentText !== "Control" && typeComboBox.currentText !== "REST" && typeComboBox.currentText !== "TCP"
+        visible: root.showGridParams && typeComboBoxItem.currentText !== "Audio" && typeComboBoxItem.currentText !== "Text" && typeComboBoxItem.currentText !== "Control" && typeComboBoxItem.currentText !== "REST" && typeComboBoxItem.currentText !== "TCP"
 
         model: ListModel {
             id: gridModeForLayerList
@@ -1865,7 +1870,7 @@ GridLayout {
         onActivated: {}
     }
     Item {
-        visible: root.showSpacers && typeComboBox.currentText !== "Audio" && typeComboBox.currentText !== "Text" && typeComboBox.currentText !== "Control" && typeComboBox.currentText !== "REST" && typeComboBox.currentText !== "TCP"
+        visible: root.showSpacers && typeComboBoxItem.currentText !== "Audio" && typeComboBoxItem.currentText !== "Text" && typeComboBoxItem.currentText !== "Control" && typeComboBoxItem.currentText !== "REST" && typeComboBoxItem.currentText !== "TCP"
         Layout.fillWidth: true
     }
 
@@ -1873,15 +1878,15 @@ GridLayout {
     Label {
         Layout.alignment: Qt.AlignRight | Qt.AlignTop
         text: qsTr("Text:")
-        visible: typeComboBox.currentText == "Text"
+        visible: typeComboBoxItem.currentText == "Text"
     }
     ScrollView {
         id: view
-        visible: typeComboBox.currentText == "Text"
+        visible: typeComboBoxItem.currentText == "Text"
 
         TextArea {
             id: textForLayer
-            visible: typeComboBox.currentText == "Text"
+            visible: typeComboBoxItem.currentText == "Text"
             text: "Some text.\n...more text..."
         }
 
@@ -1889,7 +1894,7 @@ GridLayout {
         Layout.fillWidth: true
     }
     Item {
-        visible: root.showSpacers && typeComboBox.currentText == "Text"
+        visible: root.showSpacers && typeComboBoxItem.currentText == "Text"
         Layout.fillWidth: true
     }
 
@@ -1897,13 +1902,13 @@ GridLayout {
     Label {
         Layout.alignment: Qt.AlignRight
         text: qsTr("Operation:")
-        visible: typeComboBox.currentText === "Control"
+        visible: typeComboBoxItem.currentText === "Control"
     }
     ComboBox {
-        id: controlOperationComboBox
+        id: controlOperationComboBoxItem
 
         Layout.fillWidth: true
-        visible: typeComboBox.currentText === "Control"
+        visible: typeComboBoxItem.currentText === "Control"
 
         model: ["Play", "Pause", "Stop", "Rewind", "Seek", "SetPosition", 
                 "FadeVolumeDown", "FadeVolumeUp", "FadeImageDown", "FadeImageUp",
@@ -1917,36 +1922,36 @@ GridLayout {
 
         onActivated: {
             if (layerTitle.text === "" || layerTitle.text.startsWith("Ctrl:")) {
-                layerTitle.text = "Ctrl:" + controlOperationComboBox.currentText;
+                layerTitle.text = "Ctrl:" + controlOperationComboBoxItem.currentText;
             }
             controlSlideVolumeParameter.adoptOperation();
         }
     }
     Item {
-        visible: root.showSpacers && typeComboBox.currentText === "Control"
+        visible: root.showSpacers && typeComboBoxItem.currentText === "Control"
         Layout.fillWidth: true
     }
 
     Label {
         Layout.alignment: Qt.AlignRight
         text: qsTr("Parameter:")
-        visible: typeComboBox.currentText === "Control" && controlNeedsParam()
+        visible: typeComboBoxItem.currentText === "Control" && root.controlNeedsParam()
     }
     TextField {
         id: controlParameterField
 
         Layout.fillWidth: true
         Layout.preferredWidth: font.pointSize * 17
-        placeholderText: controlParamHint()
+        placeholderText: root.controlParamHint()
         text: ""
-        visible: typeComboBox.currentText === "Control" && controlNeedsParam()
+        visible: typeComboBoxItem.currentText === "Control" && root.controlNeedsParam()
 
         ToolTip {
             text: qsTr("Parameter value (name/identifier for list items)")
         }
     }
     Item {
-        visible: root.showSpacers && typeComboBox.currentText === "Control" && controlNeedsParam()
+        visible: root.showSpacers && typeComboBoxItem.currentText === "Control" && root.controlNeedsParam()
         Layout.fillWidth: true
     }
 
@@ -1960,9 +1965,9 @@ GridLayout {
 
         Layout.fillWidth: true
         parameter: controlParameterField.text
-        showLevel: controlOperationComboBox.currentText === "SetSlideVolume"
-        visible: typeComboBox.currentText === "Control"
-                 && ["SetSlideVolume", "FadeSlideVolumeDown", "FadeSlideVolumeUp"].includes(controlOperationComboBox.currentText)
+        showLevel: controlOperationComboBoxItem.currentText === "SetSlideVolume"
+        visible: typeComboBoxItem.currentText === "Control"
+                 && ["SetSlideVolume", "FadeSlideVolumeDown", "FadeSlideVolumeUp"].includes(controlOperationComboBoxItem.currentText)
 
         onEdited: function(parameter) { controlParameterField.text = parameter; }
     }
@@ -1973,13 +1978,13 @@ GridLayout {
 
     Label {
         text: qsTr("TCP command:")
-        visible: typeComboBox.currentText === "TCP"
+        visible: typeComboBoxItem.currentText === "TCP"
     }
     ComboBox {
         id: tcpCommandsComboBox
         Layout.fillWidth: true
-        visible: typeComboBox.currentText === "TCP"
-        model: app.tcpControlManager.commands
+        visible: typeComboBoxItem.currentText === "TCP"
+        model: CPlay.tcpControlManager.commands
         textRole: "name"
         valueRole: "id"
         onActivated: layerTitle.text = currentText
@@ -1988,9 +1993,9 @@ GridLayout {
         Layout.columnSpan: 2
         Layout.fillWidth: true
         wrapMode: Text.WordWrap
-        visible: typeComboBox.currentText === "TCP"
+        visible: typeComboBoxItem.currentText === "TCP"
         text: tcpCommandsComboBox.currentIndex >= 0
-            ? app.tcpControlManager.commandDescription(tcpCommandsComboBox.currentValue)
+            ? CPlay.tcpControlManager.commandDescription(tcpCommandsComboBox.currentValue)
             : qsTr("Define servers and commands in Settings → TCP control first.")
     }
 
@@ -1998,52 +2003,54 @@ GridLayout {
     Label {
         Layout.alignment: Qt.AlignRight
         text: qsTr("Command:")
-        visible: typeComboBox.currentText === "REST"
+        visible: typeComboBoxItem.currentText === "REST"
     }
     RowLayout {
-        id: restCommandsLayout
+        id: restCommandsLayoutItem
         Layout.fillWidth: true
-        visible: typeComboBox.currentText === "REST"
+        visible: typeComboBoxItem.currentText === "REST"
         property bool customEntry: false
 
         ComboBox {
             id: restCommandsComboBox
 
             Layout.fillWidth: true
-            model: app.httpClientModel
+            model: CPlay.httpClientModel
             currentIndex: 0
             textRole: "title"
             valueRole: "url"
-            visible: restCommandsLayout.customEntry === false
+            visible: restCommandsLayoutItem.customEntry === false
 
             Component.onCompleted: {
-                app.httpClientModel.updateCommandsList();
-                restCommandsLayout.customEntry = false;
+                CPlay.httpClientModel.updateCommandsList();
+                restCommandsLayoutItem.customEntry = false;
                 restCommandsComboBox.currentIndex = 0;
                 layerTitle.text = restCommandsComboBox.currentText;
-                var idx = restCommandsComboBox.currentIndex;
-                restCustomUrlField.text = app.httpClientModel.data(app.httpClientModel.index(idx, 0), Qt.UserRole + 1);
-                restMethodComboBox.currentIndex = app.httpClientModel.data(app.httpClientModel.index(idx, 0), Qt.UserRole + 2);
-                loadRestParametersFromJson(app.httpClientModel.data(app.httpClientModel.index(idx, 0), Qt.UserRole + 3));
-                restIgnoreStatusCheckBox.checked = app.httpClientModel.data(app.httpClientModel.index(idx, 0), Qt.UserRole + 4) || false;
+                const idx = restCommandsComboBox.currentIndex;
+                if (idx < 0 || idx >= restCommandsComboBox.count)
+                    return;
+                restCustomUrlFieldItem.text = CPlay.httpClientModel.data(CPlay.httpClientModel.index(idx, 0), Qt.UserRole + 1);
+                restMethodComboBoxItem.currentIndex = CPlay.httpClientModel.data(CPlay.httpClientModel.index(idx, 0), Qt.UserRole + 2);
+                root.loadRestParametersFromJson(CPlay.httpClientModel.data(CPlay.httpClientModel.index(idx, 0), Qt.UserRole + 3));
+                restIgnoreStatusCheckBox.checked = CPlay.httpClientModel.data(CPlay.httpClientModel.index(idx, 0), Qt.UserRole + 4) || false;
             }
             onActivated: {
                 layerTitle.text = restCommandsComboBox.currentText;
                 var idx = restCommandsComboBox.currentIndex;
-                restCustomUrlField.text = app.httpClientModel.data(app.httpClientModel.index(idx, 0), Qt.UserRole + 1);
-                restMethodComboBox.currentIndex = app.httpClientModel.data(app.httpClientModel.index(idx, 0), Qt.UserRole + 2);
-                loadRestParametersFromJson(app.httpClientModel.data(app.httpClientModel.index(idx, 0), Qt.UserRole + 3));
-                restIgnoreStatusCheckBox.checked = app.httpClientModel.data(app.httpClientModel.index(idx, 0), Qt.UserRole + 4) || false;
+                restCustomUrlFieldItem.text = CPlay.httpClientModel.data(CPlay.httpClientModel.index(idx, 0), Qt.UserRole + 1);
+                restMethodComboBoxItem.currentIndex = CPlay.httpClientModel.data(CPlay.httpClientModel.index(idx, 0), Qt.UserRole + 2);
+                root.loadRestParametersFromJson(CPlay.httpClientModel.data(CPlay.httpClientModel.index(idx, 0), Qt.UserRole + 3));
+                restIgnoreStatusCheckBox.checked = CPlay.httpClientModel.data(CPlay.httpClientModel.index(idx, 0), Qt.UserRole + 4) || false;
             }
         }
         TextField {
-            id: restCustomUrlField
+            id: restCustomUrlFieldItem
 
             Layout.fillWidth: true
             Layout.preferredWidth: font.pointSize * 17
             placeholderText: "http://host:port/path or ws://host:port/path"
             text: ""
-            visible: restCommandsLayout.customEntry === true
+            visible: restCommandsLayoutItem.customEntry === true
 
             ToolTip {
                 text: qsTr("Custom REST API URL")
@@ -2054,185 +2061,189 @@ GridLayout {
 
             focusPolicy: Qt.NoFocus
             icon.height: 16
-            icon.name: restCommandsLayout.customEntry ? "gnumeric-object-combo" : "text-field"
+            icon.name: restCommandsLayoutItem.customEntry ? "gnumeric-object-combo" : "text-field"
             text: ""
 
             onClicked: {
-                if(restCommandsLayout.customEntry) {
+                if(restCommandsLayoutItem.customEntry) {
                     restCommandsComboBox.currentIndex = restCommandsComboBox.currentIndex;
-                    restCommandsLayout.customEntry = false;
+                    restCommandsLayoutItem.customEntry = false;
                 }
                 else {
-                    restCommandsLayout.customEntry = true;
+                    restCommandsLayoutItem.customEntry = true;
                 }
             }
 
             ToolTip {
-                text: restCommandsLayout.customEntry ? qsTr("Use predefined command list") : qsTr("Use custom REST command")
+                text: restCommandsLayoutItem.customEntry ? qsTr("Use predefined command list") : qsTr("Use custom REST command")
             }
         }
     }
     Item {
-        visible: root.showSpacers && typeComboBox.currentText === "REST"
+        visible: root.showSpacers && typeComboBoxItem.currentText === "REST"
         Layout.fillWidth: true
     }
 
     Label {
         Layout.alignment: Qt.AlignRight
         text: qsTr("Method:")
-        visible: typeComboBox.currentText === "REST" && restCommandsLayout.customEntry === true
+        visible: typeComboBoxItem.currentText === "REST" && restCommandsLayoutItem.customEntry === true
     }
     ComboBox {
-        id: restMethodComboBox
+        id: restMethodComboBoxItem
 
         Layout.fillWidth: true
-        visible: typeComboBox.currentText === "REST" && restCommandsLayout.customEntry === true
+        visible: typeComboBoxItem.currentText === "REST" && restCommandsLayoutItem.customEntry === true
         model: ["GET", "POST", "PUT", "DELETE", "WS", "WSS"]
         currentIndex: 0
     }
     Item {
-        visible: root.showSpacers && typeComboBox.currentText === "REST"
+        visible: root.showSpacers && typeComboBoxItem.currentText === "REST"
         Layout.fillWidth: true
     }
 
     Label {
         Layout.alignment: Qt.AlignRight
         text: qsTr("OBS:")
-        visible: typeComboBox.currentText === "REST" && restCommandsLayout.customEntry === true && restMethodComboBox.currentIndex === 4
+        visible: typeComboBoxItem.currentText === "REST" && restCommandsLayoutItem.customEntry === true && restMethodComboBoxItem.currentIndex === 4
     }
     CheckBox {
         id: restObsConnectCheckBox
 
         Layout.fillWidth: true
-        visible: typeComboBox.currentText === "REST" && restCommandsLayout.customEntry === true && restMethodComboBox.currentIndex === 4
+        visible: typeComboBoxItem.currentText === "REST" && restCommandsLayoutItem.customEntry === true && restMethodComboBoxItem.currentIndex === 4
         text: qsTr("Connecting to OBS")
-        onToggled: updateRestObsOptions()
+        onToggled: root.updateRestObsOptions()
     }
     Item {
-        visible: root.showSpacers && typeComboBox.currentText === "REST" && restCommandsLayout.customEntry === true && restMethodComboBox.currentIndex === 4
+        visible: root.showSpacers && typeComboBoxItem.currentText === "REST" && restCommandsLayoutItem.customEntry === true && restMethodComboBoxItem.currentIndex === 4
         Layout.fillWidth: true
     }
 
     Label {
         Layout.alignment: Qt.AlignRight
         text: qsTr("OBS command:")
-        visible: isRestObsCommand()
+        visible: root.isRestObsCommand()
     }
     ComboBox {
         id: restObsActionComboBox
 
         Layout.fillWidth: true
-        visible: isRestObsCommand()
+        visible: root.isRestObsCommand()
         model: root.restObsActionNames
         onActivated: {
             restObsOptionComboBox.currentIndex = -1;
             restObsOptionComboBox.editText = "";
             if (restObsActionComboBox.currentIndex === 3)
-                ensureRestCustomObsExample();
-            updateRestObsOptions();
+                root.ensureRestCustomObsExample();
+            root.updateRestObsOptions();
         }
     }
     Item {
-        visible: root.showSpacers && isRestObsCommand()
+        visible: root.showSpacers && root.isRestObsCommand()
         Layout.fillWidth: true
     }
 
     Label {
         Layout.alignment: Qt.AlignRight
         text: qsTr("OBS target:")
-        visible: isRestObsCommand() && restObsActionComboBox.currentIndex !== 3
+        visible: root.isRestObsCommand() && restObsActionComboBox.currentIndex !== 3
     }
     RowLayout {
         Layout.fillWidth: true
-        visible: isRestObsCommand() && restObsActionComboBox.currentIndex !== 3
+        visible: root.isRestObsCommand() && restObsActionComboBox.currentIndex !== 3
 
         ComboBox {
             id: restObsOptionComboBox
             Layout.fillWidth: true
             editable: true
-            model: app.wwsClientModel.obsOptions
-            enabled: !app.wwsClientModel.obsOptionsInProgress
+            model: CPlay.wwsClientModel.obsOptions
+            enabled: !CPlay.wwsClientModel.obsOptionsInProgress
         }
         ToolButton {
             icon.name: "view-refresh"
             icon.height: 16
-            enabled: restCustomUrlField.text !== "" && !app.wwsClientModel.obsOptionsInProgress
-            onClicked: updateRestObsOptions()
+            enabled: restCustomUrlFieldItem.text !== "" && !CPlay.wwsClientModel.obsOptionsInProgress
+            onClicked: root.updateRestObsOptions()
         }
     }
     Item {
-        visible: root.showSpacers && isRestObsCommand() && restObsActionComboBox.currentIndex !== 3
+        visible: root.showSpacers && root.isRestObsCommand() && restObsActionComboBox.currentIndex !== 3
         Layout.fillWidth: true
     }
 
     Label {
         Layout.alignment: Qt.AlignRight
         text: qsTr("OBS request:")
-        visible: isRestObsCommand() && restObsActionComboBox.currentIndex === 3
+        visible: root.isRestObsCommand() && restObsActionComboBox.currentIndex === 3
     }
     TextField {
         id: restObsCustomRequestType
 
         Layout.fillWidth: true
-        visible: isRestObsCommand() && restObsActionComboBox.currentIndex === 3
+        visible: root.isRestObsCommand() && restObsActionComboBox.currentIndex === 3
         text: "SetCurrentProgramScene"
     }
     Item {
-        visible: root.showSpacers && isRestObsCommand() && restObsActionComboBox.currentIndex === 3
+        visible: root.showSpacers && root.isRestObsCommand() && restObsActionComboBox.currentIndex === 3
         Layout.fillWidth: true
     }
 
     Label {
         Layout.alignment: Qt.AlignRight
         text: qsTr("Ignore Status:")
-        visible: typeComboBox.currentText === "REST" && restCommandsLayout.customEntry === true
+        visible: typeComboBoxItem.currentText === "REST" && restCommandsLayoutItem.customEntry === true
     }
     CheckBox {
         id: restIgnoreStatusCheckBox
 
         Layout.fillWidth: true
-        visible: typeComboBox.currentText === "REST" && restCommandsLayout.customEntry === true
+        visible: typeComboBoxItem.currentText === "REST" && restCommandsLayoutItem.customEntry === true
         checked: false
         text: qsTr("Do not wait for response")
     }
     Item {
-        visible: root.showSpacers && typeComboBox.currentText === "REST"
+        visible: root.showSpacers && typeComboBoxItem.currentText === "REST"
         Layout.fillWidth: true
     }
 
     Label {
         Layout.alignment: Qt.AlignRight
-        text: isRestObsCommand() && restObsRequestType() !== "" ? qsTr("Request data:") : qsTr("Parameters:")
-        visible: typeComboBox.currentText === "REST" && restCommandsLayout.customEntry === true
+        text: root.isRestObsCommand() && root.restObsRequestType() !== "" ? qsTr("Request data:") : qsTr("Parameters:")
+        visible: typeComboBoxItem.currentText === "REST" && restCommandsLayoutItem.customEntry === true
     }
     ColumnLayout {
         Layout.fillWidth: true
-        visible: typeComboBox.currentText === "REST" && restCommandsLayout.customEntry === true
+        visible: typeComboBoxItem.currentText === "REST" && restCommandsLayoutItem.customEntry === true
         spacing: 4
 
         Repeater {
             model: restCoreParamsModel
             delegate: RowLayout {
+                id: rowDelegate
+                required property int index
+                required property string paramValue
+                required property string paramName
                 Layout.fillWidth: true
                 spacing: 4
 
                 TextField {
                     Layout.preferredWidth: 120
                     placeholderText: "Name"
-                    text: paramName
-                    onTextChanged: restCoreParamsModel.setProperty(index, "paramName", text)
+                    text: rowDelegate.paramName
+                    onTextChanged: restCoreParamsModel.setProperty(rowDelegate.index, "paramName", text)
                 }
                 Label { text: "=" }
                 TextField {
                     Layout.fillWidth: true
                     placeholderText: "Value"
-                    text: paramValue
-                    onTextChanged: restCoreParamsModel.setProperty(index, "paramValue", text)
+                    text: rowDelegate.paramValue
+                    onTextChanged: restCoreParamsModel.setProperty(rowDelegate.index, "paramValue", text)
                 }
                 ToolButton {
                     icon.name: "list-remove"
                     icon.height: 16
-                    onClicked: restCoreParamsModel.remove(index)
+                    onClicked: restCoreParamsModel.remove(rowDelegate.index)
                 }
             }
         }
@@ -2244,7 +2255,7 @@ GridLayout {
         }
     }
     Item {
-        visible: root.showSpacers && typeComboBox.currentText === "REST" && restCommandsLayout.customEntry === true
+        visible: root.showSpacers && typeComboBoxItem.currentText === "REST" && restCommandsLayoutItem.customEntry === true
         Layout.fillWidth: true
     }
 
@@ -2255,18 +2266,18 @@ GridLayout {
     Label {
         Layout.alignment: Qt.AlignRight
         text: qsTr("Nodes:")
-        visible: nodeSourceComboBox.visible
+        visible: nodeSourceComboBoxItem.visible
     }
     ComboBox {
-        id: nodeSourceComboBox
+        id: nodeSourceComboBoxItem
 
         Layout.fillWidth: true
         model: [qsTr("Nodes read from original source"), qsTr("Master sends content to nodes")]
         currentIndex: 0
-        visible: root.showNodeSourceParams && NODE_STREAM_SUPPORT && !root.captureNodeTargeted && !root.captureMasterOnly
-            && (typeComboBox.currentText === "DirectShow" || typeComboBox.currentText === "Spout"
-                || typeComboBox.currentText === "Stream" || typeComboBox.currentText === "YouTube"
-                || typeComboBox.currentText === "Capture" || typeComboBox.currentText === "Web")
+        visible: root.showNodeSourceParams && CPlay.hasNodeStream && !root.captureNodeTargeted && !root.captureMasterOnly
+            && (typeComboBoxItem.currentText === "DirectShow" || typeComboBoxItem.currentText === "Spout"
+                || typeComboBoxItem.currentText === "Stream" || typeComboBoxItem.currentText === "YouTube"
+                || typeComboBoxItem.currentText === "Capture" || typeComboBoxItem.currentText === "Web")
 
         ToolTip {
             text: qsTr("Choose where the nodes get this layer's content from. 'Nodes read from original source' loads and decodes the layer on every node; 'Master sends content to nodes' enables Node stream, so the master renders the layer once and streams its texture to all nodes.")
@@ -2288,8 +2299,8 @@ GridLayout {
         font.italic: true
         wrapMode: Text.WordWrap
         color: Kirigami.Theme.neutralTextColor
-        visible: nodeSourceComboBox.visible && typeComboBox.currentText === "Web"
-        text: nodeSourceComboBox.currentIndex === 1
+        visible: nodeSourceComboBoxItem.visible && typeComboBoxItem.currentText === "Web"
+        text: nodeSourceComboBoxItem.currentIndex === 1
             ? qsTr("Default: the master renders the page and streams it to the nodes (Node stream), so every node shows the same frame. You can turn this off (choose 'Nodes read from original source' here, or the Nodes button in the layer's properties later) to let each node render the page itself: sharper and without stream delay, but each node then runs its own browser, so only static pages or pages that synchronize themselves look the same on all nodes.")
             : qsTr("Each node renders the page itself (muted, only the master plays sound). Mouse and keyboard input from the layer's Interact mode is replayed on every node, but animations, video and timing are not synchronized: use this only for static pages or pages that synchronize themselves. The URL has to be reachable from every node.")
     }
@@ -2299,7 +2310,7 @@ GridLayout {
     }
 
     function controlNeedsParam() {
-        var op = controlOperationComboBox.currentText;
+        var op = controlOperationComboBoxItem.currentText;
         return op === "Seek" || op === "SetPosition"
             || op === "LoadFromAudioTracks" || op === "LoadFromPlaylist"
             || op === "LoadFromSections" || op === "LoadFromSlides"
@@ -2314,7 +2325,7 @@ GridLayout {
     }
 
     function controlParamHint() {
-        var op = controlOperationComboBox.currentText;
+        var op = controlOperationComboBoxItem.currentText;
         if (op === "Seek") return "Time in seconds";
         if (op === "SetPosition") return "Position (0.0-1.0)";
         if (op === "SetSpeed") return "Speed factor";
@@ -2334,14 +2345,14 @@ GridLayout {
     }
 
     Item {
-        enabled: typeComboBox.currentText != "Text" && typeComboBox.currentText != "Control" && typeComboBox.currentText != "REST" && typeComboBox.currentText != "TCP"
+        enabled: typeComboBoxItem.currentText != "Text" && typeComboBoxItem.currentText != "Control" && typeComboBoxItem.currentText != "REST" && typeComboBoxItem.currentText != "TCP"
         Layout.columnSpan: 2
         Layout.fillHeight: true
         // spacer item
         Layout.fillWidth: true
     }
     Item {
-        visible: root.showSpacers && typeComboBox.currentText != "Text" && typeComboBox.currentText != "Control" && typeComboBox.currentText != "REST" && typeComboBox.currentText != "TCP"
+        visible: root.showSpacers && typeComboBoxItem.currentText != "Text" && typeComboBoxItem.currentText != "Control" && typeComboBoxItem.currentText != "REST" && typeComboBoxItem.currentText != "TCP"
         Layout.fillWidth: true
     }
 
@@ -2356,17 +2367,17 @@ GridLayout {
         Layout.columnSpan: 2
         Layout.fillWidth: true
         spacing: 6
-        visible: typeComboBox.currentText === "YouTube" && app.ytdlpMetadataModel
-                 && app.isYouTubeUrl(youtubeUrlField.text.trim())
+        visible: typeComboBoxItem.currentText === "YouTube" && CPlay.ytdlpMetadataModel
+                 && CPlay.isYouTubeUrl(youtubeUrlField.text.trim())
 
         // True while a result is pending: during the debounce pause before the fetch starts and
         // for as long as yt-dlp runs. Once title or errorText arrives, the result is shown.
         property bool fetching: {
-            if (!app.ytdlpMetadataModel)
+            if (!CPlay.ytdlpMetadataModel)
                 return false;
-            if (app.ytdlpMetadataModel.isLoading)
+            if (CPlay.ytdlpMetadataModel.isLoading)
                 return true;
-            return app.ytdlpMetadataModel.title === "" && app.ytdlpMetadataModel.errorText === "";
+            return CPlay.ytdlpMetadataModel.title === "" && CPlay.ytdlpMetadataModel.errorText === "";
         }
 
         BusyIndicator {
@@ -2384,18 +2395,18 @@ GridLayout {
             font.italic: true
             wrapMode: Text.WordWrap
             text: {
-                if (!app.ytdlpMetadataModel)
+                if (!CPlay.ytdlpMetadataModel)
                     return "";
                 if (youtubeFetchStatus.fetching)
                     return qsTr("Fetching info from Youtube...");
-                if (app.ytdlpMetadataModel.errorText !== "")
-                    return app.ytdlpMetadataModel.errorText;
-                let t = qsTr("Fetched video: %1").arg(app.ytdlpMetadataModel.title);
-                if (app.ytdlpMetadataModel.playbackFormat !== "")
-                    t += "\n" + qsTr("Best format: %1").arg(app.ytdlpMetadataModel.playbackFormat);
+                if (CPlay.ytdlpMetadataModel.errorText !== "")
+                    return CPlay.ytdlpMetadataModel.errorText;
+                let t = qsTr("Fetched video: %1").arg(CPlay.ytdlpMetadataModel.title);
+                if (CPlay.ytdlpMetadataModel.playbackFormat !== "")
+                    t += "\n" + qsTr("Best format: %1").arg(CPlay.ytdlpMetadataModel.playbackFormat);
                 return t;
             }
-            color: app.ytdlpMetadataModel && app.ytdlpMetadataModel.errorText !== "" ? "crimson" : Kirigami.Theme.neutralTextColor
+            color: CPlay.ytdlpMetadataModel && CPlay.ytdlpMetadataModel.errorText !== "" ? "crimson" : Kirigami.Theme.neutralTextColor
         }
     }
 }

@@ -6,10 +6,11 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Qt5Compat.GraphicalEffects
 
 import org.kde.kirigami as Kirigami
 import org.ctoolbox.cplay
@@ -19,10 +20,13 @@ import "Components/WindowHelpers.js" as WindowHelpers
 Rectangle {
     id: root
 
+    required property Main hostWindow
+    readonly property MpvVideo video: hostWindow.video
+
     property int bigFont: PlaylistSettings.bigFontFullscreen
     property bool isYouTubePlaylist: false
     property alias playlistName: playlistName
-    property alias playlistView: playlistView
+    property alias playlistView: playlistViewItem
     property string position: PlaylistSettings.position
     property int rowHeight: PlaylistSettings.rowHeight
     property alias scrollPositionTimer: scrollPositionTimer
@@ -36,14 +40,14 @@ Rectangle {
     // Rows marked with Ctrl + left click (one row) or Shift + left click (a range); remove acts on
     // these when any are marked. Returns true when the click marked rows instead of selecting one.
     function handleMarkClick(idx) {
-        const type = window.markClickType();
+        const type = root.hostWindow.markClickType();
         if (type === "toggle") {
-            markedIndices = window.toggleMarkedIndex(markedIndices, idx, playlistView.currentIndex);
+            markedIndices = root.hostWindow.toggleMarkedIndex(markedIndices, idx, playlistViewItem.currentIndex);
             markAnchor = idx;
             return true;
         }
         if (type === "range") {
-            markedIndices = window.markedRange(markAnchor >= 0 ? markAnchor : playlistView.currentIndex, idx);
+            markedIndices = root.hostWindow.markedRange(markAnchor >= 0 ? markAnchor : playlistViewItem.currentIndex, idx);
             return true;
         }
         clearMarked();
@@ -61,8 +65,8 @@ Rectangle {
     // Moves the marked items (or else the selected one) one step up (dir -1) or down (dir 1).
     function moveMarked(dir) {
         movingMarked = true;
-        const moved = window.moveMarkedRows(markedIndices, playlistView.currentIndex, playlistView.count, dir,
-                                            r => dir < 0 ? mpv.playlistModel.moveItemUp(r) : mpv.playlistModel.moveItemDown(r));
+        const moved = root.hostWindow.moveMarkedRows(markedIndices, playlistViewItem.currentIndex, playlistViewItem.count, dir,
+                                            r => dir < 0 ? root.video.playlistModel.moveItemUp(r) : root.video.playlistModel.moveItemDown(r));
         movingMarked = false;
         if (markedIndices.length > 0) {
             markedIndices = moved;
@@ -71,9 +75,9 @@ Rectangle {
     }
     // Removes the marked items, or the selected one when none are marked.
     function removeMarkedItems() {
-        const rows = window.rowsToRemove(markedIndices, playlistView.currentIndex, playlistView.count);
-        if (rows.length > 0 && mpv.playlistModel.removeItems(rows))
-            window.recordRemoval("playlist");
+        const rows = root.hostWindow.rowsToRemove(markedIndices, playlistViewItem.currentIndex, playlistViewItem.count);
+        if (rows.length > 0 && root.video.playlistModel.removeItems(rows))
+            root.hostWindow.recordRemoval("playlist");
         clearMarked();
         return rows.length > 0;
     }
@@ -86,19 +90,19 @@ Rectangle {
     }
 
     function setPlayListScrollPosition() {
-        playlistView.positionViewAtIndex(playlistView.model.playingVideo, ListView.Beginning);
+        playlistViewItem.positionViewAtIndex(playlistViewItem.model.playingVideo, ListView.Beginning);
         updateEofModeButton();
     }
     function updateEofModeButton() {
-        var eofMode = mpv.playlistModel.eofMode(playlistView.currentIndex);
+        var eofMode = root.video.playlistModel.eofMode(playlistViewItem.currentIndex);
         eof_pause.checked = (eofMode === 0);
         eof_next.checked = (eofMode === 1);
         eof_loop.checked = (eofMode === 2);
     }
 
-    visible: shouldBeVisible && !window.hideUI
+    visible: shouldBeVisible && !root.hostWindow.hideUI
     color: Kirigami.Theme.backgroundColor
-    height: mpv.height
+    height: root.video.height
     state: "hidden"
     width: {
         const w = Kirigami.Units.gridUnit * 15;
@@ -113,36 +117,30 @@ Rectangle {
             name: "hidden"
 
             PropertyChanges {
-                target: root
-                x: position === "right" ? parent.width : -width
+                root.x: root.position === "right" ? root.parent.width : -root.width
             }
             PropertyChanges {
-                target: root
-                shouldBeVisible: false
+                root.shouldBeVisible: false
             }
         },
         State {
             name: "visible-without-partner"
 
             PropertyChanges {
-                target: root
-                x: position === "right" ? parent.width - root.width : 0
+                root.x: root.position === "right" ? root.parent.width - root.width : 0
             }
             PropertyChanges {
-                target: root
-                shouldBeVisible: true
+                root.shouldBeVisible: true
             }
         },
         State {
             name: "visible-with-partner"
 
             PropertyChanges {
-                target: root
-                x: position === "right" ? parent.width - (root.width * 2) : 0
+                root.x: root.position === "right" ? root.parent.width - (root.width * 2) : 0
             }
             PropertyChanges {
-                target: root
-                shouldBeVisible: true
+                root.shouldBeVisible: true
             }
         }
     ]
@@ -253,7 +251,7 @@ Rectangle {
         spacing: 10
 
         RowLayout {
-            anchors.rightMargin: Kirigami.Units.largeSpacing
+            Layout.rightMargin: Kirigami.Units.largeSpacing
             spacing: 1
 
             
@@ -262,7 +260,7 @@ Rectangle {
                 icon.name: "document-open"
 
                 onClicked: {
-                    openCPlayPlaylistDialog.open();
+                    root.hostWindow.openPlaylistDialog.open();
                 }
 
                 ToolTip {
@@ -288,7 +286,7 @@ Rectangle {
                     }
 
                     onAccepted: {
-                        mpv.clearPlaylist();
+                        root.video.clearPlaylist();
                     }
                 }
             }
@@ -296,7 +294,7 @@ Rectangle {
                 icon.name: "list-add"
 
                 onClicked: {
-                    addToPlaylistDialog.open();
+                    root.hostWindow.playlistAddDialog.open();
                 }
 
                 ToolTip {
@@ -307,27 +305,27 @@ Rectangle {
                 icon.name: "list-remove"
 
                 onClicked: {
-                    removeMarkedItems();
+                    root.removeMarkedItems();
                 }
 
                 ToolTip {
-                    text: markedIndices.length > 0 ? qsTr("Remove the %1 marked items from playlist").arg(markedIndices.length) : qsTr("Remove from playlist")
+                    text: root.markedIndices.length > 0 ? qsTr("Remove the %1 marked items from playlist").arg(root.markedIndices.length) : qsTr("Remove from playlist")
                 }
             }
             Button {
                 icon.name: "view-form"
 
                 onClicked: {
-                    var idx = playlistView.currentIndex;
+                    var idx = playlistViewItem.currentIndex;
                     if (idx < 0) {
-                        idx = mpv.playlistModel.getPlayingVideo();
+                        idx = root.video.playlistModel.getPlayingVideo();
                         if (idx < 0) idx = 0;
                     }
-                    if (idx >= 0 && idx < mpv.playlistModel.getPlayListSize()) {
-                        playlistView.currentIndex = idx;
-                        viewPlaylistItemWindow.updateValues(idx);
+                    if (idx >= 0 && idx < root.video.playlistModel.getPlayListSize()) {
+                        playlistViewItem.currentIndex = idx;
+                        root.hostWindow.playlistItemWindow.updateValues(idx);
                     }
-                    WindowHelpers.showWindow(viewPlaylistItemWindow);
+                    WindowHelpers.showWindow(root.hostWindow.playlistItemWindow);
                 }
 
                 ToolTip {
@@ -338,22 +336,22 @@ Rectangle {
                 icon.name: "pan-up-symbolic"
 
                 onClicked: {
-                    moveMarked(-1);
+                    root.moveMarked(-1);
                 }
 
                 ToolTip {
-                    text: markedIndices.length > 0 ? qsTr("Move the %1 marked items upwards").arg(markedIndices.length) : qsTr("Move selected upwards")
+                    text: root.markedIndices.length > 0 ? qsTr("Move the %1 marked items upwards").arg(root.markedIndices.length) : qsTr("Move selected upwards")
                 }
             }
             Button {
                 icon.name: "pan-down-symbolic"
 
                 onClicked: {
-                    moveMarked(1);
+                    root.moveMarked(1);
                 }
 
                 ToolTip {
-                    text: markedIndices.length > 0 ? qsTr("Move the %1 marked items downwards").arg(markedIndices.length) : qsTr("Move selected downwards")
+                    text: root.markedIndices.length > 0 ? qsTr("Move the %1 marked items downwards").arg(root.markedIndices.length) : qsTr("Move selected downwards")
                 }
             }
             Button {
@@ -393,8 +391,8 @@ Rectangle {
                                     eofMenuButton.icon.name = "media-playback-pause";
                             }
                             onClicked: {
-                                mpv.playlistModel.setEofMode(playlistView.currentIndex, 0);
-                                mpv.playlistModel.updateItem(playlistView.currentIndex);
+                                root.video.playlistModel.setEofMode(playlistViewItem.currentIndex, 0);
+                                root.video.playlistModel.updateItem(playlistViewItem.currentIndex);
                             }
                         }
                         RadioButton {
@@ -408,8 +406,8 @@ Rectangle {
                                     eofMenuButton.icon.name = "go-next";
                             }
                             onClicked: {
-                                mpv.playlistModel.setEofMode(playlistView.currentIndex, 1);
-                                mpv.playlistModel.updateItem(playlistView.currentIndex);
+                                root.video.playlistModel.setEofMode(playlistViewItem.currentIndex, 1);
+                                root.video.playlistModel.updateItem(playlistViewItem.currentIndex);
                             }
                         }
                         RadioButton {
@@ -423,8 +421,8 @@ Rectangle {
                                     eofMenuButton.icon.name = "media-playlist-repeat";
                             }
                             onClicked: {
-                                mpv.playlistModel.setEofMode(playlistView.currentIndex, 2);
-                                mpv.playlistModel.updateItem(playlistView.currentIndex);
+                                root.video.playlistModel.setEofMode(playlistViewItem.currentIndex, 2);
+                                root.video.playlistModel.updateItem(playlistViewItem.currentIndex);
                             }
                         }
                     }
@@ -441,19 +439,19 @@ Rectangle {
                 id: autoPlayButton
 
                 checkable: true
-                checked: mpv.autoPlay
-                icon.color: mpv.autoPlay ? "lime" : "crimson"
+                checked: root.video.autoPlay
+                icon.color: root.video.autoPlay ? "lime" : "crimson"
                 icon.name: "media-playlist-play"
 
                 onCheckedChanged: {
-                    mpv.autoPlay = autoPlayButton.checked;
+                    root.video.autoPlay = autoPlayButton.checked;
                 }
 
                 ToolTip {
                     id: autoPlayTooltip
 
                     text: {
-                        mpv.autoPlay ? qsTr("Autoplay is ON") : qsTr("Autoplay is OFF");
+                        root.video.autoPlay ? qsTr("Autoplay is ON") : qsTr("Autoplay is OFF");
                     }
                 }
             }
@@ -466,16 +464,16 @@ Rectangle {
             Rectangle {
                 Layout.fillWidth: true
                 color: Kirigami.Theme.alternateBackgroundColor
-                height: 1
-                width: Kirigami.Units.gridUnit + 10
+                Layout.preferredHeight: 1
+                Layout.preferredWidth: Kirigami.Units.gridUnit + 10
             }
             ToolButton {
-                icon.color: mpv.playlistModel.playListIsEdited ? "orange" : "lime"
+                icon.color: root.video.playlistModel.playListIsEdited ? "orange" : "lime"
                 icon.name: "system-save-session"
 
                 onClicked: {
-                    saveCPlayPlaylistDialog.currentFile = mpv.playlistModel.getPlayListPathAsURL();
-                    saveCPlayPlaylistDialog.open();
+                    root.hostWindow.savePlaylistDialog.currentFile = root.video.playlistModel.getPlayListPathAsURL();
+                    root.hostWindow.savePlaylistDialog.open();
                 }
 
                 ToolTip {
@@ -491,34 +489,34 @@ Rectangle {
     }
     Connections {
         function onFileLoaded() {
-            playlistView.currentIndex = -1;
+            playlistViewItem.currentIndex = -1;
         }
         function onPlaylistModelChanged() {
-            if (mpv.playlistModel.getPlayListName() !== "")
-                playlistName.text = qsTr("Playlist: ") + mpv.playlistModel.getPlayListName();
+            if (root.video.playlistModel.getPlayListName() !== "")
+                playlistName.text = qsTr("Playlist: ") + root.video.playlistModel.getPlayListName();
             else
                 playlistName.text = qsTr("Playlist");
         }
 
-        target: mpv
+        target: root.hostWindow.video
     }
     // Marks are plain row indices, so any change to the rows drops them.
     // Added or moved rows are scrolled into view so it is clear where they ended up.
     Connections {
         function onRowsInserted(parent, first, last) {
-            clearMarked();
-            window.scrollToRowsLater(playlistView, first, last);
+            root.clearMarked();
+            root.hostWindow.scrollToRowsLater(playlistViewItem, first, last);
         }
-        function onRowsRemoved() { clearMarked(); }
+        function onRowsRemoved() { root.clearMarked(); }
         function onRowsMoved(parent, start, end, destination, row) {
-            if (!movingMarked)
-                clearMarked();
-            const first = window.movedRowsTarget(start, end, row);
-            window.scrollToRowsLater(playlistView, first, first + end - start);
+            if (!root.movingMarked)
+                root.clearMarked();
+            const first = root.hostWindow.movedRowsTarget(start, end, row);
+            root.hostWindow.scrollToRowsLater(playlistViewItem, first, first + end - start);
         }
-        function onModelReset() { clearMarked(); }
+        function onModelReset() { root.clearMarked(); }
 
-        target: playlistView.model
+        target: playlistViewItem.model
     }
     ScrollView {
         id: playlistScrollView
@@ -530,10 +528,10 @@ Rectangle {
         z: 20
 
         ListView {
-            id: playlistView
+            id: playlistViewItem
 
             delegate: playListItemCompact
-            model: mpv.playlistModel
+            model: root.video.playlistModel
             spacing: 1
         }
     }
@@ -549,13 +547,13 @@ Rectangle {
 
         // Row pitch of the list (delegate height + spacing).
         function rowPitch() {
-            var first = playlistView.itemAtIndex(0);
-            return (first ? first.height : rowHeight) + playlistView.spacing;
+            var first = playlistViewItem.itemAtIndex(0);
+            return (first ? first.height : root.rowHeight) + playlistViewItem.spacing;
         }
         function updateInsertRow(dragY) {
-            var contentY = dropAreaPlaylist.mapToItem(playlistView.contentItem, 0, dragY).y;
+            var contentY = dropAreaPlaylist.mapToItem(playlistViewItem.contentItem, 0, dragY).y;
             var row = Math.round(contentY / rowPitch());
-            insertRow = Math.max(0, Math.min(playlistView.count, row));
+            insertRow = Math.max(0, Math.min(playlistViewItem.count, row));
 
             var edge = 25;
             if (dragY < playlistScrollView.y + edge)
@@ -583,23 +581,23 @@ Rectangle {
         onExited: resetDrag()
 
         onDropped: function(drop) {
-            var insertAt = insertRow >= 0 ? insertRow : playlistView.count;
+            var insertAt = insertRow >= 0 ? insertRow : playlistViewItem.count;
             resetDrag();
             if (!drop.urls || drop.urls.length === 0)
                 return;
 
             // Each file goes in after the previous one, so multiple files keep their dropped order.
             var lastAdded = -1;
-            for(var i in drop.urls){
-                var idx = mpv.addFileToPlaylist(drop.urls[i].toString(), insertAt, true);
+            for(let i in drop.urls){
+                let idx = root.video.addFileToPlaylist(drop.urls[i].toString(), insertAt, true);
                 if(idx >= 0) {
                     lastAdded = idx;
                     insertAt = idx + 1;
                 }
             }
             if(lastAdded >= 0)
-                playlistView.positionViewAtIndex(lastAdded, ListView.Contain);
-            mpv.focus = true;
+                playlistViewItem.positionViewAtIndex(lastAdded, ListView.Contain);
+            root.video.focus = true;
         }
 
         Rectangle {
@@ -616,9 +614,9 @@ Rectangle {
                 if (dropAreaPlaylist.insertRow < 0)
                     return 0;
                 // Keep a dependency on contentY so the line follows auto-scroll.
-                var contentY = playlistView.contentY;
-                var lineY = dropAreaPlaylist.insertRow * dropAreaPlaylist.rowPitch() - playlistView.spacing / 2;
-                var localY = playlistView.contentItem.mapToItem(dropAreaPlaylist, 0, lineY).y - height / 2;
+                var contentY = playlistViewItem.contentY;
+                var lineY = dropAreaPlaylist.insertRow * dropAreaPlaylist.rowPitch() - playlistViewItem.spacing / 2;
+                var localY = playlistViewItem.contentItem.mapToItem(dropAreaPlaylist, 0, lineY).y - height / 2;
                 return Math.max(playlistScrollView.y, Math.min(dropAreaPlaylist.height - height, localY));
             }
         }
@@ -629,8 +627,8 @@ Rectangle {
             running: dropAreaPlaylist.containsDrag && dropAreaPlaylist.scrollDirection !== 0
 
             onTriggered: {
-                var maxY = Math.max(playlistView.originY, playlistView.originY + playlistView.contentHeight - playlistView.height);
-                playlistView.contentY = Math.max(playlistView.originY, Math.min(maxY, playlistView.contentY + dropAreaPlaylist.scrollDirection * 10));
+                var maxY = Math.max(playlistViewItem.originY, playlistViewItem.originY + playlistViewItem.contentHeight - playlistViewItem.height);
+                playlistViewItem.contentY = Math.max(playlistViewItem.originY, Math.min(maxY, playlistViewItem.contentY + dropAreaPlaylist.scrollDirection * 10));
                 dropAreaPlaylist.updateInsertRow(dropAreaPlaylist.drag.y);
             }
         }
@@ -639,17 +637,20 @@ Rectangle {
         id: playListItemCompact
 
         PlayListItemCompact {
-            highlighted: root.markedIndices.length > 0 ? root.isMarked(index) : playlistView.currentIndex === index
+            id: rowDelegate
+            panel: root
+            highlighted: rowDelegate.index >= 0 && (root.markedIndices.length > 0
+                         ? root.isMarked(rowDelegate.index) : playlistViewItem.currentIndex === rowDelegate.index)
 
             onClicked: {
-                window.removeShortcutTarget = "playlist";
-                if (root.handleMarkClick(index))
+                root.hostWindow.removeShortcutTarget = "playlist";
+                if (root.handleMarkClick(rowDelegate.index))
                     return;
-                playlistView.currentIndex = index;
-                if (viewPlaylistItemWindow.visible) {
-                    viewPlaylistItemWindow.updateValues(playlistView.currentIndex);
+                playlistViewItem.currentIndex = rowDelegate.index;
+                if (root.hostWindow.playlistItemWindow.visible) {
+                    root.hostWindow.playlistItemWindow.updateValues(playlistViewItem.currentIndex);
                 }
-                updateEofModeButton();
+                root.updateEofModeButton();
             }
         }
     }
@@ -661,7 +662,7 @@ Rectangle {
         running: true
 
         onTriggered: {
-            setPlayListScrollPosition();
+            root.setPlayListScrollPosition();
             scrollPositionTimer.stop();
         }
     }

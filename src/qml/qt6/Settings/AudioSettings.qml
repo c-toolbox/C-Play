@@ -19,19 +19,19 @@ SettingsBasePage {
 
     // Layers playing through PortAudio with the audio mapping: the live layers, and the mpv
     // layers (Video/Audio/Stream/YouTube) routed through JACK.
-    readonly property bool portAudioLayers: NDI_SUPPORT || OMT_SUPPORT || CAPTURE_SUPPORT || JACK_AUDIO_MAPPING_SUPPORT
+    readonly property bool portAudioLayers: CPlay.hasNdi || CPlay.hasOmt || CPlay.hasCapture || CPlay.hasJackAudioMapping
     // Either the "jack" driver or a JACK entry in mpv's device list ("jack" or "jack/<port>").
     readonly property bool mpvUsesJack: AudioSettings.useCustomAudioOutput
                                         && ((AudioSettings.useAudioDriver && AudioSettings.preferredAudioOutputDriver === "jack")
                                             || (AudioSettings.useAudioDevice && /^jack(\/|$)/.test(AudioSettings.preferredAudioOutputDevice)))
     // JACK is used by mpv or by the PortAudio layers (the JACK output in the device list).
-    readonly property bool usesJack: JACK_SUPPORT && (mpvUsesJack || (AudioSettings.portAudioCustomOutput
+    readonly property bool usesJack: CPlay.hasJack && (mpvUsesJack || (AudioSettings.portAudioCustomOutput
                                                                       && AudioSettings.portAudioOutputApi === "JACK"))
 
     function updateJackStatus() {
         if (!usesJack)
             return;
-        const status = app.jackServerStatus();
+        const status = CPlay.jackServerStatus();
         jackStatusLabel.text = status.text;
         jackStatusLabel.running = status.running;
     }
@@ -63,8 +63,8 @@ SettingsBasePage {
         }
         RowLayout{
             Item {
-                height: 1
-                width: 10
+                Layout.preferredHeight: 1
+                Layout.preferredWidth: 10
             }
             CheckBox {
                 id: enableAudioOnMasterCheckbox
@@ -75,19 +75,19 @@ SettingsBasePage {
 
                 onCheckedChanged: {
                     if(!checked){
-                        mpv.setProperty("mute", true);
+                        root.video.setProperty("mute", true);
                     }
                     AudioSettings.enableAudioOnMaster = checked;
                     AudioSettings.save();
-                    app.slides.runUpdateAudioOutputOnLayers();
+                    CPlay.slides.runUpdateAudioOutputOnLayers();
                     if(checked){
-                        mpv.setProperty("mute", false);
+                        root.video.setProperty("mute", false);
                     }
                 }
             }
             Item {
-                height: 1
-                width: 10
+                Layout.preferredHeight: 1
+                Layout.preferredWidth: 10
             }
             CheckBox {
                 id: enableAudioOnNodesCheckbox
@@ -99,12 +99,12 @@ SettingsBasePage {
                 onCheckedChanged: {
                     AudioSettings.enableAudioOnNodes = checked;
                     AudioSettings.save();
-                    mpv.enableAudioOnNodes(checked);
+                    root.video.enableAudioOnNodes(checked);
                 }
             }
             Item {
-                height: 1
-                width: 10
+                Layout.preferredHeight: 1
+                Layout.preferredWidth: 10
             }
             Label {
                 Layout.alignment: Qt.AlignLeft
@@ -121,7 +121,7 @@ SettingsBasePage {
             Layout.columnSpan: 3
             Layout.fillWidth: true
             // spacer item
-            height: 10
+            Layout.preferredHeight: 10
         }
         Label {
             Layout.alignment: Qt.AlignRight
@@ -149,7 +149,7 @@ SettingsBasePage {
             text: qsTr("Volume step:")
         }
         Item {
-            height: volumeStep.height
+            Layout.preferredHeight: volumeStep.height
 
             DeferredSpinBox {
                 id: volumeStep
@@ -185,8 +185,8 @@ SettingsBasePage {
         }
 
         Item {
-            height: 1
-            width: 1
+            Layout.preferredHeight: 1
+            Layout.preferredWidth: 1
         }
         CheckBox {
             id: loadAudioFilesInVideoFolder
@@ -198,7 +198,7 @@ SettingsBasePage {
             onCheckedChanged: {
                 AudioSettings.loadAudioFileInVideoFolder = checked;
                 AudioSettings.save();
-                mpv.setLoadAudioInVidFolder(checked);
+                root.video.setLoadAudioInVidFolder(checked);
             }
         }
         Item {
@@ -210,11 +210,11 @@ SettingsBasePage {
             Layout.columnSpan: 3
             Layout.fillWidth: true
             // spacer item
-            height: 10
+            Layout.preferredHeight: 10
         }
         Item {
-            height: 1
-            width: 1
+            Layout.preferredHeight: 1
+            Layout.preferredWidth: 1
         }
         CheckBox {
             id: audioOutputCheckBox
@@ -234,8 +234,8 @@ SettingsBasePage {
         }
 
         Item {
-            height: 1
-            width: 1
+            Layout.preferredHeight: 1
+            Layout.preferredWidth: 1
         }
         RowLayout {
             RadioButton {
@@ -250,39 +250,39 @@ SettingsBasePage {
                 onCheckedChanged: {
                     AudioSettings.useAudioDevice = checked;
                     AudioSettings.save();
-                    mpv.updateAudioOutput();
+                    root.video.updateAudioOutput();
                 }
             }
             ComboBox {
                 id: audioOutputDeviceComboBox
 
                 enabled: (AudioSettings.useAudioDevice && AudioSettings.useCustomAudioOutput)
-                model: mpv.audioDevices
+                model: root.video.audioDevices
                 textRole: "description"
                 valueRole: "name"
 
                 Component.onCompleted: {
-                    for (let i = 0; i < mpv.audioDevices.length; ++i) {
-                        if (mpv.audioDevices[i].name === AudioSettings.preferredAudioOutputDevice) {
+                    for (let i = 0; i < root.video.audioDevices.length; ++i) {
+                        if (root.video.audioDevices[i].name === AudioSettings.preferredAudioOutputDevice) {
                             currentIndex = i;
                             break;
                         }
                     }
                 }
-                onActivated: {
-                    if (index < 0 || index >= mpv.audioDevices.length || !mpv.audioDevices[index])
+                onActivated: function(index) {
+                    if (index < 0 || index >= root.video.audioDevices.length || !root.video.audioDevices[index])
                         return;
-                    AudioSettings.preferredAudioOutputDevice = mpv.audioDevices[index].name;
+                    AudioSettings.preferredAudioOutputDevice = root.video.audioDevices[index].name;
                     AudioSettings.save();
-                    mpv.updateAudioOutput();
+                    root.video.updateAudioOutput();
                 }
             }
             Layout.columnSpan: 2
         }
 
         Item {
-            height: 1
-            width: 1
+            Layout.preferredHeight: 1
+            Layout.preferredWidth: 1
         }
         RowLayout {
             RadioButton {
@@ -297,7 +297,7 @@ SettingsBasePage {
                 onCheckedChanged: {
                     AudioSettings.useAudioDriver = checked;
                     AudioSettings.save();
-                    mpv.updateAudioOutput();
+                    root.video.updateAudioOutput();
                 }
             }
             ComboBox {
@@ -345,7 +345,7 @@ SettingsBasePage {
                 onActivated: function(index) {
                     AudioSettings.preferredAudioOutputDriver = model.get(index).driver;
                     AudioSettings.save();
-                    mpv.updateAudioOutput();
+                    root.video.updateAudioOutput();
                 }
             }
             Layout.columnSpan: 2
@@ -353,8 +353,8 @@ SettingsBasePage {
 
         Item {
             visible: root.usesJack
-            height: 1
-            width: 1
+            Layout.preferredHeight: 1
+            Layout.preferredWidth: 1
         }
         RowLayout {
             visible: root.usesJack
@@ -385,12 +385,12 @@ SettingsBasePage {
         }
 
         Item {
-            visible: JACK_AUDIO_MAPPING_SUPPORT
-            height: 1
-            width: 1
+            visible: CPlay.hasJackAudioMapping
+            Layout.preferredHeight: 1
+            Layout.preferredWidth: 1
         }
         Label {
-            visible: JACK_AUDIO_MAPPING_SUPPORT
+            visible: CPlay.hasJackAudioMapping
             color: Kirigami.Theme.disabledTextColor
             font.italic: true
             wrapMode: Text.WordWrap
@@ -403,7 +403,7 @@ SettingsBasePage {
             Layout.columnSpan: 3
             Layout.fillWidth: true
             // spacer item
-            height: 10
+            Layout.preferredHeight: 10
         }
         Label {
             Layout.alignment: Qt.AlignRight
@@ -416,7 +416,7 @@ SettingsBasePage {
             onTextEdited: {
                 AudioSettings.preferredLanguage = text;
                 AudioSettings.save();
-                mpv.setProperty("alang", text);
+                root.video.setProperty("alang", text);
             }
 
             ToolTip {
@@ -441,9 +441,9 @@ SettingsBasePage {
                 AudioSettings.preferredTrack = value;
                 AudioSettings.save();
                 if (value === 0) {
-                    mpv.setProperty("aid", "auto");
+                    root.video.setProperty("aid", "auto");
                 } else {
-                    mpv.setProperty("aid", value);
+                    root.video.setProperty("aid", value);
                 }
             }
         }
@@ -457,7 +457,7 @@ SettingsBasePage {
             Layout.columnSpan: 3
             Layout.topMargin: 20
             Layout.fillWidth: true
-            text: JACK_AUDIO_MAPPING_SUPPORT
+            text: CPlay.hasJackAudioMapping
                   ? qsTr("Audio output for live layers and mpv layers mapped via JACK")
                   : qsTr("Audio settings for Live video layers (NDI/OMT/Capture/DirectShow/WebRTC)")
             level: 4
@@ -471,8 +471,8 @@ SettingsBasePage {
 
         Item {
             visible: root.portAudioLayers
-            height: 1
-            width: 1
+            Layout.preferredHeight: 1
+            Layout.preferredWidth: 1
         }
         CheckBox {
             visible: root.portAudioLayers
@@ -490,10 +490,10 @@ SettingsBasePage {
                     AudioSettings.portAudioOutputApi = "";
                 }
                 AudioSettings.save();
-                app.portAudioModel.currentDevice = app.portAudioModel.indexOfCurrentDevice;
-                portAudioDeviceInfo.text = app.portAudioModel.deviceInfo;
-                app.portAudioModel.updatePortAudioList();
-                app.slides.runUpdateAudioOutputOnLayers();
+                CPlay.portAudioModel.currentDevice = CPlay.portAudioModel.indexOfCurrentDevice;
+                portAudioDeviceInfo.text = CPlay.portAudioModel.deviceInfo;
+                CPlay.portAudioModel.updatePortAudioList();
+                CPlay.slides.runUpdateAudioOutputOnLayers();
             }
 
             Layout.columnSpan: 2
@@ -502,8 +502,8 @@ SettingsBasePage {
 
         Item {
             visible: root.portAudioLayers
-            height: 1
-            width: 1
+            Layout.preferredHeight: 1
+            Layout.preferredWidth: 1
         }
         RowLayout {
             Label {
@@ -518,25 +518,25 @@ SettingsBasePage {
                 visible: root.portAudioLayers
 
                 enabled: AudioSettings.portAudioCustomOutput
-                model: app.portAudioModel
-                currentIndex: app.portAudioModel.indexOfCurrentDevice
+                model: CPlay.portAudioModel
+                currentIndex: CPlay.portAudioModel.indexOfCurrentDevice
                 textRole: "name"
 
                 Component.onCompleted: {
-                    app.portAudioModel.updatePortAudioList();
+                    CPlay.portAudioModel.updatePortAudioList();
                 }
                 onActivated: {
-                    app.portAudioModel.currentDevice = portAudioDeviceComboBox.currentIndex;
-                    AudioSettings.portAudioOutputDevice = app.portAudioModel.deviceName;
-                    AudioSettings.portAudioOutputApi = app.portAudioModel.apiName;
-                    portAudioDeviceInfo.text = app.portAudioModel.deviceInfo;
+                    CPlay.portAudioModel.currentDevice = portAudioDeviceComboBox.currentIndex;
+                    AudioSettings.portAudioOutputDevice = CPlay.portAudioModel.deviceName;
+                    AudioSettings.portAudioOutputApi = CPlay.portAudioModel.apiName;
+                    portAudioDeviceInfo.text = CPlay.portAudioModel.deviceInfo;
                     AudioSettings.save();
-                    app.portAudioModel.updatePortAudioList();
-                    app.slides.runUpdateAudioOutputOnLayers();
+                    CPlay.portAudioModel.updatePortAudioList();
+                    CPlay.slides.runUpdateAudioOutputOnLayers();
                 }
                 onVisibleChanged: {
                     if (visible) {
-                        app.portAudioModel.updatePortAudioList();
+                        CPlay.portAudioModel.updatePortAudioList();
                     }
                 }
             }
@@ -549,7 +549,7 @@ SettingsBasePage {
                 text: ""
 
                 onClicked: {
-                    app.portAudioModel.updatePortAudioList();
+                    CPlay.portAudioModel.updatePortAudioList();
                 }
             }
             Layout.columnSpan: 2
@@ -557,22 +557,22 @@ SettingsBasePage {
 
         Item {
             visible: root.portAudioLayers
-            height: 1
-            width: 1
+            Layout.preferredHeight: 1
+            Layout.preferredWidth: 1
         }
         Label {
             visible: root.portAudioLayers
             id: portAudioDeviceInfo
             enabled: AudioSettings.portAudioCustomOutput
             color: enabled ? Kirigami.Theme.textColor : Kirigami.Theme.disabledTextColor
-            text: app.portAudioModel.deviceInfo
+            text: CPlay.portAudioModel.deviceInfo
             Layout.columnSpan: 2
         }
 
         Item {
             visible: root.portAudioLayers && Qt.platform.os === "windows"
-            height: 1
-            width: 1
+            Layout.preferredHeight: 1
+            Layout.preferredWidth: 1
         }
         CheckBox {
             id: wasapiExclusiveCheckBox
@@ -593,7 +593,7 @@ SettingsBasePage {
                     return;
                 AudioSettings.portAudioWasapiExclusive = checked;
                 AudioSettings.save();
-                app.slides.runUpdateAudioOutputOnLayers();
+                CPlay.slides.runUpdateAudioOutputOnLayers();
             }
 
             Layout.columnSpan: 2
@@ -605,15 +605,15 @@ SettingsBasePage {
             Layout.columnSpan: 3
             Layout.topMargin: 20
             Layout.fillWidth: true
-            text: JACK_AUDIO_MAPPING_SUPPORT
+            text: CPlay.hasJackAudioMapping
                   ? qsTr("Audio mixing for Live layers (NDI/OMT/Capture/DirectShow/WebRTC)\nand for mpv layers via JACK (Video/Audio/Stream/YouTube)")
                   : qsTr("Audio mixing for Live video layers (NDI/OMT/Capture/DirectShow/WebRTC)")
             level: 4
         }
         Item {
             visible: root.portAudioLayers
-            height: 1
-            width: 1
+            Layout.preferredHeight: 1
+            Layout.preferredWidth: 1
         }
         CheckBox {
             visible: root.portAudioLayers
@@ -631,9 +631,9 @@ SettingsBasePage {
             onCheckedChanged: {
                 AudioSettings.portAudioMixInputToOutput = checked;
                 AudioSettings.save();
-                app.audioMapping.reload();
-                app.portAudioModel.updatePortAudioList();
-                app.slides.runUpdateAudioOutputOnLayers();
+                CPlay.audioMapping.reload();
+                CPlay.portAudioModel.updatePortAudioList();
+                CPlay.slides.runUpdateAudioOutputOnLayers();
             }
 
             Layout.columnSpan: 2
@@ -642,8 +642,8 @@ SettingsBasePage {
 
         Item {
             visible: root.portAudioLayers
-            height: 1
-            width: 1
+            Layout.preferredHeight: 1
+            Layout.preferredWidth: 1
         }
         RowLayout {
             Label {
@@ -697,12 +697,12 @@ SettingsBasePage {
                         }
                     }
                 }
-                onActivated: {
+                onActivated: function(index) {
                     AudioSettings.portAudioOutputChannels = model.get(index).value;
                     AudioSettings.save();
-                    app.audioMapping.reload();
-                    app.portAudioModel.updatePortAudioList();
-                    app.slides.runUpdateAudioOutputOnLayers();
+                    CPlay.audioMapping.reload();
+                    CPlay.portAudioModel.updatePortAudioList();
+                    CPlay.slides.runUpdateAudioOutputOnLayers();
                 }
             }
             Layout.columnSpan: 2
@@ -710,8 +710,8 @@ SettingsBasePage {
 
         Item {
             visible: root.portAudioLayers
-            height: 1
-            width: 1
+            Layout.preferredHeight: 1
+            Layout.preferredWidth: 1
         }
         RowLayout {
             visible: root.portAudioLayers
@@ -720,7 +720,7 @@ SettingsBasePage {
                 text: qsTr("Audio mapping...")
 
                 onClicked: {
-                    WindowHelpers.showWindow(audioMappingDialog);
+                    WindowHelpers.showWindow(root.hostWindow.audioMapping);
                 }
 
                 ToolTip.visible: hovered
@@ -731,14 +731,14 @@ SettingsBasePage {
                 color: Kirigami.Theme.disabledTextColor
                 font.italic: true
                 text: !AudioSettings.portAudioMixInputToOutput ? qsTr("Spatial mapping requires audio mixing to the output device")
-                      : app.audioMapping.spatialEnabled ? qsTr("Spatial mapping is on")
+                      : CPlay.audioMapping.spatialEnabled ? qsTr("Spatial mapping is on")
                       : qsTr("Spatial mapping is off")
             }
             Layout.columnSpan: 2
         }
 
         SettingsHeader {
-            visible: JACK_AUDIO_MAPPING_SUPPORT
+            visible: CPlay.hasJackAudioMapping
             Layout.columnSpan: 3
             Layout.topMargin: 20
             Layout.fillWidth: true
@@ -746,12 +746,12 @@ SettingsBasePage {
             level: 4
         }
         Item {
-            visible: JACK_AUDIO_MAPPING_SUPPORT
-            height: 1
-            width: 1
+            visible: CPlay.hasJackAudioMapping
+            Layout.preferredHeight: 1
+            Layout.preferredWidth: 1
         }
         CheckBox {
-            visible: JACK_AUDIO_MAPPING_SUPPORT
+            visible: CPlay.hasJackAudioMapping
             text: qsTr("Audio mapping via JACK by default for new layers")
             checked: AudioSettings.jackAudioRoutingByDefault
             Layout.columnSpan: 2
@@ -767,12 +767,12 @@ SettingsBasePage {
             ToolTip.text: qsTr("Applies to new Video, Audio, Stream and YouTube layers. Existing layers and saved presentations keep their per-layer choice. Requires mpv to play through JACK.")
         }
         Item {
-            visible: JACK_AUDIO_MAPPING_SUPPORT
-            height: 1
-            width: 1
+            visible: CPlay.hasJackAudioMapping
+            Layout.preferredHeight: 1
+            Layout.preferredWidth: 1
         }
         Label {
-            visible: JACK_AUDIO_MAPPING_SUPPORT
+            visible: CPlay.hasJackAudioMapping
             wrapMode: Text.WordWrap
             Layout.columnSpan: 2
             Layout.fillWidth: true
@@ -783,12 +783,12 @@ SettingsBasePage {
                     : qsTr("mpv does not play through JACK yet (\"jack\" driver or a JACK audio device): \"Audio mapping via JACK\" has no effect until it does.")
         }
         Item {
-            visible: JACK_AUDIO_MAPPING_SUPPORT
-            height: 1
-            width: 1
+            visible: CPlay.hasJackAudioMapping
+            Layout.preferredHeight: 1
+            Layout.preferredWidth: 1
         }
         Label {
-            visible: JACK_AUDIO_MAPPING_SUPPORT
+            visible: CPlay.hasJackAudioMapping
             wrapMode: Text.WordWrap
             Layout.columnSpan: 2
             Layout.fillWidth: true
@@ -852,8 +852,8 @@ SettingsBasePage {
         }
 
         Item {
-            height: 1
-            width: 1
+            Layout.preferredHeight: 1
+            Layout.preferredWidth: 1
         }
         Label {
             wrapMode: Text.WordWrap

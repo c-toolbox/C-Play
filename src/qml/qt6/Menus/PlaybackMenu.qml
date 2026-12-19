@@ -6,29 +6,32 @@
 
 import QtQuick
 import QtQuick.Controls
+import org.ctoolbox.cplay
 
 Menu {
     id: root
 
+    required property Actions playerActions
+
     title: qsTr("&Playback")
 
     MenuItem {
-        action: actions["playPauseAction"]
+        action: root.playerActions["playPauseAction"]
     }
     MenuItem {
-        action: actions["stopRewindAction"]
+        action: root.playerActions["stopRewindAction"]
     }
     MenuItem {
-        action: actions["playNextAction"]
+        action: root.playerActions["playNextAction"]
     }
     MenuItem {
-        action: actions["playPreviousAction"]
+        action: root.playerActions["playPreviousAction"]
     }
     MenuItem {
-        action: actions["visibilityFadeUpAction"]
+        action: root.playerActions["visibilityFadeUpAction"]
     }
     MenuItem {
-        action: actions["visibilityFadeDownAction"]
+        action: root.playerActions["visibilityFadeDownAction"]
     }
     MenuSeparator {
     }
@@ -36,26 +39,26 @@ Menu {
         title: "Seek"
 
         MenuItem {
-            action: actions["seekForwardSmallAction"]
+            action: root.playerActions["seekForwardSmallAction"]
         }
         MenuItem {
-            action: actions["seekBackwardSmallAction"]
+            action: root.playerActions["seekBackwardSmallAction"]
         }
         MenuSeparator {
         }
         MenuItem {
-            action: actions["seekForwardMediumAction"]
+            action: root.playerActions["seekForwardMediumAction"]
         }
         MenuItem {
-            action: actions["seekBackwardMediumAction"]
+            action: root.playerActions["seekBackwardMediumAction"]
         }
         MenuSeparator {
         }
         MenuItem {
-            action: actions["seekForwardBigAction"]
+            action: root.playerActions["seekForwardBigAction"]
         }
         MenuItem {
-            action: actions["seekBackwardBigAction"]
+            action: root.playerActions["seekBackwardBigAction"]
         }
     }
 }

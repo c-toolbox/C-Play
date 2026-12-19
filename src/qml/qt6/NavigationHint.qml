@@ -5,6 +5,8 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -20,6 +22,8 @@ import org.ctoolbox.cplay
 Pane {
     id: root
 
+    required property Main hostWindow
+
     property bool opened: false
     // The file the hint was last shown for, so a file that is loaded again (loop, sections)
     // does not show it every time.
@@ -27,11 +31,11 @@ Pane {
     // Set when a file was loaded: its grid mode may still be set (guessed) shortly afterwards.
     property bool armed: false
 
-    readonly property int grid: mpv.gridToMapOn
-    readonly property int viewMode: window.mainViewMode
+    readonly property int grid: root.hostWindow.video.gridToMapOn
+    readonly property int viewMode: root.hostWindow.mainViewMode
     readonly property bool moveOn: UserInterfaceSettings.dragMovesMainVideo
     // A layer selected in the shown Layers panel takes the Ctrl/Alt/Shift drags instead.
-    readonly property bool layerTakesDrag: layers.visible && viewLayersIn3DRenderItem.selectedPlaneLayerIndex >= 0
+    readonly property bool layerTakesDrag: root.hostWindow.layersPanel.visible && root.hostWindow.layersRenderer.selectedPlaneLayerIndex >= 0
 
     function gridName() {
         switch (grid) {
@@ -89,7 +93,7 @@ Pane {
         armed = false;
         if (!UserInterfaceSettings.showNavigationHint || grid <= 0)
             return;
-        const file = mpv.mediaTitle;
+        const file = root.hostWindow.video.mediaTitle;
         if (file !== "" && file === shownForFile)
             return;
         shownForFile = file;
@@ -97,7 +101,7 @@ Pane {
         hideTimer.restart();
     }
 
-    visible: opened && grid > 0 && UserInterfaceSettings.showNavigationHint && !window.isFullScreenMode
+    visible: opened && grid > 0 && UserInterfaceSettings.showNavigationHint && !root.hostWindow.isFullScreenMode
     z: 100   // above the video / 3D view
     padding: Kirigami.Units.largeSpacing
 
@@ -122,7 +126,7 @@ Pane {
                 root.show();
         }
 
-        target: mpv
+        target: root.hostWindow.video
     }
 
     Timer {
@@ -164,7 +168,7 @@ Pane {
             spacing: Kirigami.Units.smallSpacing
 
             Label {
-                Layout.maximumWidth: mpv.width * 0.7
+                Layout.maximumWidth: root.hostWindow.video.width * 0.7
                 elide: Text.ElideRight
                 font.bold: true
                 text: qsTr("Navigating the %1 video").arg(root.gridName())
@@ -175,7 +179,7 @@ Pane {
                 Label {
                     required property string modelData
 
-                    Layout.maximumWidth: mpv.width * 0.7
+                    Layout.maximumWidth: root.hostWindow.video.width * 0.7
                     wrapMode: Text.WordWrap
                     text: modelData
                 }

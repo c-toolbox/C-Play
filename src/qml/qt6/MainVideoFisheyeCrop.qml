@@ -18,6 +18,8 @@ import org.ctoolbox.cplay
 Kirigami.ApplicationWindow {
     id: root
 
+    required property MpvVideo video
+
     color: Kirigami.Theme.alternateBackgroundColor
     height: cropEditor.cropOn ? 300 : 170
     minimumWidth: 480
@@ -33,21 +35,21 @@ Kirigami.ApplicationWindow {
         Label {
             Layout.fillWidth: true
             wrapMode: Text.WordWrap
-            text: mpv.gridToMapOn === 2
+            text: root.video.gridToMapOn === 2
                 ? qsTr("The main video is a rectangle cut from a fisheye image. Save a C-Play file to keep these values with the video.")
                 : qsTr("The fisheye crop is used when the grid mode of the main video is Dome.")
-            font.italic: mpv.gridToMapOn !== 2
+            font.italic: root.video.gridToMapOn !== 2
         }
 
         FisheyeCropEditor {
             id: cropEditor
 
             Layout.fillWidth: true
-            crop: mpv.fisheyeCrop
-            readSgctConfig: function (url) { return mpv.fisheyeWindowsInSgctConfig(url); }
+            crop: root.video.fisheyeCrop
+            readSgctConfig: function (url) { return root.video.fisheyeWindowsInSgctConfig(url); }
             dialogParent: root
-            onValueEdited: (key, value) => mpv.setFisheyeCropValue(key, value)
-            onCropImported: (values) => mpv.fisheyeCrop = values
+            onValueEdited: (key, value) => root.video.setFisheyeCropValue(key, value)
+            onCropImported: (values) => root.video.fisheyeCrop = values
         }
 
         Item {

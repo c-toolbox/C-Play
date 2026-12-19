@@ -9,9 +9,7 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
-import QtQuick.Dialogs
 
-import org.kde.kirigami as Kirigami
 import org.ctoolbox.cplay
 
 SettingsBasePage {
@@ -21,177 +19,177 @@ SettingsBasePage {
         id: openPrimaryFileDialogLocation
 
         useFolder: true
-        currentFolder: LocationSettings.fileDialogLocation !== "" ? app.pathToUrl(LocationSettings.fileDialogLocation) : app.pathToUrl(LocationSettings.fileDialogLastLocation)
+        currentFolder: LocationSettings.fileDialogLocation !== "" ? CPlay.pathToUrl(LocationSettings.fileDialogLocation) : CPlay.pathToUrl(LocationSettings.fileDialogLastLocation)
         title: "Choose Primary File Dialog Location"
 
         onAccepted: {
-            var filePath = app.urlToPath(openPrimaryFileDialogLocation.selectedFolder);
+            var filePath = CPlay.urlToPath(openPrimaryFileDialogLocation.selectedFolder);
             fileDialogLocationText.text = filePath;
             LocationSettings.fileDialogLocation = fileDialogLocationText.text;
             LocationSettings.save();
-            mpv.focus = true;
+            root.video.focus = true;
         }
-        onRejected: mpv.focus = true
+        onRejected: root.video.focus = true
     }
     CPlayFileDialog {
         id: openCPlayFileLocation
 
         useFolder: true
-        currentFolder: LocationSettings.cPlayFileLocation !== "" ? app.pathToUrl(LocationSettings.cPlayFileLocation) : app.pathToUrl(LocationSettings.fileDialogLastLocation)
+        currentFolder: LocationSettings.cPlayFileLocation !== "" ? CPlay.pathToUrl(LocationSettings.cPlayFileLocation) : CPlay.pathToUrl(LocationSettings.fileDialogLastLocation)
         title: "Choose Common C-Play File Location"
 
         onAccepted: {
-            var filePath = app.urlToPath(openCPlayFileLocation.selectedFolder);
+            var filePath = CPlay.urlToPath(openCPlayFileLocation.selectedFolder);
             cPlayFileLocationText.text = filePath;
             LocationSettings.cPlayFileLocation = cPlayFileLocationText.text;
             LocationSettings.save();
-            mpv.focus = true;
+            root.video.focus = true;
         }
-        onRejected: mpv.focus = true
+        onRejected: root.video.focus = true
     }
     CPlayFileDialog {
         id: openCPlayMediaLocation
 
         useFolder: true
-        currentFolder: LocationSettings.cPlayMediaLocation !== "" ? app.pathToUrl(LocationSettings.cPlayMediaLocation) : app.pathToUrl(LocationSettings.fileDialogLastLocation)
+        currentFolder: LocationSettings.cPlayMediaLocation !== "" ? CPlay.pathToUrl(LocationSettings.cPlayMediaLocation) : CPlay.pathToUrl(LocationSettings.fileDialogLastLocation)
         title: "Choose Common C-Play Media Location"
 
         onAccepted: {
-            var filePath = app.urlToPath(openCPlayMediaLocation.selectedFolder);
+            var filePath = CPlay.urlToPath(openCPlayMediaLocation.selectedFolder);
             cPlayMediaLocationText.text = filePath;
             LocationSettings.cPlayMediaLocation = cPlayMediaLocationText.text;
             LocationSettings.save();
-            mpv.focus = true;
+            root.video.focus = true;
         }
-        onRejected: mpv.focus = true
+        onRejected: root.video.focus = true
     }
     CPlayFileDialog {
         id: openCueListLocation
 
         useFolder: true
-        currentFolder: LocationSettings.cueListLocation !== "" ? app.pathToUrl(LocationSettings.cueListLocation) : app.pathToUrl(LocationSettings.fileDialogLastLocation)
+        currentFolder: LocationSettings.cueListLocation !== "" ? CPlay.pathToUrl(LocationSettings.cueListLocation) : CPlay.pathToUrl(LocationSettings.fileDialogLastLocation)
         title: "Choose Cue List Location"
 
         onAccepted: {
-            var filePath = app.urlToPath(openCueListLocation.selectedFolder);
+            var filePath = CPlay.urlToPath(openCueListLocation.selectedFolder);
             cueListLocationText.text = filePath;
             LocationSettings.cueListLocation = cueListLocationText.text;
             LocationSettings.save();
-            mpv.focus = true;
+            root.video.focus = true;
         }
-        onRejected: mpv.focus = true
+        onRejected: root.video.focus = true
     }
     CPlayFileDialog {
         id: openPresentationThumbnailLocation
 
         useFolder: true
-        currentFolder: LocationSettings.presentationThumbnailLocation !== "" ? app.pathToUrl(LocationSettings.presentationThumbnailLocation) : app.pathToUrl(LocationSettings.fileDialogLastLocation)
+        currentFolder: LocationSettings.presentationThumbnailLocation !== "" ? CPlay.pathToUrl(LocationSettings.presentationThumbnailLocation) : CPlay.pathToUrl(LocationSettings.fileDialogLastLocation)
         title: "Choose Presentation Thumbnail Location"
 
         onAccepted: {
-            var filePath = app.urlToPath(openPresentationThumbnailLocation.selectedFolder);
+            var filePath = CPlay.urlToPath(openPresentationThumbnailLocation.selectedFolder);
             presentationThumbnailLocationText.text = filePath;
             LocationSettings.presentationThumbnailLocation = presentationThumbnailLocationText.text;
             LocationSettings.save();
-            mpv.focus = true;
+            root.video.focus = true;
         }
-        onRejected: mpv.focus = true
+        onRejected: root.video.focus = true
     }
     CPlayFileDialog {
         id: openUniviewVideoLocation
 
         useFolder: true
-        currentFolder: LocationSettings.univiewVideoLocation !== "" ? app.pathToUrl(LocationSettings.univiewVideoLocation) : app.pathToUrl(LocationSettings.fileDialogLastLocation)
+        currentFolder: LocationSettings.univiewVideoLocation !== "" ? CPlay.pathToUrl(LocationSettings.univiewVideoLocation) : CPlay.pathToUrl(LocationSettings.fileDialogLastLocation)
         title: "Choose Common Uniview Media Location"
 
         onAccepted: {
-            var filePath = app.urlToPath(openUniviewVideoLocation.selectedFolder);
+            var filePath = CPlay.urlToPath(openUniviewVideoLocation.selectedFolder);
             univiewVideoLocationText.text = filePath;
             LocationSettings.univiewVideoLocation = univiewVideoLocationText.text;
             LocationSettings.save();
-            mpv.focus = true;
+            root.video.focus = true;
         }
-        onRejected: mpv.focus = true
+        onRejected: root.video.focus = true
     }
     CPlayFileDialog {
         id: videoFileDialogLocation
 
         useFolder: true
-        currentFolder: LocationSettings.videoFileDialogLocation !== "" ? app.pathToUrl(LocationSettings.videoFileDialogLocation) : app.pathToUrl(LocationSettings.videoFileDialogLastLocation)
+        currentFolder: LocationSettings.videoFileDialogLocation !== "" ? CPlay.pathToUrl(LocationSettings.videoFileDialogLocation) : CPlay.pathToUrl(LocationSettings.videoFileDialogLastLocation)
         title: "Choose Common Media Location For Video Files"
 
         onAccepted: {
-            var filePath = app.urlToPath(videoFileDialogLocation.selectedFolder);
+            var filePath = CPlay.urlToPath(videoFileDialogLocation.selectedFolder);
             videoFileDialogLocationText.text = filePath;
             LocationSettings.videoFileDialogLocation = videoFileDialogLocationText.text;
             LocationSettings.save();
-            mpv.focus = true;
+            root.video.focus = true;
         }
-        onRejected: mpv.focus = true
+        onRejected: root.video.focus = true
     }
     CPlayFileDialog {
         id: imageFileDialogLocation
 
         useFolder: true
-        currentFolder: LocationSettings.imageFileDialogLocation !== "" ? app.pathToUrl(LocationSettings.imageFileDialogLocation) : app.pathToUrl(LocationSettings.imageFileDialogLastLocation)
+        currentFolder: LocationSettings.imageFileDialogLocation !== "" ? CPlay.pathToUrl(LocationSettings.imageFileDialogLocation) : CPlay.pathToUrl(LocationSettings.imageFileDialogLastLocation)
         title: "Choose Common Media Location For Image Files"
 
         onAccepted: {
-            var filePath = app.urlToPath(imageFileDialogLocation.selectedFolder);
+            var filePath = CPlay.urlToPath(imageFileDialogLocation.selectedFolder);
             imageFileDialogLocationText.text = filePath;
             LocationSettings.imageFileDialogLocation = imageFileDialogLocationText.text;
             LocationSettings.save();
-            mpv.focus = true;
+            root.video.focus = true;
         }
-        onRejected: mpv.focus = true
+        onRejected: root.video.focus = true
     }
     CPlayFileDialog {
         id: audioFileDialogLocation
 
         useFolder: true
-        currentFolder: LocationSettings.audioFileDialogLocation !== "" ? app.pathToUrl(LocationSettings.audioFileDialogLocation) : app.pathToUrl(LocationSettings.audioFileDialogLastLocation)
+        currentFolder: LocationSettings.audioFileDialogLocation !== "" ? CPlay.pathToUrl(LocationSettings.audioFileDialogLocation) : CPlay.pathToUrl(LocationSettings.audioFileDialogLastLocation)
         title: "Choose Common Media Location For Audio Files"
 
         onAccepted: {
-            var filePath = app.urlToPath(audioFileDialogLocation.selectedFolder);
+            var filePath = CPlay.urlToPath(audioFileDialogLocation.selectedFolder);
             audioFileDialogLocationText.text = filePath;
             LocationSettings.audioFileDialogLocation = audioFileDialogLocationText.text;
             LocationSettings.save();
-            mpv.focus = true;
+            root.video.focus = true;
         }
-        onRejected: mpv.focus = true
+        onRejected: root.video.focus = true
     }
     CPlayFileDialog {
         id: pdfFileDialogLocation
 
         useFolder: true
-        currentFolder: LocationSettings.pdfFileDialogLocation !== "" ? app.pathToUrl(LocationSettings.pdfFileDialogLocation) : app.pathToUrl(LocationSettings.pdfFileDialogLastLocation)
+        currentFolder: LocationSettings.pdfFileDialogLocation !== "" ? CPlay.pathToUrl(LocationSettings.pdfFileDialogLocation) : CPlay.pathToUrl(LocationSettings.pdfFileDialogLastLocation)
         title: "Choose Common Media Location For PDF Files"
 
         onAccepted: {
-            var filePath = app.urlToPath(pdfFileDialogLocation.selectedFolder);
+            var filePath = CPlay.urlToPath(pdfFileDialogLocation.selectedFolder);
             pdfFileDialogLocationText.text = filePath;
             LocationSettings.pdfFileDialogLocation = pdfFileDialogLocationText.text;
             LocationSettings.save();
-            mpv.focus = true;
+            root.video.focus = true;
         }
-        onRejected: mpv.focus = true
+        onRejected: root.video.focus = true
     }
     CPlayFileDialog {
         id: screenshotLocationDialog
 
         useFolder: true
-        currentFolder: LocationSettings.screenshotPath !== "" ? app.pathToUrl(LocationSettings.screenshotPath) : app.pathToUrl(LocationSettings.fileDialogLastLocation)
+        currentFolder: LocationSettings.screenshotPath !== "" ? CPlay.pathToUrl(LocationSettings.screenshotPath) : CPlay.pathToUrl(LocationSettings.fileDialogLastLocation)
         title: "Choose Screenshot Location"
 
         onAccepted: {
-            var filePath = app.urlToPath(screenshotLocationDialog.selectedFolder);
+            var filePath = CPlay.urlToPath(screenshotLocationDialog.selectedFolder);
             screenshotPath.text = filePath;
             LocationSettings.screenshotPath = screenshotPath.text;
             LocationSettings.save();
-            mpv.focus = true;
+            root.video.focus = true;
         }
-        onRejected: mpv.focus = true
+        onRejected: root.video.focus = true
     }
     GridLayout {
         id: content
@@ -472,7 +470,6 @@ SettingsBasePage {
         RowLayout {
             Layout.columnSpan: 2
             Layout.fillWidth: true
-            height: videoFileDialogLocation.height
 
             TextField {
                 id: videoFileDialogLocationText
@@ -527,7 +524,6 @@ SettingsBasePage {
         RowLayout {
             Layout.columnSpan: 2
             Layout.fillWidth: true
-            height: imageFileDialogLocation.height
 
             TextField {
                 id: imageFileDialogLocationText
@@ -582,7 +578,6 @@ SettingsBasePage {
         RowLayout {
             Layout.columnSpan: 2
             Layout.fillWidth: true
-            height: audioFileDialogLocation.height
 
             TextField {
                 id: audioFileDialogLocationText
@@ -637,7 +632,6 @@ SettingsBasePage {
         RowLayout {
             Layout.columnSpan: 2
             Layout.fillWidth: true
-            height: pdfFileDialogLocation.height
 
             TextField {
                 id: pdfFileDialogLocationText
@@ -743,7 +737,7 @@ SettingsBasePage {
             Layout.columnSpan: 3
             Layout.fillWidth: true
             // spacer item
-            height: 20
+            Layout.preferredHeight: 20
         }
 
         // ------------------------------------
@@ -847,8 +841,8 @@ SettingsBasePage {
                 Component.onCompleted: {
                     currentIndex = 0;
                 }
-                onActivated: {
-                    playerController.setCaptureBackBuffer(model.get(index).value);
+                onActivated: function(index) {
+                    CPlay.player.setCaptureBackBuffer(model.get(index).value);
                 }
             }
             Label {
@@ -878,7 +872,7 @@ SettingsBasePage {
                 text: qsTr("Take Screenshot")
 
                 onClicked: {
-                    playerController.takeNodeScreenshot(LocationSettings.screenshotPath);
+                    CPlay.player.takeNodeScreenshot(LocationSettings.screenshotPath);
                 }
 
                 ToolTip {

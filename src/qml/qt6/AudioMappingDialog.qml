@@ -5,6 +5,8 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Window
 import QtQuick.Layouts
@@ -19,6 +21,8 @@ import org.ctoolbox.cplay
 Kirigami.ApplicationWindow {
     id: root
 
+    required property Main hostWindow
+
     color: Kirigami.Theme.alternateBackgroundColor
     height: 720
     minimumHeight: 400
@@ -27,7 +31,7 @@ Kirigami.ApplicationWindow {
     visible: false
     width: 720
 
-    readonly property var mapping: app.audioMapping
+    readonly property var mapping: CPlay.audioMapping
     readonly property bool surroundMode: mapping.mode === 1
     readonly property bool arrayMode: mapping.mode === 2
     readonly property bool circularArray: arrayMode && mapping.arrayLayout === 1
@@ -50,14 +54,14 @@ Kirigami.ApplicationWindow {
 
     // The output channel count can change (mode, speaker channels): reopen the layer outputs.
     function refreshOutputs() {
-        app.slides.runUpdateAudioOutputOnLayers();
+        CPlay.slides.runUpdateAudioOutputOnLayers();
     }
 
     onVisibilityChanged: {
         if (visible) {
             // Center over the main application window ("window" is that outer window here).
-            x = window.x + (window.width - width) / 2;
-            y = Math.max(window.y, window.y + (window.height - height) / 2);
+            x = root.hostWindow.x + (root.hostWindow.width - width) / 2;
+            y = Math.max(root.hostWindow.y, root.hostWindow.y + (root.hostWindow.height - height) / 2);
             root.mapping.reload();
         }
     }
@@ -73,7 +77,7 @@ Kirigami.ApplicationWindow {
         interval: 250
         repeat: true
         running: root.visible && root.arrayMode
-        onTriggered: root.shares = viewLayersIn3DRenderItem.audioSharesForSelectedLayer()
+        onTriggered: root.shares = root.hostWindow.layersRenderer.audioSharesForSelectedLayer()
     }
 
     ScrollView {
@@ -242,8 +246,8 @@ Kirigami.ApplicationWindow {
                     text: qsTr("%1%").arg(blurSlider.value.toFixed(1))
                 }
                 Item {
-                    width: 1
-                    height: 1
+                    Layout.preferredWidth: 1
+                    Layout.preferredHeight: 1
                 }
                 CheckBox {
                     Layout.columnSpan: 2
@@ -283,8 +287,8 @@ Kirigami.ApplicationWindow {
                     onToggled: {
                         root.mapping.showSpeakersInView = checked;
                         // The speakers are drawn in the 3D view: switch to it from the flat video view.
-                        if (checked && window.mainViewMode === 0)
-                            window.mainViewMode = 1;
+                        if (checked && root.hostWindow.mainViewMode === 0)
+                            root.hostWindow.mainViewMode = 1;
                     }
                 }
                 CheckBox {

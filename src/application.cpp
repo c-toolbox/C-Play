@@ -8,9 +8,6 @@
 
 #include "application.h"
 #include "buildinfo.h"
-#include "cplayfiledialog.h"
-#include "utils/multivideocomposer.h"
-#include "configmodel.h"
 #include "haction.h"
 #include "layerqtitem.h"
 #include "layers/baselayer.h"
@@ -371,7 +368,7 @@ Application::Application(int &argc, char **argv, const QString &applicationName)
     QObject::connect(m_appEventFilter.get(), &ApplicationEventFilter::applicationInteraction, this, &Application::applicationInteraction);
 
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-    setupQmlContextProperties();
+    setupQmlControllers();
 
     m_engine->loadFromModule("org.ctoolbox.cplay", "Main");
 #else
@@ -385,7 +382,7 @@ Application::Application(int &argc, char **argv, const QString &applicationName)
                      m_app, onObjectCreated, Qt::QueuedConnection);
     m_engine->addImportPath(QStringLiteral("qrc:/qt5"));
 
-    setupQmlContextProperties();
+    setupQmlControllers();
 
     m_engine->load(url);
 #endif
@@ -588,33 +585,11 @@ void Application::setupAboutData() {
 }
 
 void Application::registerQmlTypes() {
-    qmlRegisterType<MpvObject>("org.ctoolbox.cplay", 1, 0, "MpvObject");
-    qmlRegisterType<MpvView>("org.ctoolbox.cplay", 1, 0, "MpvView");
-    qmlRegisterType<LayerQtItem>("org.ctoolbox.cplay", 1, 0, "LayerQtItem");
-    qmlRegisterType<LayersRendererQtItem>("org.ctoolbox.cplay", 1, 0, "LayersRendererQtItem");
-    qmlRegisterType<LayersMirrorQtItem>("org.ctoolbox.cplay", 1, 0, "LayersMirrorQtItem");
-    qmlRegisterType<SlidesQtItem>("org.ctoolbox.cplay", 1, 0, "SlidesQtItem");
-    qmlRegisterType<CPlayFileDialog>("org.ctoolbox.cplay", 1, 0, "CPlayFileDialog");
-    qmlRegisterType<MultiVideoComposer>("org.ctoolbox.cplay", 1, 0, "MultiVideoComposerBackend");
     qRegisterMetaType<QAction *>();
     qRegisterMetaType<KFileMetaData::PropertyMultiMap>("KFileMetaData::PropertyMultiMap");
 }
 
 void Application::setupQmlSettingsTypes() {
-    qmlRegisterUncreatableType<TcpControlServer>("org.ctoolbox.cplay", 1, 0, "TcpControlServer",
-                                               QStringLiteral("Owned by TcpControlManager"));
-    qmlRegisterSingletonInstance("org.ctoolbox.cplay", 1, 0, "TcpControlSettings", TcpControlSettings::self());
-    qmlRegisterUncreatableType<TcpControlClient>("org.ctoolbox.cplay", 1, 0, "TcpControlClient",
-                                               QStringLiteral("Owned by PlayerController"));
-    qmlRegisterUncreatableType<TcpControlManager>("org.ctoolbox.cplay", 1, 0, "TcpControlManager",
-                                                QStringLiteral("Owned by Application"));
-    qmlRegisterSingletonInstance("org.ctoolbox.cplay", 1, 0, "AudioSettings", AudioSettings::self());
-    qmlRegisterSingletonInstance("org.ctoolbox.cplay", 1, 0, "GridSettings", GridSettings::self());
-    qmlRegisterSingletonInstance("org.ctoolbox.cplay", 1, 0, "ImageSettings", ImageSettings::self());
-    qmlRegisterSingletonInstance("org.ctoolbox.cplay", 1, 0, "LoggingSettings", LoggingSettings::self());
-    qmlRegisterSingletonInstance("org.ctoolbox.cplay", 1, 0, "NodeShutdown", &NodeShutdownCoordinator::instance());
-    qmlRegisterSingletonInstance("org.ctoolbox.cplay", 1, 0, "PresentationSettings", PresentationSettings::self());
-    qmlRegisterSingletonInstance("org.ctoolbox.cplay", 1, 0, "StreamSettings", StreamSettings::self());
     BaseLayer::applyNodeStreamSettings();
     QObject::connect(StreamSettings::self(), &KCoreConfigSkeleton::configChanged, this, [this] {
         const bool preferNdiBefore = BaseLayer::nodeStreamPreferNdi();
@@ -625,101 +600,48 @@ void Application::setupQmlSettingsTypes() {
             m_slidesModel->markAllLayersNeedSync();
         }
     });
-    qmlRegisterSingletonInstance("org.ctoolbox.cplay", 1, 0, "LocationSettings", LocationSettings::self());
-    qmlRegisterSingletonInstance("org.ctoolbox.cplay", 1, 0, "MouseSettings", MouseSettings::self());
-    qmlRegisterSingletonInstance("org.ctoolbox.cplay", 1, 0, "PlaybackSettings", PlaybackSettings::self());
-    qmlRegisterSingletonInstance("org.ctoolbox.cplay", 1, 0, "PlaylistSettings", PlaylistSettings::self());
-    qmlRegisterSingletonInstance("org.ctoolbox.cplay", 1, 0, "SubtitleSettings", SubtitleSettings::self());
-    qmlRegisterSingletonInstance("org.ctoolbox.cplay", 1, 0, "UserInterfaceSettings", UserInterfaceSettings::self());
-
-    // Runtime knowledge of the cluster configuration the process was started with
-    // (nodes, windows, fullscreen state, command line options). The instance is a
-    // process-wide cache created in main() before the QML engine exists, so it is
-    // registered as a singleton instance rather than via QML_SINGLETON.
-    qmlRegisterSingletonInstance("org.ctoolbox.cplay", 1, 0, "ConfigModel", &ConfigModel::instance());
 }
 
-void Application::setupQmlContextProperties() {
-    m_engine->rootContext()->setContextProperty(QStringLiteral("app"), this);
-    qmlRegisterUncreatableType<Application>("Application", 1, 0, "Application",
-                                            QStringLiteral("Application should not be created in QML"));
-
-    auto *playerController = new PlayerController(this);
-    m_engine->rootContext()->setContextProperty(QStringLiteral("playerController"), playerController);
-
-    auto *ndiSenderModel = new NdiSenderModel(this);
-    m_engine->rootContext()->setContextProperty(QStringLiteral("ndiSender"), ndiSenderModel);
-
+void Application::setupQmlControllers() {
+    m_player = new PlayerController(this);
+    m_ndiSender = new NdiSenderModel(this);
     // The nodes address the master sender by its full NDI name, known once the sender runs.
-    connect(ndiSenderModel, &NdiSenderModel::ndiNameChanged, playerController, [playerController, ndiSenderModel]() {
-        playerController->setMasterNdiName(ndiSenderModel->ndiName());
+    connect(m_ndiSender, &NdiSenderModel::ndiNameChanged, m_player, [this]() {
+        m_player->setMasterNdiName(m_ndiSender->ndiName());
     });
 
 #ifdef PDF_SUPPORT
-    m_engine->rootContext()->setContextProperty(QStringLiteral("PDF_SUPPORT"), QVariant(true));
-#else
-    m_engine->rootContext()->setContextProperty(QStringLiteral("PDF_SUPPORT"), QVariant(false));
+    m_hasPdf = true;
 #endif
-
 #ifdef NDI_SUPPORT
-    m_engine->rootContext()->setContextProperty(QStringLiteral("NDI_SUPPORT"), QVariant(true));
-#else
-    m_engine->rootContext()->setContextProperty(QStringLiteral("NDI_SUPPORT"), QVariant(false));
+    m_hasNdi = true;
 #endif
-
 #ifdef SPOUT_SUPPORT
-    m_engine->rootContext()->setContextProperty(QStringLiteral("SPOUT_SUPPORT"), QVariant(true));
-#else
-    m_engine->rootContext()->setContextProperty(QStringLiteral("SPOUT_SUPPORT"), QVariant(false));
+    m_hasSpout = true;
 #endif
-
 #ifdef OMT_SUPPORT
-    m_engine->rootContext()->setContextProperty(QStringLiteral("OMT_SUPPORT"), QVariant(true));
-#else
-    m_engine->rootContext()->setContextProperty(QStringLiteral("OMT_SUPPORT"), QVariant(false));
+    m_hasOmt = true;
 #endif
-
 #ifdef CAPTURE_SUPPORT
-    m_engine->rootContext()->setContextProperty(QStringLiteral("CAPTURE_SUPPORT"), QVariant(true));
-#else
-    m_engine->rootContext()->setContextProperty(QStringLiteral("CAPTURE_SUPPORT"), QVariant(false));
+    m_hasCapture = true;
 #endif
-
-// mpv layers (ao=jack) into the PortAudio audio mapping, see audio/jackaudioinput.h
 #ifdef CPLAY_JACK_AUDIO_INPUT
-    m_engine->rootContext()->setContextProperty(QStringLiteral("JACK_AUDIO_MAPPING_SUPPORT"), QVariant(true));
-#else
-    m_engine->rootContext()->setContextProperty(QStringLiteral("JACK_AUDIO_MAPPING_SUPPORT"), QVariant(false));
+    m_hasJackAudioMapping = true;
 #endif
-
 #ifdef JACK_SUPPORT
-    m_engine->rootContext()->setContextProperty(QStringLiteral("JACK_SUPPORT"), QVariant(true));
-#else
-    m_engine->rootContext()->setContextProperty(QStringLiteral("JACK_SUPPORT"), QVariant(false));
+    m_hasJack = true;
 #endif
-
 #ifdef CLUX_SUPPORT
-    m_engine->rootContext()->setContextProperty(QStringLiteral("CLUX_SUPPORT"), QVariant(true));
-#else
-    m_engine->rootContext()->setContextProperty(QStringLiteral("CLUX_SUPPORT"), QVariant(false));
+    m_hasClux = true;
 #endif
-
 #ifdef NODE_STREAM_SUPPORT
-    m_engine->rootContext()->setContextProperty(QStringLiteral("NODE_STREAM_SUPPORT"), QVariant(true));
-#else
-    m_engine->rootContext()->setContextProperty(QStringLiteral("NODE_STREAM_SUPPORT"), QVariant(false));
+    m_hasNodeStream = true;
 #endif
-
 #ifdef WEB_VIEWS_SUPPORT
-    m_engine->rootContext()->setContextProperty(QStringLiteral("WEB_VIEWS_SUPPORT"), QVariant(true));
-#else
-    m_engine->rootContext()->setContextProperty(QStringLiteral("WEB_VIEWS_SUPPORT"), QVariant(false));
+    m_hasWebViews = true;
 #endif
-
 #ifdef WEBVIEW_SUPPORT
-    m_engine->rootContext()->setContextProperty(QStringLiteral("WEBVIEW_SUPPORT"), QVariant(true));
-#else
-    m_engine->rootContext()->setContextProperty(QStringLiteral("WEBVIEW_SUPPORT"), QVariant(false));
+    m_hasWebView = true;
 #endif
 }
 

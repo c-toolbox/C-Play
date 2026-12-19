@@ -6,14 +6,14 @@
 
 import QtQuick
 import QtQuick.Window
-import QtQuick.Layouts
-import QtQuick.Controls
 
 import org.kde.kirigami as Kirigami
-import org.ctoolbox.cplay as Haruna
+import org.ctoolbox.cplay
 
 Kirigami.ApplicationWindow {
     id: root
+
+    required property Main hostWindow
 
     property string pagePath: "qrc:/qt/qml/org/ctoolbox/cplay/qml/qt6/Settings"
 
@@ -25,87 +25,29 @@ Kirigami.ApplicationWindow {
     Component.onCompleted: pageStack.push(navigationPage)
     onVisibleChanged: {
         if (visible) {
-            // Center over the main application window. From this nested component "window" is
-            // that outer window, not this one. The top edge is clamped so a dialog taller than
-            // the main window never rises above its top corner.
-            x = window.x + (window.width - width) / 2;
-            y = Math.max(window.y, window.y + (window.height - height) / 2);
+            // Center over the player without moving above its top edge.
+            x = root.hostWindow.x + (root.hostWindow.width - width) / 2;
+            y = Math.max(root.hostWindow.y, root.hostWindow.y + (root.hostWindow.height - height) / 2);
         }
     }
 
     Navigation {
         id: navigationPage
+        editor: root
 
         visible: false
     }
 
     Loader {
         asynchronous: true
-        source: `${root.pagePath}/PlaybackSettings.qml`
+        Component.onCompleted: setSource(`${root.pagePath}/PlaybackSettings.qml`, { hostWindow: root.hostWindow })
     }
     Loader {
         asynchronous: true
-        source: `${root.pagePath}/GridSettings.qml`
+        Component.onCompleted: setSource(`${root.pagePath}/GridSettings.qml`, { hostWindow: root.hostWindow })
     }
     Loader {
         asynchronous: true
-        source: `${root.pagePath}/ImageSettings.qml`
-    }
-    Window {
-        id: helpWindow
-
-        color: Kirigami.Theme.backgroundColor
-        height: 740
-        title: qsTr("Help")
-        width: 900
-
-        onVisibleChanged: info.text = app.getFileContent(applicationWindow().pageStack.currentItem.helpFile)
-
-        Flickable {
-            id: scrollView
-
-            property int scrollStepSize: 100
-
-            anchors.fill: parent
-            contentHeight: info.height
-
-            ScrollBar.vertical: ScrollBar {
-                id: scrollbar
-
-                policy: ScrollBar.AlwaysOn
-                stepSize: scrollView.scrollStepSize / scrollView.contentHeight
-            }
-
-            MouseArea {
-                anchors.fill: parent
-
-                onWheel: {
-                    if (wheel.angleDelta.y > 0) {
-                        scrollbar.decrease();
-                    } else {
-                        scrollbar.increase();
-                    }
-                }
-            }
-            TextArea {
-                id: info
-
-                color: Kirigami.Theme.textColor
-                readOnly: true
-                rightPadding: scrollbar.width
-                selectByMouse: true
-                textFormat: Text.RichText
-                width: parent.width
-                wrapMode: Text.WordWrap
-
-                background: Rectangle {
-                    border.color: "transparent"
-                    color: "transparent"
-                }
-
-                onHoveredLinkChanged: hoveredLink ? Qt.PointingHandCursor : Qt.ArrowCursor
-                onLinkActivated: Qt.openUrlExternally(link)
-            }
-        }
+        Component.onCompleted: setSource(`${root.pagePath}/ImageSettings.qml`, { hostWindow: root.hostWindow })
     }
 }

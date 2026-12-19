@@ -2,16 +2,20 @@ import QtQuick
 import QtQuick.Window
 import QtQuick.Layouts
 import QtQuick.Controls
-import QtQuick.Dialogs
 
 import org.kde.kirigami as Kirigami
 import org.ctoolbox.cplay
 import "Components/WindowHelpers.js" as WindowHelpers
 
 Kirigami.ApplicationWindow {
+    id: root
+
+    required property Main hostWindow
+    readonly property MpvVideo video: hostWindow.video
+
     function hasCurrentEditItem() {
-        var item = mpv.playSectionsModel.currentEditItem;
-        return !!item && !mpv.playSectionsModel.isEmpty();
+        var item = root.video.playSectionsModel.currentEditItem;
+        return !!item && !root.video.playSectionsModel.isEmpty();
     }
 
     function openFileDialog(dialog) {
@@ -22,30 +26,30 @@ Kirigami.ApplicationWindow {
 
     function updateValues() {
         if (hasCurrentEditItem()) {
-            mediaFileLabel.text = mpv.playSectionsModel.currentEditItem.mediaFile();
-            durationLabel.text = mpv.playSectionsModel.currentEditItem.durationFormatted();
-            sectionsLabel.text = qsTr("%1").arg(Number(mpv.playSectionsModel.rowCount()));
-            mediaTitleLabel.text = mpv.playSectionsModel.currentEditItem.mediaTitle();
+            mediaFileLabel.text = root.video.playSectionsModel.currentEditItem.mediaFile();
+            durationLabel.text = root.video.playSectionsModel.currentEditItem.durationFormatted();
+            sectionsLabel.text = qsTr("%1").arg(Number(root.video.playSectionsModel.rowCount()));
+            mediaTitleLabel.text = root.video.playSectionsModel.currentEditItem.mediaTitle();
             for (let i = 0; i < stereoscopicModeToSave.count; ++i) {
-                if (stereoscopicModeToSave.get(i).value === mpv.playSectionsModel.currentEditItem.stereoVideo()) {
+                if (stereoscopicModeToSave.get(i).value === root.video.playSectionsModel.currentEditItem.stereoVideo()) {
                     stereoscopicModeToSaveComboBox.currentIndex = i;
                     break;
                 }
             }
             for (let j = 0; j < gridModeToSave.count; ++j) {
-                if (gridModeToSave.get(j).value === mpv.playSectionsModel.currentEditItem.gridToMapOn()) {
+                if (gridModeToSave.get(j).value === root.video.playSectionsModel.currentEditItem.gridToMapOn()) {
                     gridModeToSaveComboBox.currentIndex = j;
                     break;
                 }
             }
-            separateAudioFileTextField.text = mpv.playSectionsModel.currentEditItem.separateAudioFile();
-            separateAudioFileCheckBox.checked = (mpv.playSectionsModel.currentEditItem.separateAudioFile() !== "");
-            separateOverlayFileTextField.text = mpv.playSectionsModel.currentEditItem.separateOverlayFile();
-            separateOverlayFileCheckBox.checked = (mpv.playSectionsModel.currentEditItem.separateOverlayFile() !== "");
-            multivideoJsonTextField.text = mpv.playSectionsModel.currentEditItem.multivideoConfigFile();
-            multivideoJsonCheckBox.checked = mpv.playSectionsModel.currentEditItem.useMultivideoConfig();
+            separateAudioFileTextField.text = root.video.playSectionsModel.currentEditItem.separateAudioFile();
+            separateAudioFileCheckBox.checked = (root.video.playSectionsModel.currentEditItem.separateAudioFile() !== "");
+            separateOverlayFileTextField.text = root.video.playSectionsModel.currentEditItem.separateOverlayFile();
+            separateOverlayFileCheckBox.checked = (root.video.playSectionsModel.currentEditItem.separateOverlayFile() !== "");
+            multivideoJsonTextField.text = root.video.playSectionsModel.currentEditItem.multivideoConfigFile();
+            multivideoJsonCheckBox.checked = root.video.playSectionsModel.currentEditItem.useMultivideoConfig();
             multivideoJsonTextField.enabled = multivideoJsonCheckBox.checked;
-            orientationCheckBox.checked = mpv.playSectionsModel.currentEditItem.saveOrientation();
+            orientationCheckBox.checked = root.video.playSectionsModel.currentEditItem.saveOrientation();
             updateOrientationDisplay();
             updatePlaneDisplay(true);
         }
@@ -58,7 +62,7 @@ Kirigami.ApplicationWindow {
         if (!hasCurrentEditItem() || gridModeToSaveComboBox.currentIndex < 0 || gridModeToSaveComboBox.currentIndex >= gridModeToSave.count)
             return;
         const isPlane = gridModeToSave.get(gridModeToSaveComboBox.currentIndex).value === 1;
-        const item = mpv.playSectionsModel.currentEditItem;
+        const item = root.video.playSectionsModel.currentEditItem;
         const p = item.planePlacement();
         const differs = Math.abs(p.azimuth - GridSettings.plane_Azimuth_Degrees) > 0.001
             || Math.abs(p.elevation - GridSettings.plane_Elevation_Degrees) > 0.001
@@ -87,9 +91,9 @@ Kirigami.ApplicationWindow {
         var defaultX = GridSettings.surfaceRotateX;
         var defaultY = GridSettings.surfaceRotateY;
         var defaultZ = GridSettings.surfaceRotateZ;
-        var currentX = mpv.rotate.x;
-        var currentY = mpv.rotate.y;
-        var currentZ = mpv.rotate.z;
+        var currentX = root.video.rotate.x;
+        var currentY = root.video.rotate.y;
+        var currentZ = root.video.rotate.z;
 
         var yawDiffers = (gridMode >= 2) && (Math.abs(currentY - defaultY) > 0.001);
         var pitchDiffers = (gridMode > 2) && (Math.abs(currentX - defaultX) > 0.001);
@@ -130,59 +134,59 @@ Kirigami.ApplicationWindow {
 
     Connections {
         function onCurrentEditItemChanged() {
-            updateValues();
+            root.updateValues();
         }
 
-        target: mpv.playSectionsModel
+        target: root.video.playSectionsModel
     }
     CPlayFileDialog {
         id: openSeparateAudioFileDialog
 
-        parentWindow: saveAsCPlayFileWindow
+        parentWindow: root
         fileMode: CPlayFileDialog.OpenFile
         title: "Choose Separate Audio File"
 
         onAccepted: {
             separateAudioFileCheckBox.checked = true;
-            var filePath = app.urlToPath(openSeparateAudioFileDialog.selectedFile);
+            var filePath = CPlay.urlToPath(openSeparateAudioFileDialog.selectedFile);
             separateAudioFileTextField.text = filePath;
-            mpv.focus = true;
+            root.video.focus = true;
         }
-        onRejected: mpv.focus = true
+        onRejected: root.video.focus = true
     }
     CPlayFileDialog {
         id: openSeparateOverlayFileDialog
 
-        parentWindow: saveAsCPlayFileWindow
+        parentWindow: root
         fileMode: CPlayFileDialog.OpenFile
-        currentFolder: LocationSettings.cPlayMediaLocation !== "" ? app.pathToUrl(LocationSettings.cPlayMediaLocation) : app.pathToUrl(LocationSettings.fileDialogLastLocation)
+        currentFolder: LocationSettings.cPlayMediaLocation !== "" ? CPlay.pathToUrl(LocationSettings.cPlayMediaLocation) : CPlay.pathToUrl(LocationSettings.fileDialogLastLocation)
         nameFilters: ["Image files (*.png *.jpg *.jpeg *.tga)"]
         title: "Choose Separate Overlay File"
 
         onAccepted: {
             separateOverlayFileCheckBox.checked = true;
-            var filePath = app.urlToPath(openSeparateOverlayFileDialog.selectedFile);
+            var filePath = CPlay.urlToPath(openSeparateOverlayFileDialog.selectedFile);
             separateOverlayFileTextField.text = filePath;
-            mpv.focus = true;
+            root.video.focus = true;
         }
-        onRejected: mpv.focus = true
+        onRejected: root.video.focus = true
     }
     CPlayFileDialog {
         id: openMultivideoJsonDialog
 
-        parentWindow: saveAsCPlayFileWindow
+        parentWindow: root
         fileMode: CPlayFileDialog.OpenFile
-        currentFolder: LocationSettings.cPlayMediaLocation !== "" ? app.pathToUrl(LocationSettings.cPlayMediaLocation) : app.pathToUrl(LocationSettings.fileDialogLastLocation)
+        currentFolder: LocationSettings.cPlayMediaLocation !== "" ? CPlay.pathToUrl(LocationSettings.cPlayMediaLocation) : CPlay.pathToUrl(LocationSettings.fileDialogLastLocation)
         nameFilters: ["Multi-Video composition files (*.cplaymulti *.json)", "All files (*)"]
         title: "Choose Multi-Video Composition JSON"
 
         onAccepted: {
             multivideoJsonCheckBox.checked = true;
-            var filePath = app.urlToPath(openMultivideoJsonDialog.selectedFile);
+            var filePath = CPlay.urlToPath(openMultivideoJsonDialog.selectedFile);
             multivideoJsonTextField.text = filePath;
-            mpv.focus = true;
+            root.video.focus = true;
         }
-        onRejected: mpv.focus = true
+        onRejected: root.video.focus = true
     }
     GridLayout {
         anchors.fill: parent
@@ -197,8 +201,8 @@ Kirigami.ApplicationWindow {
 
             Rectangle {
                 color: Kirigami.Theme.alternateBackgroundColor
-                height: 1
-                width: Kirigami.Units.gridUnit
+                Layout.preferredHeight: 1
+                Layout.preferredWidth: Kirigami.Units.gridUnit
             }
             Label {
                 text: qsTr("Customize properties to save into a C-Play file.")
@@ -206,7 +210,7 @@ Kirigami.ApplicationWindow {
             Rectangle {
                 Layout.fillWidth: true
                 color: Kirigami.Theme.alternateBackgroundColor
-                height: 1
+                Layout.preferredHeight: 1
             }
         }
         Item {
@@ -271,8 +275,8 @@ Kirigami.ApplicationWindow {
             placeholderText: "A title for playlists etc"
 
             onEditingFinished: {
-                if (hasCurrentEditItem()) {
-                    mpv.playSectionsModel.currentEditItem.setMediaTitle(text);
+                if (root.hasCurrentEditItem()) {
+                    root.video.playSectionsModel.currentEditItem.setMediaTitle(text);
                 }
             }
 
@@ -314,9 +318,9 @@ Kirigami.ApplicationWindow {
                 }
             }
 
-            onActivated: {
-                if (hasCurrentEditItem() && index >= 0 && index < model.count) {
-                    mpv.playSectionsModel.currentEditItem.setStereoVideo(model.get(index).value);
+            onActivated: function(index) {
+                if (root.hasCurrentEditItem() && index >= 0 && index < model.count) {
+                    root.video.playSectionsModel.currentEditItem.setStereoVideo(model.get(index).value);
                 }
             }
         }
@@ -358,12 +362,12 @@ Kirigami.ApplicationWindow {
                 }
             }
 
-            onActivated: {
-                if (hasCurrentEditItem() && index >= 0 && index < model.count) {
-                    mpv.playSectionsModel.currentEditItem.setGridToMapOn(model.get(index).value);
+            onActivated: function(index) {
+                if (root.hasCurrentEditItem() && index >= 0 && index < model.count) {
+                    root.video.playSectionsModel.currentEditItem.setGridToMapOn(model.get(index).value);
                 }
-                updateOrientationDisplay();
-                updatePlaneDisplay(false);
+                root.updateOrientationDisplay();
+                root.updatePlaneDisplay(false);
             }
         }
         CheckBox {
@@ -393,18 +397,18 @@ Kirigami.ApplicationWindow {
                 readOnly: true
 
                 onEnabledChanged: {
-                    if (hasCurrentEditItem()) {
+                    if (root.hasCurrentEditItem()) {
                         if (enabled) {
-                            mpv.playSectionsModel.currentEditItem.setSeparateAudioFile(text);
+                            root.video.playSectionsModel.currentEditItem.setSeparateAudioFile(text);
                         } else {
-                            mpv.playSectionsModel.currentEditItem.setSeparateAudioFile("");
+                            root.video.playSectionsModel.currentEditItem.setSeparateAudioFile("");
                         }
                     }
                 }
                 onTextChanged: {
-                    if (hasCurrentEditItem()) {
+                    if (root.hasCurrentEditItem()) {
                         if (enabled) {
-                            mpv.playSectionsModel.currentEditItem.setSeparateAudioFile(text);
+                            root.video.playSectionsModel.currentEditItem.setSeparateAudioFile(text);
                         }
                     }
                 }
@@ -418,14 +422,14 @@ Kirigami.ApplicationWindow {
                 text: ""
 
                 onClicked: {
-                    if (!hasCurrentEditItem())
+                    if (!root.hasCurrentEditItem())
                         return;
                     if (separateAudioFileTextField.text !== "") {
-                        openSeparateAudioFileDialog.currentFolder = app.parentUrl(separateAudioFileTextField.text);
+                        openSeparateAudioFileDialog.currentFolder = CPlay.parentUrl(separateAudioFileTextField.text);
                     } else {
-                        openSeparateAudioFileDialog.currentFolder = app.parentUrl(mpv.playSectionsModel.currentEditItem.mediaFile());
+                        openSeparateAudioFileDialog.currentFolder = CPlay.parentUrl(root.video.playSectionsModel.currentEditItem.mediaFile());
                     }
-                    openFileDialog(openSeparateAudioFileDialog);
+                    root.openFileDialog(openSeparateAudioFileDialog);
                 }
             }
         }
@@ -456,19 +460,19 @@ Kirigami.ApplicationWindow {
                 readOnly: true
 
                 onEnabledChanged: {
-                    if (hasCurrentEditItem()) {
+                    if (root.hasCurrentEditItem()) {
                         if (enabled) {
-                            mpv.playSectionsModel.currentEditItem.setSeparateOverlayFile(text);
+                            root.video.playSectionsModel.currentEditItem.setSeparateOverlayFile(text);
                         } else {
-                            mpv.playSectionsModel.currentEditItem.setSeparateOverlayFile("");
+                            root.video.playSectionsModel.currentEditItem.setSeparateOverlayFile("");
                         }
                     }
                 }
                 onTextChanged: {
-                    if (hasCurrentEditItem()) {
+                    if (root.hasCurrentEditItem()) {
                         if (enabled) {
                             separateOverlayFileCheckBox.checked = true;
-                            mpv.playSectionsModel.currentEditItem.setSeparateOverlayFile(text);
+                            root.video.playSectionsModel.currentEditItem.setSeparateOverlayFile(text);
                         }
                     }
                 }
@@ -482,14 +486,14 @@ Kirigami.ApplicationWindow {
                 text: ""
 
                 onClicked: {
-                    if (!hasCurrentEditItem())
+                    if (!root.hasCurrentEditItem())
                         return;
                     if (separateOverlayFileTextField.text !== "") {
-                        openSeparateOverlayFileDialog.currentFolder = app.parentUrl(separateOverlayFileTextField.text);
+                        openSeparateOverlayFileDialog.currentFolder = CPlay.parentUrl(separateOverlayFileTextField.text);
                     } else {
-                        openSeparateOverlayFileDialog.currentFolder = app.parentUrl(mpv.playSectionsModel.currentEditItem.mediaFile());
+                        openSeparateOverlayFileDialog.currentFolder = CPlay.parentUrl(root.video.playSectionsModel.currentEditItem.mediaFile());
                     }
-                    openFileDialog(openSeparateOverlayFileDialog);
+                    root.openFileDialog(openSeparateOverlayFileDialog);
                 }
             }
         }
@@ -520,22 +524,22 @@ Kirigami.ApplicationWindow {
                 readOnly: true
 
                 onEnabledChanged: {
-                    if (hasCurrentEditItem()) {
+                    if (root.hasCurrentEditItem()) {
                         if (enabled) {
-                            mpv.playSectionsModel.currentEditItem.setMultivideoConfigFile(text);
-                            mpv.playSectionsModel.currentEditItem.setUseMultivideoConfig(true);
+                            root.video.playSectionsModel.currentEditItem.setMultivideoConfigFile(text);
+                            root.video.playSectionsModel.currentEditItem.setUseMultivideoConfig(true);
                         } else {
-                            mpv.playSectionsModel.currentEditItem.setMultivideoConfigFile("");
-                            mpv.playSectionsModel.currentEditItem.setUseMultivideoConfig(false);
+                            root.video.playSectionsModel.currentEditItem.setMultivideoConfigFile("");
+                            root.video.playSectionsModel.currentEditItem.setUseMultivideoConfig(false);
                         }
                     }
                 }
                 onTextChanged: {
-                    if (hasCurrentEditItem()) {
+                    if (root.hasCurrentEditItem()) {
                         if (enabled) {
                             multivideoJsonCheckBox.checked = true;
-                            mpv.playSectionsModel.currentEditItem.setMultivideoConfigFile(text);
-                            mpv.playSectionsModel.currentEditItem.setUseMultivideoConfig(true);
+                            root.video.playSectionsModel.currentEditItem.setMultivideoConfigFile(text);
+                            root.video.playSectionsModel.currentEditItem.setUseMultivideoConfig(true);
                         }
                     }
                 }
@@ -549,14 +553,14 @@ Kirigami.ApplicationWindow {
                 text: ""
 
                 onClicked: {
-                    if (!hasCurrentEditItem())
+                    if (!root.hasCurrentEditItem())
                         return;
                     if (multivideoJsonTextField.text !== "") {
-                        openMultivideoJsonDialog.currentFolder = app.parentUrl(multivideoJsonTextField.text);
+                        openMultivideoJsonDialog.currentFolder = CPlay.parentUrl(multivideoJsonTextField.text);
                     } else {
-                        openMultivideoJsonDialog.currentFolder = app.pathToUrl(LocationSettings.cPlayMediaLocation);
+                        openMultivideoJsonDialog.currentFolder = CPlay.pathToUrl(LocationSettings.cPlayMediaLocation);
                     }
-                    openFileDialog(openMultivideoJsonDialog);
+                    root.openFileDialog(openMultivideoJsonDialog);
                 }
             }
             ToolButton {
@@ -566,9 +570,9 @@ Kirigami.ApplicationWindow {
                 text: ""
 
                 onClicked: {
-                    WindowHelpers.showWindow(multiVideoComposerWindow);
+                    WindowHelpers.showWindow(root.hostWindow.videoComposer);
                     if (multivideoJsonTextField.text !== "")
-                        multiVideoComposerWindow.openFile(multivideoJsonTextField.text);
+                        root.hostWindow.videoComposer.openFile(multivideoJsonTextField.text);
                 }
 
                 ToolTip.visible: hovered
@@ -583,8 +587,8 @@ Kirigami.ApplicationWindow {
             text: qsTr("")
 
             onCheckedChanged: {
-                if (hasCurrentEditItem()) {
-                    mpv.playSectionsModel.currentEditItem.setSaveOrientation(checked);
+                if (root.hasCurrentEditItem()) {
+                    root.video.playSectionsModel.currentEditItem.setSaveOrientation(checked);
                 }
             }
 
@@ -638,8 +642,8 @@ Kirigami.ApplicationWindow {
             text: qsTr("")
 
             onCheckedChanged: {
-                if (hasCurrentEditItem()) {
-                    mpv.playSectionsModel.currentEditItem.setSavePlanePlacement(checked);
+                if (root.hasCurrentEditItem()) {
+                    root.video.playSectionsModel.currentEditItem.setSavePlanePlacement(checked);
                 }
             }
 
@@ -667,7 +671,7 @@ Kirigami.ApplicationWindow {
             Layout.fillWidth: true
             elide: Text.ElideRight
             text: {
-                const c = mpv.fisheyeCrop;
+                const c = root.video.fisheyeCrop;
                 if (!c.enabled)
                     return qsTr("Off");
                 return qsTr("FOV %1°, yaw/pitch/roll %2°/%3°/%4°, crop %5/%6/%7/%8")
@@ -689,9 +693,9 @@ Kirigami.ApplicationWindow {
                 Layout.fillWidth: true
                 icon.name: "document-save"
                 text: qsTr("Save C-Play file")
-                enabled: hasCurrentEditItem()
+                enabled: root.hasCurrentEditItem()
 
-                onClicked: openFileDialog(saveCPlayFileDialog)
+                onClicked: root.openFileDialog(root.hostWindow.saveFileDialog)
             }
             Item {
                 Layout.columnSpan: 2

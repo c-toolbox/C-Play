@@ -5,12 +5,13 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQml.Models
 import QtQuick.Controls
 import QtQuick.Layouts
 
-import org.kde.kirigami as Kirigami
 import org.ctoolbox.cplay
 
 import "Components/WindowHelpers.js" as WindowHelpers
@@ -35,6 +36,8 @@ import "Components/WindowHelpers.js" as WindowHelpers
 Window {
     id: root
 
+    required property Actions playerActions
+
     title: qsTr("Presentation Timeline")
     width: 1100
     height: 560
@@ -43,7 +46,7 @@ Window {
     flags: Qt.Window | Qt.WindowTitleHint | Qt.WindowCloseButtonHint | Qt.WindowMinMaxButtonsHint
     color: Qt.rgba(0.12, 0.12, 0.12, 1)
 
-    readonly property var tlModel: app.slides.timelineModel
+    readonly property var tlModel: CPlay.slides.timelineModel
 
     // -----------------------------------------------------------------------
     // Layout constants
@@ -125,7 +128,7 @@ Window {
     function layoutWidth(scale, starts) {
         var x = 0;
         var end = 0;
-        for (var s = 0; s < slideInfo.length; ++s) {
+        for (let s = 0; s < slideInfo.length; ++s) {
             if (starts)
                 starts.push(x);
             x += introWidth(s, scale) + holdWidth(slideInfo[s].autoAdvanceMs, scale);
@@ -138,7 +141,7 @@ Window {
 
     function relayout() {
         slideInfo = tlModel ? tlModel.slides : [];
-        if (scrubSlide >= 0 && (scrubSlide !== app.slides.triggeredSlideIdx || !slideInfo[scrubSlide]
+        if (scrubSlide >= 0 && (scrubSlide !== CPlay.slides.triggeredSlideIdx || !slideInfo[scrubSlide]
                 || !slideInfo[scrubSlide].animated || scrubMs > slideInfo[scrubSlide].introMs))
             scrubSlide = -1;
         var xs = [];
@@ -156,7 +159,7 @@ Window {
         if (!info)
             return 0;
         var breaks = 0;
-        for (var i = 0; i < info.steps.length; ++i) {
+        for (let i = 0; i < info.steps.length; ++i) {
             if (info.steps[i] < t)
                 breaks++;
         }
@@ -179,8 +182,8 @@ Window {
             return 0;
         var local = x - slideStartX[s];
         var breaks = 0;
-        for (var i = 0; i < info.steps.length; ++i) {
-            var bx = info.steps[i] * pxPerMs + i * stepPx;
+        for (let i = 0; i < info.steps.length; ++i) {
+            let bx = info.steps[i] * pxPerMs + i * stepPx;
             if (local <= bx)
                 break;
             if (local <= bx + stepPx)
@@ -198,7 +201,7 @@ Window {
 
     // Slide whose intro or hold contains content x, -1 if none.
     function slideAtX(x) {
-        for (var s = 0; s < slideInfo.length; ++s) {
+        for (let s = 0; s < slideInfo.length; ++s) {
             if (x >= slideStartX[s] && x < slideStartX[s + 1])
                 return s;
         }
@@ -229,8 +232,8 @@ Window {
         // Find the largest scale that fits, using the same break and hold widths as the ruler.
         var lo = 0, hi = 1;
         var available = viewportWidth();
-        for (var i = 0; i < 32; ++i) {
-            var mid = (lo + hi) / 2;
+        for (let i = 0; i < 32; ++i) {
+            let mid = (lo + hi) / 2;
             if (layoutWidth(mid) <= available)
                 lo = mid;
             else
@@ -276,37 +279,37 @@ Window {
 
     // Where the live slide is: within its intro, its hold or (when it is left) its outro.
     function updatePlayhead() {
-        var t = app.slides.triggeredSlideIdx;
+        var t = CPlay.slides.triggeredSlideIdx;
         if (!visible || t < 0 || t >= slideInfo.length || slideStartX.length <= t + 1
-                || (app.slides.triggeredSlideVisibility <= 0 && !app.slides.timelineRunning(t) && !app.slides.outroRunning(t))) {
+                || (CPlay.slides.triggeredSlideVisibility <= 0 && !CPlay.slides.timelineRunning(t) && !CPlay.slides.outroRunning(t))) {
             liveSlide = -1;
             autoLeftMs = -1;
             playheadX = -1;
             return;
         }
         liveSlide = t;
-        autoLeftMs = app.slides.autoAdvanceRemainingMs();
+        autoLeftMs = CPlay.slides.autoAdvanceRemainingMs();
         var info = slideInfo[t];
         var x;
         if (info.animated) {
-            var pos = app.slides.timelinePositionMs(t);
-            if (app.slides.outroRunning(t))
+            let pos = CPlay.slides.timelinePositionMs(t);
+            if (CPlay.slides.outroRunning(t))
                 x = outroX(t, Math.max(0, pos - info.introMs));
-            else if (pos < info.introMs && (pos > 0 || app.slides.timelineRunning(t)))
+            else if (pos < info.introMs && (pos > 0 || CPlay.slides.timelineRunning(t)))
                 x = introX(t, pos);
             else if (pos <= 0)
                 x = slideStartX[t];
             else
                 x = holdPlayX(t);
         } else {
-            var vis = app.slides.triggeredSlideVisibility;
+            let vis = CPlay.slides.triggeredSlideVisibility;
             x = vis >= 100 ? holdPlayX(t) : introX(t, vis / 100 * info.introMs);
         }
         // Follow only while the playhead moves, so the view can be scrolled away from a slide on hold.
         var moved = x !== playheadX;
         playheadX = x;
         if (followCheck.checked && moved) {
-            var vw = viewportWidth();
+            let vw = viewportWidth();
             if (x < hScroll + 20 || x > hScroll + vw - 20) {
                 hScroll = x - vw / 3;
                 clampScroll();
@@ -337,9 +340,9 @@ Window {
         effectsLoader.active = false;
         effectsLoader.slideIdx = slideIdx;
         effectsLoader.layerRow = row;
+        effectsLoader.phase = phase;
         effectsLoader.active = true;
         if (effectsLoader.item) {
-            effectsLoader.item.tab = phase;
             WindowHelpers.showWindow(effectsLoader.item);
         }
     }
@@ -369,28 +372,28 @@ Window {
     function triggerSlide(s) {
         if (s < 0 || s >= slideInfo.length)
             return;
-        app.slides.selectedSlideIdx = s;
-        app.slides.slideFadeTime = PresentationSettings.fadeDurationToNextSlide;
-        app.slides.triggeredSlideIdx = s;
+        CPlay.slides.selectedSlideIdx = s;
+        CPlay.slides.slideFadeTime = PresentationSettings.fadeDurationToNextSlide;
+        CPlay.slides.triggeredSlideIdx = s;
     }
 
     function canScrub(s) {
-        return s >= 0 && s === liveSlide && s === app.slides.triggeredSlideIdx && s < slideInfo.length
-                && slideInfo[s].animated && !app.slides.timelineRunning(s) && !app.slides.outroRunning(s);
+        return s >= 0 && s === liveSlide && s === CPlay.slides.triggeredSlideIdx && s < slideInfo.length
+                && slideInfo[s].animated && !CPlay.slides.timelineRunning(s) && !CPlay.slides.outroRunning(s);
     }
 
     function scrubTo(s, x) {
         var t = Math.min(slideInfo[s].introMs, timeAtX(s, 0, x));
         scrubSlide = s;
         scrubMs = t;
-        app.slides.slide(s).applyTimelineAt(t);
+        CPlay.slides.slide(s).applyTimelineAt(t);
         hoverText = qsTr("Slide %1 at %2").arg(s + 1).arg(msText(t));
     }
 
     function playFromScrub() {
         if (!canScrub(scrubSlide))
             return;
-        app.slides.startTimelineFrom(scrubSlide, scrubMs);
+        CPlay.slides.startTimelineFrom(scrubSlide, scrubMs);
         scrubSlide = -1;
     }
 
@@ -426,7 +429,7 @@ Window {
         function onSlidesChanged() { root.relayout(); }
     }
     Connections {
-        target: app.slides
+        target: CPlay.slides
         function onTriggeredSlideChanged() {
             root.scrubSlide = -1;
             root.paintRevision++;
@@ -453,8 +456,10 @@ Window {
         id: effectsLoader
         property int slideIdx: -1
         property int layerRow: -1
+        property int phase: 0
         active: false
         sourceComponent: LayerEffectsPane {
+            tab: effectsLoader.phase
             slideIndex: effectsLoader.slideIdx
             layerFilter: effectsLoader.layerRow
             slideTimeline: slideTimelineWin
@@ -484,7 +489,7 @@ Window {
         }
         MenuItem {
             text: qsTr("Select slide")
-            onTriggered: app.slides.selectedSlideIdx = slideMenu.slide
+            onTriggered: CPlay.slides.selectedSlideIdx = slideMenu.slide
         }
         Menu {
             id: autoAdvanceMenu
@@ -778,22 +783,22 @@ Window {
 
             ToolButton {
                 icon.name: "go-previous"
-                enabled: actions.slidePreviousAction.enabled
-                onClicked: actions.slidePreviousAction.trigger()
+                enabled: root.playerActions.slidePreviousAction.enabled
+                onClicked: root.playerActions.slidePreviousAction.trigger()
                 ToolTip.visible: hovered
                 ToolTip.text: qsTr("Previous step or slide")
             }
             ToolButton {
                 icon.name: "go-next"
-                enabled: actions.slideNextAction.enabled
-                onClicked: actions.slideNextAction.trigger()
+                enabled: root.playerActions.slideNextAction.enabled
+                onClicked: root.playerActions.slideNextAction.trigger()
                 ToolTip.visible: hovered
                 ToolTip.text: qsTr("Next step or slide")
             }
             CheckBox {
                 text: qsTr("Auto-advance")
-                checked: app.slides.autoAdvanceEnabled
-                onToggled: app.slides.autoAdvanceEnabled = checked
+                checked: CPlay.slides.autoAdvanceEnabled
+                onToggled: CPlay.slides.autoAdvanceEnabled = checked
                 ToolTip.visible: hovered
                 ToolTip.text: qsTr("Slides with a hold time advance on their own (right-click a slide header to set it)")
             }
@@ -815,7 +820,7 @@ Window {
                     var t = root.liveSlide;
                     if (t < 0 || t >= root.slideInfo.length)
                         return qsTr("No live slide");
-                    var steps = app.slides.remainingAnimationSteps;
+                    var steps = CPlay.slides.remainingAnimationSteps;
                     return qsTr("Live: %1. %2").arg(t + 1).arg(root.slideInfo[t].name)
                             + (steps > 0 ? qsTr(" \u00B7 %n click(s) left", "", steps) : "")
                             + (root.autoLeftMs >= 0 ? qsTr(" \u00B7 next in %1 s").arg((root.autoLeftMs / 1000).toFixed(1)) : "");
@@ -832,14 +837,15 @@ Window {
                     { label: qsTr("Move"), color: root.colorMove }
                 ]
                 delegate: RowLayout {
+                    id: rowDelegate
                     required property var modelData
                     spacing: 3
                     Rectangle {
-                        width: 14; height: 4
-                        color: modelData.color
+                        Layout.preferredWidth: 14; Layout.preferredHeight: 4
+                        color: rowDelegate.modelData.color
                     }
                     Label {
-                        text: modelData.label
+                        text: rowDelegate.modelData.label
                         font.pointSize: 8
                         color: "#bbb"
                     }
@@ -893,12 +899,12 @@ Window {
                     var off = root.hScroll;
                     var n = root.slideInfo.length;
                     var live = root.liveSlide;
-                    var selected = app.slides.selectedSlideIdx;
+                    var selected = CPlay.slides.selectedSlideIdx;
                     ctx.font = "11px sans-serif";
-                    for (var s = 0; s < n; ++s) {
-                        var info = root.slideInfo[s];
-                        var x0 = root.slideStartX[s] - off;
-                        var x1 = root.slideStartX[s + 1] - off;
+                    for (let s = 0; s < n; ++s) {
+                        let info = root.slideInfo[s];
+                        let x0 = root.slideStartX[s] - off;
+                        let x1 = root.slideStartX[s + 1] - off;
                         if (x1 < 0 || x0 > width)
                             continue;
                         // Slide header block
@@ -909,7 +915,7 @@ Window {
                         ctx.beginPath();
                         ctx.rect(x0 + 2, 0, Math.max(0, x1 - x0 - 4), 20);
                         ctx.clip();
-                        var label = (s + 1) + ". " + info.name + (info.hasTimeline ? "  ⏱" : "")
+                        let label = (s + 1) + ". " + info.name + (info.hasTimeline ? "  ⏱" : "")
                                 + (info.autoAdvanceMs > 0 ? "  \u21A6 " + root.msText(info.autoAdvanceMs) : "")
                                 + (info.skipped ? "  " + qsTr("(skipped)") : "");
                         ctx.fillText(label, x0 + 5, 14);
@@ -920,17 +926,17 @@ Window {
                             ctx.strokeRect(x0 + 0.5, 0.5, x1 - x0 - 1, 19);
                         }
 
-                        var hx = root.holdStartX(s) - off;
+                        let hx = root.holdStartX(s) - off;
                         if (info.autoAdvanceMs > 0) {
                             // Hold to scale, then the slide advances on its own; its end can be dragged.
-                            var holdMs = root.holdDrag && root.holdDrag.slide === s ? root.holdDrag.ms : info.autoAdvanceMs;
-                            var hw = root.holdWidth(holdMs, root.pxPerMs);
-                            ctx.fillStyle = app.slides.autoAdvanceEnabled ? "#3c6a46" : "#4a4a4a";
+                            let holdMs = root.holdDrag && root.holdDrag.slide === s ? root.holdDrag.ms : info.autoAdvanceMs;
+                            let hw = root.holdWidth(holdMs, root.pxPerMs);
+                            ctx.fillStyle = CPlay.slides.autoAdvanceEnabled ? "#3c6a46" : "#4a4a4a";
                             ctx.fillRect(hx, 25, hw, 8);
                             ctx.fillStyle = "#e8e8e8";
                             ctx.fillRect(hx + hw - 3, 22, 3, 14);
                             ctx.font = "9px sans-serif";
-                            var holdLabel = "\u21A6 " + root.msText(holdMs);
+                            let holdLabel = "\u21A6 " + root.msText(holdMs);
                             if (ctx.measureText(holdLabel).width + 6 <= hw)
                                 ctx.fillText(holdLabel, hx + 3, 32);
                             ctx.font = "11px sans-serif";
@@ -939,17 +945,17 @@ Window {
                             ctx.strokeStyle = "#777";
                             ctx.lineWidth = 1;
                             ctx.beginPath();
-                            var zy = 30;
+                            let zy = 30;
                             ctx.moveTo(hx, zy);
-                            for (var z = 0; z <= 8; ++z)
+                            for (let z = 0; z <= 8; ++z)
                                 ctx.lineTo(hx + z * (x1 - hx) / 8, zy + (z % 2 === 0 ? -4 : 4));
                             ctx.stroke();
                         }
 
                         // Time ticks over the intro
-                        var stepMs = 100;
-                        var steps = [100, 250, 500, 1000, 2000, 5000, 10000, 30000, 60000];
-                        for (var k = 0; k < steps.length; ++k) {
+                        let stepMs = 100;
+                        let steps = [100, 250, 500, 1000, 2000, 5000, 10000, 30000, 60000];
+                        for (let k = 0; k < steps.length; ++k) {
                             stepMs = steps[k];
                             if (stepMs * root.pxPerMs >= 40)
                                 break;
@@ -957,8 +963,8 @@ Window {
                         ctx.strokeStyle = "#555";
                         ctx.fillStyle = "#888";
                         ctx.font = "9px sans-serif";
-                        for (var t = 0; t <= info.introMs; t += stepMs) {
-                            var tx = root.introX(s, t) - off;
+                        for (let t = 0; t <= info.introMs; t += stepMs) {
+                            let tx = root.introX(s, t) - off;
                             ctx.beginPath();
                             ctx.moveTo(tx, 22);
                             ctx.lineTo(tx, t === 0 ? root.rulerHeight : 27);
@@ -968,15 +974,15 @@ Window {
                         }
                         // On-click step markers
                         ctx.fillStyle = "#ffd060";
-                        for (var i = 0; i < info.steps.length; ++i) {
-                            var sx = root.introX(s, info.steps[i]) - off;
+                        for (let i = 0; i < info.steps.length; ++i) {
+                            let sx = root.introX(s, info.steps[i]) - off;
                             ctx.fillRect(sx, 22, root.stepPx, 6);
                         }
                         ctx.font = "11px sans-serif";
                     }
                     // Outro of the last slide, after its hold
                     if (n > 0) {
-                        var ox = root.slideStartX[n] - off;
+                        let ox = root.slideStartX[n] - off;
                         ctx.fillStyle = "#222";
                         ctx.fillRect(ox, 0, root.slideInfo[n - 1].outroMs * root.pxPerMs, 20);
                         ctx.fillStyle = "#888";
@@ -989,7 +995,7 @@ Window {
                     ctx.stroke();
                     // Scrub marker
                     if (root.scrubX >= 0) {
-                        var mx = root.scrubX - off;
+                        let mx = root.scrubX - off;
                         ctx.fillStyle = root.colorScrub;
                         ctx.beginPath();
                         ctx.moveTo(mx - 5, 21);
@@ -1011,7 +1017,7 @@ Window {
 
                     // Slide whose auto-advance hold ends at content x (within a few pixels), -1 for none.
                     function holdEndAt(cx) {
-                        for (var s = 0; s < root.slideInfo.length; ++s) {
+                        for (let s = 0; s < root.slideInfo.length; ++s) {
                             if (root.slideInfo[s].autoAdvanceMs > 0 && Math.abs(cx - root.slideStartX[s + 1]) <= 5)
                                 return s;
                         }
@@ -1036,7 +1042,7 @@ Window {
                             return;
                         }
                         if (mouse.y < 20) {
-                            app.slides.selectedSlideIdx = s;
+                            CPlay.slides.selectedSlideIdx = s;
                             return;
                         }
                         if (root.canScrub(s)) {
@@ -1069,11 +1075,11 @@ Window {
                     onPositionChanged: (mouse) => {
                         var cx = mouse.x + root.hScroll;
                         if (root.holdDrag && pressed) {
-                            var hs = root.holdDrag.slide;
+                            let hs = root.holdDrag.slide;
                             // Short holds have a minimum screen width, so use the drag distance.
-                            var pressX = root.holdDrag.pressX;
-                            var duration = root.slideInfo[hs].autoAdvanceMs + (cx - pressX) / root.pxPerMs;
-                            var ms = Math.max(100, Math.round(duration / 100) * 100);
+                            let pressX = root.holdDrag.pressX;
+                            let duration = root.slideInfo[hs].autoAdvanceMs + (cx - pressX) / root.pxPerMs;
+                            let ms = Math.max(100, Math.round(duration / 100) * 100);
                             root.holdDrag = { slide: hs, ms: ms, pressX: pressX };
                             root.hoverText = qsTr("Slide %1 advances %2 after its intro").arg(hs + 1).arg(root.msText(ms));
                             root.paintRevision++;
@@ -1144,14 +1150,14 @@ Window {
                         var cx = mx + root.hScroll;
                         var segs = segments;
                         // Keyframes first: they sit on the ends of keyframe fades.
-                        for (var i = 0; i < segs.length; ++i) {
-                            var seg = segs[i];
-                            var leaves = seg.outro.length > 0;
-                            for (var k = 0; k < seg.keyframes.length; ++k) {
-                                var kf = seg.keyframes[k];
+                        for (let i = 0; i < segs.length; ++i) {
+                            let seg = segs[i];
+                            let leaves = seg.outro.length > 0;
+                            for (let k = 0; k < seg.keyframes.length; ++k) {
+                                let kf = seg.keyframes[k];
                                 if (kf.outro && !leaves)
                                     continue;
-                                var kx = kf.outro ? root.outroX(seg.slide, kf.t) : root.introX(seg.slide, kf.t);
+                                let kx = kf.outro ? root.outroX(seg.slide, kf.t) : root.introX(seg.slide, kf.t);
                                 if (Math.abs(cx - kx) <= 6 && Math.abs(my - yOf(kf.a)) <= 6)
                                     return { type: "kf", slide: seg.slide, row: seg.row, kfIdx: kf.idx,
                                              outro: kf.outro, t: kf.t, a: kf.a };
@@ -1169,19 +1175,19 @@ Window {
                             return { type: "owner", owner: lane.ownerSlide, ownerRow: lane.model.ownerRow,
                                      last: lane.model.lastSlide, to: lane.ownerSlide };
                         // Fade ends and bodies
-                        for (var j = 0; j < segs.length; ++j) {
-                            var sg = segs[j];
-                            var ramps = [];
+                        for (let j = 0; j < segs.length; ++j) {
+                            let sg = segs[j];
+                            let ramps = [];
                             if (sg.inRamp !== undefined)
                                 ramps.push({ phase: 0, r: sg.inRamp });
                             if (sg.outRamp !== undefined)
                                 ramps.push({ phase: 1, r: sg.outRamp });
-                            for (var q = 0; q < ramps.length; ++q) {
-                                var r = ramps[q].r;
-                                var ph = ramps[q].phase;
-                                var sx = ph === 0 ? root.introX(sg.slide, r.startMs) : root.outroX(sg.slide, r.startMs);
-                                var ex = ph === 0 ? root.introX(sg.slide, r.endMs) : root.outroX(sg.slide, r.endMs);
-                                var part = "";
+                            for (let q = 0; q < ramps.length; ++q) {
+                                let r = ramps[q].r;
+                                let ph = ramps[q].phase;
+                                let sx = ph === 0 ? root.introX(sg.slide, r.startMs) : root.outroX(sg.slide, r.startMs);
+                                let ex = ph === 0 ? root.introX(sg.slide, r.endMs) : root.outroX(sg.slide, r.endMs);
+                                let part = "";
                                 if (Math.abs(cx - ex) <= 5)
                                     part = "end";
                                 else if (Math.abs(cx - sx) <= 5)
@@ -1295,8 +1301,8 @@ Window {
                         function paintHandles(ctx, off, h) {
                             var segs = lane.segments;
                             ctx.fillStyle = "rgba(255,255,255,0.75)";
-                            for (var i = 0; i < segs.length; ++i) {
-                                var sg = segs[i];
+                            for (let i = 0; i < segs.length; ++i) {
+                                let sg = segs[i];
                                 if (sg.inRamp !== undefined) {
                                     ctx.fillRect(root.introX(sg.slide, sg.inRamp.startMs) - off - 1, lane.yOf(0) - 3, 3, 6);
                                     ctx.fillRect(root.introX(sg.slide, sg.inRamp.endMs) - off - 1, lane.yOf(1) - 3, 3, 6);
@@ -1307,11 +1313,11 @@ Window {
                                 }
                             }
                             if (lane.ownerSlide >= 0) {
-                                var gx = root.slideStartX[segs[segs.length - 1].slide + 1] - off;
+                                let gx = root.slideStartX[segs[segs.length - 1].slide + 1] - off;
                                 ctx.fillStyle = "rgba(255,255,255,0.45)";
                                 ctx.fillRect(gx - 10, 6, 2, h - 16);
                                 ctx.fillRect(gx - 6, 6, 2, h - 16);
-                                var ox = root.slideStartX[lane.ownerSlide] - off;
+                                let ox = root.slideStartX[lane.ownerSlide] - off;
                                 ctx.fillRect(ox + 5, 4, 2, h / 2 - 6);
                                 ctx.fillRect(ox + 9, 4, 2, h / 2 - 6);
                             }
@@ -1326,9 +1332,9 @@ Window {
                             ctx.lineWidth = 2;
                             ctx.font = "9px sans-serif";
                             if (hit.type === "ramp") {
-                                var xs = (hit.phase === 0 ? root.introX(hit.slide, d.start) : root.outroX(hit.slide, d.start)) - off;
-                                var xe = (hit.phase === 0 ? root.introX(hit.slide, d.end) : root.outroX(hit.slide, d.end)) - off;
-                                var a0 = hit.phase === 0 ? 0 : 1;
+                                let xs = (hit.phase === 0 ? root.introX(hit.slide, d.start) : root.outroX(hit.slide, d.start)) - off;
+                                let xe = (hit.phase === 0 ? root.introX(hit.slide, d.end) : root.outroX(hit.slide, d.end)) - off;
+                                let a0 = hit.phase === 0 ? 0 : 1;
                                 ctx.beginPath();
                                 ctx.moveTo(xs, lane.yOf(a0));
                                 ctx.lineTo(xe, lane.yOf(1 - a0));
@@ -1338,8 +1344,8 @@ Window {
                                 ctx.fillStyle = "#ffffff";
                                 ctx.fillText(root.msText(d.start) + " \u2013 " + root.msText(d.end), xe + 4, 10);
                             } else if (hit.type === "kf") {
-                                var kx = (hit.outro ? root.outroX(hit.slide, d.t) : root.introX(hit.slide, d.t)) - off;
-                                var ky = lane.yOf(d.a);
+                                let kx = (hit.outro ? root.outroX(hit.slide, d.t) : root.introX(hit.slide, d.t)) - off;
+                                let ky = lane.yOf(d.a);
                                 ctx.beginPath();
                                 ctx.moveTo(kx, ky - 5);
                                 ctx.lineTo(kx + 5, ky);
@@ -1349,16 +1355,16 @@ Window {
                                 ctx.fill();
                                 ctx.fillText(root.msText(d.t) + ", " + Math.round(d.a * 100) + "%", kx + 7, 10);
                             } else if (hit.type === "span") {
-                                var x0 = root.slideStartX[hit.owner] - off;
-                                var x1 = root.slideStartX[d.last + 1] - off;
+                                let x0 = root.slideStartX[hit.owner] - off;
+                                let x1 = root.slideStartX[d.last + 1] - off;
                                 ctx.fillStyle = "rgba(255,255,255,0.15)";
                                 ctx.fillRect(x0, 2, x1 - x0, h - 4);
                                 ctx.strokeRect(x0, 2, x1 - x0, h - 4);
                                 ctx.fillStyle = "#ffffff";
                                 ctx.fillText(qsTr("up to slide %1").arg(d.last + 1), x1 + 4, 10);
                             } else if (hit.type === "owner") {
-                                var ox0 = root.slideStartX[d.to] - off;
-                                var ox1 = root.slideStartX[Math.max(d.to, hit.last) + 1] - off;
+                                let ox0 = root.slideStartX[d.to] - off;
+                                let ox1 = root.slideStartX[Math.max(d.to, hit.last) + 1] - off;
                                 ctx.fillStyle = "rgba(255,255,255,0.15)";
                                 ctx.fillRect(ox0, 2, ox1 - ox0, h - 4);
                                 ctx.strokeRect(ox0, 2, ox1 - ox0, h - 4);
@@ -1370,9 +1376,9 @@ Window {
                         function paintLane(ctx, off, w, h, n) {
 
                             // Background: alternating slides, holds slightly darker
-                            for (var s = 0; s < n; ++s) {
-                                var x0 = root.slideStartX[s] - off;
-                                var x1 = root.slideStartX[s + 1] - off;
+                            for (let s = 0; s < n; ++s) {
+                                let x0 = root.slideStartX[s] - off;
+                                let x1 = root.slideStartX[s + 1] - off;
                                 if (x1 < 0 || x0 > w)
                                     continue;
                                 ctx.fillStyle = s % 2 === 0 ? "#1d1d1d" : "#222222";
@@ -1411,12 +1417,12 @@ Window {
                             var pts = [];
                             var introRanges = [];
                             var outroRange = null;
-                            for (var i = 0; i < segs.length; ++i) {
-                                var seg = segs[i];
-                                var sl = seg.slide;
-                                var startIdx = pts.length;
-                                var lastA = 1;
-                                for (var p = 0; p < seg.intro.length; ++p) {
+                            for (let i = 0; i < segs.length; ++i) {
+                                let seg = segs[i];
+                                let sl = seg.slide;
+                                let startIdx = pts.length;
+                                let lastA = 1;
+                                for (let p = 0; p < seg.intro.length; ++p) {
                                     pts.push({ x: root.introX(sl, seg.intro[p].t) - off, a: seg.intro[p].a });
                                     lastA = seg.intro[p].a;
                                 }
@@ -1424,8 +1430,8 @@ Window {
                                 // Hold until the slide is left
                                 pts.push({ x: root.slideStartX[sl + 1] - off, a: lastA });
                                 if (seg.outro.length > 0) {
-                                    var oStart = pts.length;
-                                    for (var q = 0; q < seg.outro.length; ++q)
+                                    let oStart = pts.length;
+                                    for (let q = 0; q < seg.outro.length; ++q)
                                         pts.push({ x: root.outroX(sl, seg.outro[q].t) - off, a: seg.outro[q].a });
                                     outroRange = { from: oStart, to: pts.length - 1, src: seg.outSource };
                                 }
@@ -1437,7 +1443,7 @@ Window {
                             ctx.fillStyle = root.cssColor(lane.baseColor, 0.55);
                             ctx.beginPath();
                             ctx.moveTo(pts[0].x, bottom);
-                            for (var j = 0; j < pts.length; ++j)
+                            for (let j = 0; j < pts.length; ++j)
                                 ctx.lineTo(pts[j].x, yOf(pts[j].a));
                             ctx.lineTo(pts[pts.length - 1].x, bottom);
                             ctx.closePath();
@@ -1448,7 +1454,7 @@ Window {
                             ctx.strokeStyle = root.cssColor(lane.baseColor, 1);
                             ctx.beginPath();
                             ctx.moveTo(pts[0].x, yOf(pts[0].a));
-                            for (var m = 1; m < pts.length; ++m)
+                            for (let m = 1; m < pts.length; ++m)
                                 ctx.lineTo(pts[m].x, yOf(pts[m].a));
                             ctx.stroke();
 
@@ -1463,28 +1469,28 @@ Window {
                                     ctx.setLineDash([4, 3]);
                                 ctx.beginPath();
                                 ctx.moveTo(pts[r.from].x, yOf(pts[r.from].a));
-                                for (var k = r.from + 1; k <= r.to; ++k)
+                                for (let k = r.from + 1; k <= r.to; ++k)
                                     ctx.lineTo(pts[k].x, yOf(pts[k].a));
                                 ctx.stroke();
                                 if (dashed)
                                     ctx.setLineDash([]);
                             }
-                            for (var r = 0; r < introRanges.length; ++r)
+                            for (let r = 0; r < introRanges.length; ++r)
                                 strokeRange(introRanges[r]);
                             strokeRange(outroRange);
 
                             // Effects as blocks along the bottom, keyframes as diamonds
                             ctx.font = "8px sans-serif";
-                            for (var e = 0; e < segs.length; ++e) {
-                                var sg = segs[e];
-                                var leaves = sg.outro.length > 0;
-                                for (var f = 0; f < sg.effects.length; ++f) {
-                                    var eff = sg.effects[f];
+                            for (let e = 0; e < segs.length; ++e) {
+                                let sg = segs[e];
+                                let leaves = sg.outro.length > 0;
+                                for (let f = 0; f < sg.effects.length; ++f) {
+                                    let eff = sg.effects[f];
                                     // Exits of a layer that continues do not play.
                                     if (eff.phase === 1 && !leaves)
                                         continue;
-                                    var ex0 = eff.phase === 0 ? root.introX(sg.slide, eff.startMs) : root.outroX(sg.slide, eff.startMs);
-                                    var ex1 = eff.phase === 0 ? root.introX(sg.slide, eff.endMs) : root.outroX(sg.slide, eff.endMs);
+                                    let ex0 = eff.phase === 0 ? root.introX(sg.slide, eff.startMs) : root.outroX(sg.slide, eff.startMs);
+                                    let ex1 = eff.phase === 0 ? root.introX(sg.slide, eff.endMs) : root.outroX(sg.slide, eff.endMs);
                                     ex0 -= off;
                                     ex1 -= off;
                                     if (ex1 < 0 || ex0 > w)
@@ -1497,12 +1503,12 @@ Window {
                                     }
                                 }
                                 ctx.fillStyle = root.colorKeyframes;
-                                for (var g = 0; g < sg.keyframes.length; ++g) {
-                                    var kf = sg.keyframes[g];
+                                for (let g = 0; g < sg.keyframes.length; ++g) {
+                                    let kf = sg.keyframes[g];
                                     if (kf.outro && !leaves)
                                         continue;
-                                    var kx = (kf.outro ? root.outroX(sg.slide, kf.t) : root.introX(sg.slide, kf.t)) - off;
-                                    var ky = yOf(kf.a);
+                                    let kx = (kf.outro ? root.outroX(sg.slide, kf.t) : root.introX(sg.slide, kf.t)) - off;
+                                    let ky = yOf(kf.a);
                                     ctx.beginPath();
                                     ctx.moveTo(kx, ky - 4);
                                     ctx.lineTo(kx + 4, ky);
@@ -1531,13 +1537,13 @@ Window {
                                 }
                                 var segs = lane.segments;
                                 var s = root.slideAtX(cx);
-                                for (var i = 0; segs && i < segs.length; ++i) {
-                                    var seg = segs[i];
+                                for (let i = 0; segs && i < segs.length; ++i) {
+                                    let seg = segs[i];
                                     // The outro of the last slide reaches into the next slide's intro.
-                                    var outroEnd = seg.outro.length > 0
+                                    let outroEnd = seg.outro.length > 0
                                             ? root.outroX(seg.slide, seg.outro[seg.outro.length - 1].t) : -1;
                                     if (seg.slide === s || (cx >= root.slideStartX[seg.slide + 1] && cx <= outroEnd)) {
-                                        var text = qsTr("%1 – slide %2: ").arg(title).arg(seg.slide + 1);
+                                        let text = qsTr("%1 – slide %2: ").arg(title).arg(seg.slide + 1);
                                         text += seg.inSource === "carried" ? qsTr("already visible")
                                                                           : qsTr("fades in by %1").arg(root.sourceText(seg.inSource));
                                         if (seg.outro.length > 0)
@@ -1593,16 +1599,16 @@ Window {
                             onPositionChanged: (mouse) => {
                                 var cx = mouse.x + root.hScroll;
                                 if (lane.dragged) {
-                                    var d = root.drag;
-                                    var h = d.hit;
+                                    let d = root.drag;
+                                    let h = d.hit;
                                     if (h.type === "ramp") {
-                                        var t = root.timeAtX(h.slide, h.phase, cx);
+                                        let t = root.timeAtX(h.slide, h.phase, cx);
                                         if (h.part === "start") {
                                             d.start = Math.min(t, d.end - 10);
                                         } else if (h.part === "end") {
                                             d.end = Math.max(t, d.start + 10);
                                         } else {
-                                            var len = h.endMs - h.startMs;
+                                            let len = h.endMs - h.startMs;
                                             d.start = Math.max(0, h.startMs + t - d.pressMs);
                                             d.end = d.start + len;
                                         }
@@ -1613,15 +1619,15 @@ Window {
                                         d.a = lane.alphaAt(mouse.y);
                                         root.hoverText = qsTr("Keyframe: %1, %2%").arg(root.msText(d.t)).arg(Math.round(d.a * 100));
                                     } else if (h.type === "span") {
-                                        var n = root.slideInfo.length;
-                                        var s = root.slideAtX(cx);
+                                        let n = root.slideInfo.length;
+                                        let s = root.slideAtX(cx);
                                         if (s < 0)
                                             s = cx >= root.slideStartX[n] ? n - 1 : h.owner;
                                         d.last = Math.max(h.owner, Math.min(n - 1, s));
                                         root.hoverText = qsTr("Visible in slides %1\u2013%2").arg(h.owner + 1).arg(d.last + 1);
                                     } else if (h.type === "owner") {
-                                        var on = root.slideInfo.length;
-                                        var os = root.slideAtX(cx);
+                                        let on = root.slideInfo.length;
+                                        let os = root.slideAtX(cx);
                                         if (os < 0)
                                             os = cx >= root.slideStartX[on] ? on - 1 : 0;
                                         d.to = os;

@@ -24,7 +24,6 @@ RowLayout {
         value: root.value
         wheelEnabled: true
 
-        Component.onCompleted: background.activeControl = ""
         onValueChanged: root.sliderValueChanged(value.toFixed(0))
 
         MouseArea {

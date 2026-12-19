@@ -6,19 +6,24 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
-import QtQuick.Layouts
 import QtQuick.Controls
 import org.kde.kirigami as Kirigami
 
 Kirigami.Page {
+    id: root
+
+    required property SettingsEditor editor
+
     bottomPadding: 0
     leftPadding: 0
     padding: 0
     rightPadding: 0
     topPadding: 0
 
-    Component.onCompleted: applicationWindow().pageStack.columnView.columnWidth = 250
+    Component.onCompleted: root.editor.pageStack.columnView.columnWidth = 250
 
     Loader {
         asynchronous: true
@@ -99,6 +104,11 @@ Kirigami.Page {
         model: settingsPagesModel
 
         delegate: ItemDelegate {
+            required property int index
+            required property string iconName
+            required property string name
+            required property string page
+
             icon.name: iconName
             text: qsTr(name)
             width: settingsPagesList.width
@@ -106,7 +116,7 @@ Kirigami.Page {
  
             onClicked: {
                 settingsPagesList.currentIndex = index
-                const pageStack = applicationWindow().pageStack;
+                const pageStack = root.editor.pageStack;
                 pageStack.removePage(1);
                 if (settingsPagesList.settingsPage) {
                     settingsPagesList.settingsPage.destroy();
@@ -114,12 +124,12 @@ Kirigami.Page {
                 }
                 // Create the page with a visual parent; pages pushed by URL are created
                 // parentless, which Qt reports as "not placed in the graphics scene".
-                const component = Qt.createComponent(`${settingsPagesModel.pagePath}/${model.page}`);
+                const component = Qt.createComponent(`${settingsPagesModel.pagePath}/${page}`);
                 if (component.status !== Component.Ready) {
                     console.warn(component.errorString());
                     return;
                 }
-                settingsPagesList.settingsPage = component.createObject(pageStack, { visible: false });
+                settingsPagesList.settingsPage = component.createObject(pageStack, { visible: false, hostWindow: root.editor.hostWindow });
                 pageStack.push(settingsPagesList.settingsPage);
             }
         }

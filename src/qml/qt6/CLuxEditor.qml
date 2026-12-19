@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Window
 import QtQuick.Layouts
@@ -14,13 +16,15 @@ import org.ctoolbox.cplay
 Kirigami.ApplicationWindow {
     id: root
 
+    required property Main hostWindow
+
     color: Kirigami.Theme.alternateBackgroundColor
     height: 600
     title: qsTr("C-Lux Editor")
     visible: false
     width: 1100
 
-    readonly property var client: app.cluxClient
+    readonly property var client: CPlay.cluxClient
 
     // Live-mode operator commands (blackout, half light) only work while connected and in
     // live mode; preview mode is read-only with respect to the server, so they stay
@@ -77,8 +81,8 @@ Kirigami.ApplicationWindow {
             // Center over the main application window. From this nested component "window" is
             // that outer window, not this one. The top edge is clamped so a dialog taller than
             // the main window never rises above its top corner.
-            x = window.x + (window.width - width) / 2;
-            y = Math.max(window.y, window.y + (window.height - height) / 2);
+            x = root.hostWindow.x + (root.hostWindow.width - width) / 2;
+            y = Math.max(root.hostWindow.y, root.hostWindow.y + (root.hostWindow.height - height) / 2);
         }
     }
 
@@ -96,9 +100,9 @@ Kirigami.ApplicationWindow {
     function addSceneToSlide(sceneName, action) {
         var url = client.serverUrl + "/api/scenes/" + encodeURIComponent(sceneName) + "/" + action;
         var title = "C-Lux: " + sceneName + " (" + action + ")";
-        var idx = app.slides.selected.addRestLayer(title, url, 1, "", false);
+        var idx = CPlay.slides.selected.addRestLayer(title, url, 1, "", false);
         if (idx >= 0) {
-            showStatus(qsTr("Added REST layer to %1").arg(app.slides.getSlidesName()), false);
+            showStatus(qsTr("Added REST layer to %1").arg(CPlay.slides.getSlidesName()), false);
         } else {
             showStatus(qsTr("Failed to add the REST layer"), true);
         }
@@ -107,7 +111,7 @@ Kirigami.ApplicationWindow {
     // The full name C-Play's own NDI output is known by ("<machine> (C-Play)"); empty while
     // it is not sending or when this build has no NDI support.
     function cplayNdiName() {
-        return (ndiSender && ndiSender.available) ? ndiSender.ndiName : "";
+        return (CPlay.ndiSender && CPlay.ndiSender.available) ? CPlay.ndiSender.ndiName : "";
     }
 
     // Picks the default source after a refresh that followed "turn on": C-Play's own output
@@ -116,7 +120,7 @@ Kirigami.ApplicationWindow {
     // pattern's source and picks the sender up when it appears on the network.
     function applyNdiDefault() {
         var names = [];
-        for (var i = 0; i < root.client.ndiSources.length; ++i)
+        for (let i = 0; i < root.client.ndiSources.length; ++i)
             names.push(root.client.ndiSources[i].name);
 
         var own = cplayNdiName();
@@ -157,12 +161,12 @@ Kirigami.ApplicationWindow {
             // The switch was just turned on and its discovery run has answered.
             root.ndiAwaitingDefault = false;
             if (root.client.ndiPattern === "") {
-                showStatus(root.ndiStatusText, true);
+                root.showStatus(root.ndiStatusText, true);
                 root.setNdiSwitch(false);
                 return;
             }
             if (!root.client.ndiSupported) {
-                showStatus(root.client.ndiReason !== "" ? root.client.ndiReason
+                root.showStatus(root.client.ndiReason !== "" ? root.client.ndiReason
                                                         : qsTr("NDI is not available on the server"), true);
                 root.setNdiSwitch(false);
                 return;
@@ -185,7 +189,7 @@ Kirigami.ApplicationWindow {
                 root.setNdiSwitch(hasSource);
 
             var names = [];
-            for (var i = 0; i < root.client.ndiSources.length; ++i)
+            for (let i = 0; i < root.client.ndiSources.length; ++i)
                 names.push(root.client.ndiSources[i].name);
             // -1 when the assigned source is not in the discovered list yet (C-Play's own
             // name before discovery has seen it, or none at all), so the combo never shows
@@ -214,8 +218,8 @@ Kirigami.ApplicationWindow {
             spacing: 8
 
             Rectangle {
-                width: 10
-                height: 10
+                Layout.preferredWidth: 10
+                Layout.preferredHeight: 10
                 radius: 5
                 color: root.client.connected ? "#2ecc40" : Kirigami.Theme.disabledTextColor
             }
@@ -234,7 +238,7 @@ Kirigami.ApplicationWindow {
                 text: root.client.connected ? qsTr("Disconnect") : qsTr("Connect")
                 icon.name: root.client.connected ? "network-offline" : "network-workgroup"
                 onClicked: {
-                    showStatus("");
+                    root.showStatus("");
                     var url = serverField.text.trim();
                     // Assigning serverUrl calls setServerUrl(), which persists it to data/clux-server.json.
                     root.client.serverUrl = url;
@@ -256,7 +260,7 @@ Kirigami.ApplicationWindow {
                 enabled: root.client.connected
                 checked: root.client.liveMode
                 onToggled: {
-                    showStatus("");
+                    root.showStatus("");
                     root.client.liveMode = checked;
                 }
             }
@@ -268,11 +272,11 @@ Kirigami.ApplicationWindow {
 
             // Toggle for the live light-color overlay in the 3D view (not persisted; the state at
             // launch comes from UserInterfaceSettings.cluxShowIn3DViewAtStartup). Drives
-            // app.cluxPreviewVisible, which main.qml binds to.
+            // CPlay.cluxPreviewVisible, which main.qml binds to.
             Label { text: qsTr("Show in 3D view") }
             Switch {
-                checked: app.cluxPreviewVisible
-                onToggled: app.cluxPreviewVisible = checked
+                checked: CPlay.cluxPreviewVisible
+                onToggled: CPlay.cluxPreviewVisible = checked
             }
 
             // Startup behaviour, persisted in UserInterfaceSettings (cplay.conf) and consumed by
@@ -338,7 +342,7 @@ Kirigami.ApplicationWindow {
             Button {
                 text: qsTr("Log in")
                 onClicked: {
-                    showStatus("");
+                    root.showStatus("");
                     root.client.login(passwordField.text);
                     passwordField.clear();
                 }
@@ -355,7 +359,7 @@ Kirigami.ApplicationWindow {
 
             // Scenes and the work light.
             ColumnLayout {
-                width: 340
+                Layout.preferredWidth: 340
                 spacing: 8
 
                 GroupBox {
@@ -380,7 +384,7 @@ Kirigami.ApplicationWindow {
                                 enabled: root.client.connected && !root.client.liveMode
                                          && root.client.pendingChanges === 0
                                 onClicked: {
-                                    showStatus("");
+                                    root.showStatus("");
                                     root.client.refreshScenes();
                                 }
                             }
@@ -395,25 +399,27 @@ Kirigami.ApplicationWindow {
                             boundsBehavior: Flickable.StopAtBounds
 
                             delegate: RowLayout {
+                                id: sourceRow
+                                required property var modelData
                                 width: sceneList.width
                                 spacing: 4
 
                                 CheckBox {
-                                    text: modelData.name
-                                    checked: root.client.appliedScenes.indexOf(modelData.name) >= 0
+                                    text: sourceRow.modelData.name
+                                    checked: root.client.appliedScenes.indexOf(sourceRow.modelData.name) >= 0
                                     enabled: root.canEditLook
                                     // The QQC2 toggled() signal carries no parameters, so the toggle
                                     // direction is read from the checked property.
                                     onToggled: {
-                                        showStatus("");
+                                        root.showStatus("");
                                         if (checked)
-                                            root.client.applyScene(modelData.name);
+                                            root.client.applyScene(sourceRow.modelData.name);
                                         else
-                                            root.client.unapplyScene(modelData.name);
+                                            root.client.unapplyScene(sourceRow.modelData.name);
                                     }
                                 }
                                 Label {
-                                    text: "(" + modelData.patternCount + ")"
+                                    text: "(" + sourceRow.modelData.patternCount + ")"
                                     color: Kirigami.Theme.disabledTextColor
                                 }
 
@@ -424,8 +430,8 @@ Kirigami.ApplicationWindow {
                                     flat: true
                                     enabled: root.canEditLook
                                     onClicked: {
-                                        showStatus("");
-                                        root.client.replaceWithScene(modelData.name);
+                                        root.showStatus("");
+                                        root.client.replaceWithScene(sourceRow.modelData.name);
                                     }
                                 }
                                 ToolButton {
@@ -437,15 +443,15 @@ Kirigami.ApplicationWindow {
                                         id: slideMenu
                                         MenuItem {
                                             text: qsTr("Apply on slide start")
-                                            onTriggered: root.addSceneToSlide(modelData.name, "apply")
+                                            onTriggered: root.addSceneToSlide(sourceRow.modelData.name, "apply")
                                         }
                                         MenuItem {
                                             text: qsTr("Unapply on slide start")
-                                            onTriggered: root.addSceneToSlide(modelData.name, "unapply")
+                                            onTriggered: root.addSceneToSlide(sourceRow.modelData.name, "unapply")
                                         }
                                         MenuItem {
                                             text: qsTr("Replace with scene on slide start")
-                                            onTriggered: root.addSceneToSlide(modelData.name, "replace")
+                                            onTriggered: root.addSceneToSlide(sourceRow.modelData.name, "replace")
                                         }
                                     }
                                 }
@@ -498,7 +504,7 @@ Kirigami.ApplicationWindow {
                         Button {
                             text: qsTr("Apply work light")
                             onClicked: {
-                                showStatus("");
+                                root.showStatus("");
                                 root.client.setSolidColor(spinR.value, spinG.value,
                                                            spinB.value, solidCheck.checked);
                             }
@@ -530,7 +536,7 @@ Kirigami.ApplicationWindow {
                                 enabled: count > 1
                                 displayText: count > 0 ? currentText : qsTr("None running")
                                 onActivated: function(index) {
-                                    showStatus("");
+                                    root.showStatus("");
                                     root.client.ndiPattern = root.client.videoPatterns[index];
                                 }
                             }
@@ -547,7 +553,7 @@ Kirigami.ApplicationWindow {
                                 onToggled: {
                                     if (root.ndiSyncingSwitch)
                                         return;   // programmatic server-state sync, not the user
-                                    showStatus("");
+                                    root.showStatus("");
                                     if (checked) {
                                         // Refresh discovery first and pick the default from
                                         // that single update; see applyNdiDefault(). Offline
@@ -573,7 +579,7 @@ Kirigami.ApplicationWindow {
                                 icon.name: "view-refresh"
                                 enabled: root.client.connected && ndiSwitch.checked && !root.client.liveMode
                                 onClicked: {
-                                    showStatus("");
+                                    root.showStatus("");
                                     root.client.refreshNdi();
                                 }
                             }
@@ -593,7 +599,7 @@ Kirigami.ApplicationWindow {
                                          : root.client.ndiSource
                             enabled: root.client.connected && root.canEditLook && ndiSwitch.checked
                             onActivated: function(index) {
-                                showStatus("");
+                                root.showStatus("");
                                 var src = root.client.ndiSources[index];
                                 if (src !== undefined)
                                     root.client.setNdiSource(src.name);
@@ -623,7 +629,7 @@ Kirigami.ApplicationWindow {
                                 // nothing changed.
                                 onPressedChanged: {
                                     if (!pressed) {
-                                        showStatus("");
+                                        root.showStatus("");
                                         if (Math.abs(value - root.client.ndiRingWidth) > 0.0005)
                                             root.client.setNdiRingWidth(value);
                                     }
@@ -644,7 +650,7 @@ Kirigami.ApplicationWindow {
 
             // Patterns.
             ColumnLayout {
-                width: 340
+                Layout.preferredWidth: 340
                 spacing: 8
 
                 GroupBox {
@@ -664,7 +670,7 @@ Kirigami.ApplicationWindow {
                                 icon.name: "edit-clear-all"
                                 enabled: root.canEditLook
                                 onClicked: {
-                                    showStatus("");
+                                    root.showStatus("");
                                     root.client.clearPatterns();
                                 }
                             }
@@ -679,24 +685,26 @@ Kirigami.ApplicationWindow {
                             boundsBehavior: Flickable.StopAtBounds
 
                             delegate: RowLayout {
+                                id: channelRow
+                                required property var modelData
                                 width: patternList.width
                                 spacing: 4
 
                                 // A pattern a running scene timeline switches cannot be
                                 // toggled by hand (the server refuses it).
                                 readonly property bool timed:
-                                    root.client.timedPatterns.indexOf(modelData.name) >= 0
+                                    root.client.timedPatterns.indexOf(channelRow.modelData.name) >= 0
 
                                 Switch {
-                                    checked: modelData.enabled
+                                    checked: channelRow.modelData.enabled
                                     enabled: root.canEditLook && !parent.timed
                                     onToggled: {
-                                        showStatus("");
-                                        root.client.setPatternEnabled(modelData.name, checked);
+                                        root.showStatus("");
+                                        root.client.setPatternEnabled(channelRow.modelData.name, checked);
                                     }
                                 }
                                 Label {
-                                    text: modelData.name
+                                    text: channelRow.modelData.name
                                     elide: Text.ElideRight
                                     Layout.fillWidth: true
                                 }
@@ -709,7 +717,7 @@ Kirigami.ApplicationWindow {
                                     HoverHandler { id: timedHover }
                                 }
                                 Label {
-                                    text: "(" + modelData.type + ")"
+                                    text: "(" + channelRow.modelData.type + ")"
                                     color: Kirigami.Theme.disabledTextColor
                                 }
                             }
@@ -740,7 +748,7 @@ Kirigami.ApplicationWindow {
                 checked: root.client.blackout
                 enabled: root.canControl
                 onToggled: {
-                    showStatus("");
+                    root.showStatus("");
                     root.client.setBlackout(checked);
                 }
             }
@@ -750,7 +758,7 @@ Kirigami.ApplicationWindow {
                 checked: root.client.halfLight
                 enabled: root.canControl
                 onToggled: {
-                    showStatus("");
+                    root.showStatus("");
                     root.client.setHalfLight(checked);
                 }
             }

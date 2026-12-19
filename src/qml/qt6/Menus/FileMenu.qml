@@ -4,6 +4,9 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+pragma ComponentBehavior: Bound
+
+import org.ctoolbox.cplay
 import QtQml.Models
 import QtQuick
 import QtQuick.Controls
@@ -12,15 +15,17 @@ import "../Components/WindowHelpers.js" as WindowHelpers
 Menu {
     id: root
 
+    required property Main hostWindow
+
     title: qsTr("&File")
 
     onOpened: {
-        recentMediaFilesMenuInstantiator.model = mpv.recentMediaFiles;
-        recentPlaylistsMenuInstantiator.model = mpv.recentPlaylists;
+        recentMediaFilesMenuInstantiator.model = root.hostWindow.video.recentMediaFiles;
+        recentPlaylistsMenuInstantiator.model = root.hostWindow.video.recentPlaylists;
     }
 
     MenuItem {
-        action: actions["openAction"]
+        action: root.hostWindow.playerActions["openAction"]
     }
     Menu {
         id: recentMediaFilesMenu
@@ -31,12 +36,14 @@ Menu {
         Instantiator {
             id: recentMediaFilesMenuInstantiator
 
-            model: mpv.recentMediaFiles;
+            model: root.hostWindow.video.recentMediaFiles;
 
             delegate: MenuItem {
-                text: modelData
+                id: mediaItem
+                required property var modelData
+                text: mediaItem.modelData
 
-                onTriggered: window.openRecentMediaFile(modelData)
+                onTriggered: root.hostWindow.openRecentMediaFile(mediaItem.modelData)
             }
 
             onObjectAdded: function(index, object) {
@@ -48,15 +55,15 @@ Menu {
         }
         Connections {
             function onRecentMediaFilesChanged() {
-                recentMediaFilesMenuInstantiator.model = mpv.recentMediaFiles;
+                recentMediaFilesMenuInstantiator.model = root.hostWindow.video.recentMediaFiles;
             }
 
-            target: mpv
+            target: root.hostWindow.video
         }
         MenuSeparator {
         }
         MenuItem {
-            action: actions["clearRecentMediaFilesAction"]
+            action: root.hostWindow.playerActions["clearRecentMediaFilesAction"]
         }
     }
     Menu {
@@ -68,14 +75,16 @@ Menu {
         Instantiator {
             id: recentPlaylistsMenuInstantiator
 
-            model: mpv.recentPlaylists;
+            model: root.hostWindow.video.recentPlaylists;
 
             delegate: MenuItem {
-                text: modelData
+                id: playlistItem
+                required property var modelData
+                text: playlistItem.modelData
 
                 onTriggered: {
-                    loadNotice.expect(modelData);
-                    mpv.loadFile(modelData);
+                    root.hostWindow.loadingNotice.expect(playlistItem.modelData);
+                    root.hostWindow.video.loadFile(playlistItem.modelData);
                 }
             }
 
@@ -88,15 +97,15 @@ Menu {
         }
         Connections {
             function onRecentPlaylistsChanged() {
-                recentPlaylistsMenuInstantiator.model = mpv.recentPlaylists;
+                recentPlaylistsMenuInstantiator.model = root.hostWindow.video.recentPlaylists;
             }
 
-            target: mpv
+            target: root.hostWindow.video
         }
         MenuSeparator {
         }
         MenuItem {
-            action: actions["clearRecentPlaylistsAction"]
+            action: root.hostWindow.playerActions["clearRecentPlaylistsAction"]
         }
     }
 
@@ -109,14 +118,16 @@ Menu {
         Instantiator {
             id: recentPresentationsMenuInstantiator
 
-            model: app.slides.recentPresentations;
+            model: CPlay.slides.recentPresentations;
 
             delegate: MenuItem {
-                text: modelData
+                id: presentationItem
+                required property var modelData
+                text: presentationItem.modelData
 
                 onTriggered: {
-                    slides.presentationToLoad = modelData;
-                    slides.openCPlayPresentation();
+                    root.hostWindow.slidesPanel.presentationToLoad = presentationItem.modelData;
+                    root.hostWindow.slidesPanel.openCPlayPresentation();
                 }
             }
 
@@ -129,15 +140,15 @@ Menu {
         }
         Connections {
             function onRecentPresentationsChanged() {
-                recentPresentationsMenuInstantiator.model = app.slides.recentPresentations;
+                recentPresentationsMenuInstantiator.model = CPlay.slides.recentPresentations;
             }
 
-            target: app.slides
+            target: CPlay.slides
         }
         MenuSeparator {
         }
         MenuItem {
-            action: actions["clearRecentPresentationsAction"]
+            action: root.hostWindow.playerActions["clearRecentPresentationsAction"]
         }
     }
 
@@ -149,9 +160,9 @@ Menu {
         title: qsTr("Open Autosaved")
         icon.name: "document-save"
 
-        // app.autosavedFiles() grouped by type, each group under a heading.
+        // CPlay.autosavedFiles() grouped by type, each group under a heading.
         function autosavedFilesModel() {
-            const files = app.autosavedFiles();
+            const files = CPlay.autosavedFiles();
             if (files.length === 0)
                 return [{ heading: true, text: qsTr("No autosaved files") }];
             const headings = { "cplaypres": qsTr("Presentations"), "cplaylist": qsTr("Playlists"), "cplayfile": qsTr("C-Play Files") };
@@ -175,18 +186,20 @@ Menu {
             model: []
 
             delegate: MenuItem {
-                text: modelData.text
-                enabled: !modelData.heading
-                font.bold: modelData.heading
+                id: recentItem
+                required property var modelData
+                text: recentItem.modelData.text
+                enabled: !recentItem.modelData.heading
+                font.bold: recentItem.modelData.heading
 
                 onTriggered: {
-                    if (modelData.type === "cplaypres") {
-                        slides.presentationToLoad = modelData.path;
-                        slides.openCPlayPresentation();
+                    if (recentItem.modelData.type === "cplaypres") {
+                        root.hostWindow.slidesPanel.presentationToLoad = recentItem.modelData.path;
+                        root.hostWindow.slidesPanel.openCPlayPresentation();
                     }
                     else {
-                        loadNotice.expect(modelData.path);
-                        mpv.loadFile(modelData.path);
+                        root.hostWindow.loadingNotice.expect(recentItem.modelData.path);
+                        root.hostWindow.video.loadFile(recentItem.modelData.path);
                     }
                 }
             }
@@ -205,7 +218,7 @@ Menu {
             icon.name: "edit-clear-history"
 
             onTriggered: {
-                app.clearAutosavedFiles();
+                CPlay.clearAutosavedFiles();
                 autosavedFilesMenuInstantiator.model = [];
             }
         }
@@ -214,18 +227,18 @@ Menu {
     MenuSeparator {
     }
     MenuItem {
-        action: actions["saveAsCPlayFileAction"]
+        action: root.hostWindow.playerActions["saveAsCPlayFileAction"]
     }
     MenuItem {
         text: qsTr("Multi-Video Composer...")
         icon.name: "view-split-left-right"
-        onTriggered: WindowHelpers.showWindow(multiVideoComposerWindow)
+        onTriggered: WindowHelpers.showWindow(root.hostWindow.videoComposer)
     }
     //MenuItem { action: actions["openUrlAction"] }
 
     MenuSeparator {
     }
     MenuItem {
-        action: actions["quitApplicationAction"]
+        action: root.hostWindow.playerActions["quitApplicationAction"]
     }
 }

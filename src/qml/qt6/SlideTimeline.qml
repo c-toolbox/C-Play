@@ -5,6 +5,8 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -21,8 +23,8 @@ Window {
     property int slideIndex: -1
     property var animationPaneLoader: null
 
-    readonly property var slideModel: (slideIndex >= 0 && slideIndex < app.slides.numberOfSlides())
-                                      ? app.slides.slide(slideIndex) : null
+    readonly property var slideModel: (slideIndex >= 0 && slideIndex < CPlay.slides.numberOfSlides())
+                                      ? CPlay.slides.slide(slideIndex) : null
 
     // Start times of on-click steps (intro), drawn as markers in the ruler.
     property var stepStarts: []
@@ -113,18 +115,13 @@ Window {
     // layerCount: live count driven by the model so contentHeight updates correctly
     readonly property int layerCount: slideModel ? slideModel.rowCount() : 0
 
-    function rebuildTrack(layerIdx) {
-        var item = keyframesRepeater.itemAt(layerIdx);
-        if (item) item.reload();
-    }
+    // A negative index requests a refresh of every visible track.
+    signal rebuildTrack(int layerIdx)
 
     function rebuildAllTracks() {
         root.stepStarts = root.slideModel ? root.slideModel.introStepStarts() : [];
         ruler.requestPaint();
-        for (var i = 0; i < keyframesRepeater.count; i++) {
-            var item = keyframesRepeater.itemAt(i);
-            if (item) item.reload();
-        }
+        root.rebuildTrack(-1);
     }
 
     // Alpha between two keyframes, shaped by the first keyframe's easing.
@@ -222,7 +219,7 @@ Window {
                 root.duration = root.slideModel.timelineDuration;
                 root.outroStartMs = root.slideModel.timelineOutroStart;
             }
-            app.slides.slideContentChanged();
+            CPlay.slides.slideContentChanged();
             rebuildAllTracksTimer.restart();
         }
         // Fired by LayersModel whenever a layer is added, removed or moved
@@ -330,14 +327,14 @@ Window {
                         if (checked) {
                             // The intro stops at the outro start; from there on Play runs the outro.
                             if (root.slideModel && root.slideModel.hasOutro() && root.playheadMs >= root.outroStartMs) {
-                                var from = root.playheadMs >= root.duration ? 0 : root.playheadMs - root.outroStartMs;
-                                app.slides.startTimelineOutro(root.slideIndex, from);
+                                let from = root.playheadMs >= root.duration ? 0 : root.playheadMs - root.outroStartMs;
+                                CPlay.slides.startTimelineOutro(root.slideIndex, from);
                             } else {
-                                app.slides.startTimelineFrom(root.slideIndex, root.playheadMs);
+                                CPlay.slides.startTimelineFrom(root.slideIndex, root.playheadMs);
                             }
                         } else {
-                            app.slides.stopTimeline(root.slideIndex);
-                            app.slides.stopOutro(root.slideIndex);
+                            CPlay.slides.stopTimeline(root.slideIndex);
+                            CPlay.slides.stopOutro(root.slideIndex);
                         }
                     }
                 }
@@ -370,7 +367,7 @@ Window {
         // ===================================================================
         Rectangle {
             Layout.fillWidth: true
-            height: root.selectedKf !== null ? inspectorLayout.implicitHeight + 8 : 0
+            Layout.preferredHeight: root.selectedKf !== null ? inspectorLayout.implicitHeight + 8 : 0
             visible: root.selectedKf !== null
             color: Qt.rgba(0.10, 0.10, 0.10, 1)
             clip: true
@@ -694,9 +691,12 @@ Window {
                         model: root.slideModel
 
                         Rectangle {
+                            id: layerHeader
+                            required property var model
+                            required property int index
                             width: root.headerWidth
                             height: root.trackHeight
-                            color: index % 2 === 0 ? Qt.rgba(0.14, 0.14, 0.14, 1)
+                            color: layerHeader.index % 2 === 0 ? Qt.rgba(0.14, 0.14, 0.14, 1)
                                                    : Qt.rgba(0.18, 0.18, 0.18, 1)
 
                             Label {
@@ -707,10 +707,10 @@ Window {
                                 elide: Text.ElideRight
                                 // 'title' is the TitleRole exposed by LayersModel; referenced
                                 // layers (owned by an earlier slide) are marked and italic.
-                                text: model.title !== undefined ? (model.isReference ? "↳ " + model.title : model.title) : ""
-                                color: model.isReference ? Kirigami.Theme.linkColor : Kirigami.Theme.textColor
+                                text: layerHeader.model.title !== undefined ? (layerHeader.model.isReference ? "↳ " + layerHeader.model.title : layerHeader.model.title) : ""
+                                color: layerHeader.model.isReference ? Kirigami.Theme.linkColor : Kirigami.Theme.textColor
                                 font.pointSize: 8
-                                font.italic: model.isReference === true
+                                font.italic: layerHeader.model.isReference === true
 
                                 MouseArea {
                                     id: trackHeaderMA
@@ -718,8 +718,8 @@ Window {
                                     hoverEnabled: true
                                     acceptedButtons: Qt.NoButton
                                 }
-                                ToolTip.visible: model.isReference === true && trackHeaderMA.containsMouse
-                                ToolTip.text: qsTr("Reference from %1: keyframes here animate the layer while this slide is shown").arg(model.referenceSource)
+                                ToolTip.visible: layerHeader.model.isReference === true && trackHeaderMA.containsMouse
+                                ToolTip.text: qsTr("Reference from %1: keyframes here animate the layer while this slide is shown").arg(layerHeader.model.referenceSource)
                             }
 
                             Label {
@@ -727,7 +727,7 @@ Window {
                                 anchors.rightMargin: 4
                                 anchors.verticalCenter: parent.verticalCenter
                                 // 'visibility' role is 0-100 integer
-                                text: model.visibility !== undefined ? model.visibility + "%" : ""
+                                text: layerHeader.model.visibility !== undefined ? layerHeader.model.visibility + "%" : ""
                                 color: "#888"
                                 font.pointSize: 7
                             }
@@ -790,8 +790,8 @@ Window {
                         var step = tickInterval;
                         var ms = 0;
                         while (ms <= root.duration + step) {
-                            var px = root.msToX(ms);
-                            var major = (ms % (step * 5) === 0);
+                            let px = root.msToX(ms);
+                            let major = (ms % (step * 5) === 0);
                             ctx.strokeStyle = major ? "#bbb" : "#555";
                             ctx.lineWidth = major ? 1.5 : 0.8;
                             ctx.beginPath();
@@ -815,7 +815,7 @@ Window {
 
                         // Outro divider in ruler
                         if (root.outroStartMs > 0 && root.outroStartMs < root.duration) {
-                            var ox = root.msToX(root.outroStartMs);
+                            let ox = root.msToX(root.outroStartMs);
                             ctx.strokeStyle = "#fa0";
                             ctx.lineWidth = 2;
                             ctx.beginPath();
@@ -828,8 +828,8 @@ Window {
                         }
 
                         // On-click step markers
-                        for (var s = 0; s < root.stepStarts.length; s++) {
-                            var sx = root.msToX(root.stepStarts[s]);
+                        for (let s = 0; s < root.stepStarts.length; s++) {
+                            let sx = root.msToX(root.stepStarts[s]);
                             ctx.fillStyle = "#5bf";
                             ctx.beginPath();
                             ctx.arc(sx, 7, 6, 0, 2 * Math.PI);
@@ -867,8 +867,9 @@ Window {
                         // ---------------------------------------------------------
                         Item {
                             id: trackRow
+                            required property int index
                             // 'index' is the row index in the model � this is the layerIdx
-                            readonly property int layerIdx: index
+                            readonly property int layerIdx: trackRow.index
 
                             // kfData: array of keyframe maps, effData: entrance/exit effects
                             property var kfData: []
@@ -884,23 +885,30 @@ Window {
 
                             // Adds eased line segments between keyframes to the current path.
                             function traceCurve(ctx, h) {
-                                for (var i = 0; i < kfData.length - 1; i++) {
-                                    var a = kfData[i], b = kfData[i + 1];
-                                    var steps = Math.max(1, Math.min(24, Math.round(root.msToX(b.timeMs - a.timeMs) / 4)));
-                                    for (var k = 1; k <= steps; k++) {
-                                        var t = k / steps;
+                                for (let i = 0; i < kfData.length - 1; i++) {
+                                    let a = kfData[i], b = kfData[i + 1];
+                                    let steps = Math.max(1, Math.min(24, Math.round(root.msToX(b.timeMs - a.timeMs) / 4)));
+                                    for (let k = 1; k <= steps; k++) {
+                                        let t = k / steps;
                                         ctx.lineTo(root.msToX(a.timeMs + t * (b.timeMs - a.timeMs)) - clipX,
                                                    root.alphaToY(root.easedAlpha(a, b, t), h));
                                     }
                                 }
                             }
 
+                            Connections {
+                                target: root
+                                function onRebuildTrack(layerIdx) {
+                                    if (layerIdx < 0 || layerIdx === trackRow.layerIdx)
+                                        trackRow.reload();
+                                }
+                            }
                             Component.onCompleted: reload()
 
                             // ---- Track background ----
                             Rectangle {
                                 anchors.fill: parent
-                                color: index % 2 === 0 ? Qt.rgba(0.16, 0.16, 0.16, 1)
+                                color: trackRow.index % 2 === 0 ? Qt.rgba(0.16, 0.16, 0.16, 1)
                                                        : Qt.rgba(0.20, 0.20, 0.20, 1)
                             }
 
@@ -984,7 +992,7 @@ Window {
                                         false, 0, 0, 0);
                                     trackRow.reload();
                                     var kfs = root.slideModel.getKeyframes(trackRow.layerIdx);
-                                    for (var i = 0; i < kfs.length; i++) {
+                                    for (let i = 0; i < kfs.length; i++) {
                                         if (kfs[i].timeMs === ms) {
                                             root.selectedKf = { layerIdx: trackRow.layerIdx, kfIdx: i };
                                             break;
@@ -1004,8 +1012,9 @@ Window {
 
                                 Item {
                                     id: kfItem
-                                    readonly property int  kfIndex: index
-                                    readonly property var  kf: trackRow.kfData[index]
+                                    required property int index
+                                    readonly property int  kfIndex: kfItem.index
+                                    readonly property var  kf: trackRow.kfData[kfItem.index]
                                     readonly property bool isSelected: root.selectedKf !== null
                                                                        && root.selectedKf.layerIdx === trackRow.layerIdx
                                                                        && root.selectedKf.kfIdx    === kfIndex
@@ -1078,8 +1087,8 @@ Window {
                                         onPressed: function(mouse) {
                                             if (mouse.button === Qt.LeftButton) {
                                                 root.selectedKf = { layerIdx: trackRow.layerIdx, kfIdx: kfItem.kfIndex };
-                                                var globalPos = kfMA.mapToGlobal(mouse.x, mouse.y);
-                                                var trackPos  = trackRow.mapFromGlobal(globalPos.x, globalPos.y);
+                                                let globalPos = kfMA.mapToGlobal(mouse.x, mouse.y);
+                                                let trackPos  = trackRow.mapFromGlobal(globalPos.x, globalPos.y);
                                                 origTrackX = trackPos.x;
                                                 origTrackY = trackPos.y;
                                                 origDragX  = kfItem.dragX;
@@ -1092,12 +1101,12 @@ Window {
                                         }
                                         onPositionChanged: function(mouse) {
                                             if (pressed && (mouse.buttons & Qt.LeftButton)) {
-                                                var globalPos = kfMA.mapToGlobal(mouse.x, mouse.y);
-                                                var trackPos  = trackRow.mapFromGlobal(globalPos.x, globalPos.y);
+                                                let globalPos = kfMA.mapToGlobal(mouse.x, mouse.y);
+                                                let trackPos  = trackRow.mapFromGlobal(globalPos.x, globalPos.y);
                                                 kfItem.dragX = origDragX + (trackPos.x - origTrackX);
                                                 kfItem.dragY = origDragY + (trackPos.y - origTrackY);
                                                 root.dragLiveMs = root.clampMs(root.xToMs(kfItem.dragX));
-                                                var liveAlpha = root.yToAlpha(kfItem.dragY, trackRow.height);
+                                                let liveAlpha = root.yToAlpha(kfItem.dragY, trackRow.height);
                                                 if (liveAlpha <= alphaSnapThreshold) liveAlpha = 0.0;
                                                 else if (liveAlpha >= 1.0 - alphaSnapThreshold) liveAlpha = 1.0;
                                                 root.dragLiveAlpha = liveAlpha;
@@ -1105,12 +1114,12 @@ Window {
                                         }
                                         onReleased: function(mouse) {
                                             if (mouse.button === Qt.LeftButton && root.slideModel) {
-                                                var newMs    = root.clampMs(root.xToMs(kfItem.dragX));
-                                                var newAlpha = root.yToAlpha(kfItem.dragY, trackRow.height);
+                                                let newMs    = root.clampMs(root.xToMs(kfItem.dragX));
+                                                let newAlpha = root.yToAlpha(kfItem.dragY, trackRow.height);
                                                 // Snap alpha to 0 or 1 when near edges
                                                 if (newAlpha <= alphaSnapThreshold) newAlpha = 0.0;
                                                 else if (newAlpha >= 1.0 - alphaSnapThreshold) newAlpha = 1.0;
-                                                var d = root.selectedKfData();
+                                                let d = root.selectedKfData();
                                                 root.slideModel.updateKeyframe(
                                                     trackRow.layerIdx, kfItem.kfIndex,
                                                     newMs, newAlpha,
@@ -1121,8 +1130,8 @@ Window {
                                                 trackRow.reload();
                                                 // Force inspector refresh by nulling first
                                                 root.selectedKf = null;
-                                                var kfs = root.slideModel.getKeyframes(trackRow.layerIdx);
-                                                for (var i = 0; i < kfs.length; i++) {
+                                                let kfs = root.slideModel.getKeyframes(trackRow.layerIdx);
+                                                for (let i = 0; i < kfs.length; i++) {
                                                     if (kfs[i].timeMs === newMs) {
                                                         root.selectedKf = { layerIdx: trackRow.layerIdx, kfIdx: i };
                                                         break;
@@ -1285,8 +1294,8 @@ Window {
                         }
                         onPositionChanged: function(mouse) {
                             if (pressed && root.slideModel) {
-                                var currentContentX = trackArea.contentX + (outroDividerItem.x + mouse.x);
-                                var newMs = root.clampMs(root.xToMs(currentContentX - pressContentX) + pressMs);
+                                let currentContentX = trackArea.contentX + (outroDividerItem.x + mouse.x);
+                                let newMs = root.clampMs(root.xToMs(currentContentX - pressContentX) + pressMs);
                                 root.slideModel.timelineOutroStart = newMs;
                             }
                         }
@@ -1349,7 +1358,7 @@ Window {
                         }
                         onPositionChanged: function(mouse) {
                             if (pressed) {
-                                var currentContentX = trackArea.contentX + (playheadItem.x + mouse.x);
+                                let currentContentX = trackArea.contentX + (playheadItem.x + mouse.x);
                                 root.playheadMs = root.clampMs(root.xToMs(currentContentX - pressContentX) + pressMs);
                             }
                         }

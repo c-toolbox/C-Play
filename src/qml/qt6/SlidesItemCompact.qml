@@ -6,10 +6,10 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Layouts
-import Qt5Compat.GraphicalEffects
 
 import org.kde.kirigami as Kirigami
 import org.ctoolbox.cplay
@@ -19,9 +19,13 @@ import "Components/WindowHelpers.js" as WindowHelpers
 ItemDelegate {
     id: root
 
+    required property Slides panel
+    required property int index
+    required property var model
+
     property string iconName: "edit-select-all-layers"
     property int iconWidth: 0
-    property string rowNumber: (index + 1).toString()
+    property string rowNumber: String(root.index + 1)
 
     // Drag state for visual feedback
     property bool dragging: false
@@ -36,19 +40,19 @@ ItemDelegate {
         return number;
     }
     function slideNumText() {
-        const rowNumber = pad(root.rowNumber, slidesView.count.toString().length) + ". ";
+        const rowNumber = pad(root.rowNumber, root.panel.slidesView.count.toString().length) + ". ";
         return rowNumber;
     }
     function subText() {
-        const text = model.layers + (model.layers === 1 ? " layer" : " layers");
-        const withRefs = model.refs > 0 ? text + " + " + model.refs + (model.refs === 1 ? " ref" : " refs") : text;
-        const withSkipped = model.skipped ? qsTr("Skipped") + " - " + withRefs : withRefs;
+        const text = root.model.layers + (root.model.layers === 1 ? " layer" : " layers");
+        const withRefs = root.model.refs > 0 ? text + " + " + root.model.refs + (root.model.refs === 1 ? " ref" : " refs") : text;
+        const withSkipped = root.model.skipped ? qsTr("Skipped") + " - " + withRefs : withRefs;
         const clicks = remainingClicks();
         return clicks > 0 ? withSkipped + " - " + clicksLeftText(clicks) : withSkipped;
     }
     // Clicks "next" spends on this slide's animation steps before it changes slide.
     function remainingClicks() {
-        return app.slides.triggeredSlideIdx === index ? app.slides.remainingAnimationSteps : 0;
+        return CPlay.slides.triggeredSlideIdx === root.index ? CPlay.slides.remainingAnimationSteps : 0;
     }
     function clicksLeftText(clicks) {
         return clicks === 1 ? qsTr("1 step left") : qsTr("%1 steps left").arg(clicks);
@@ -63,32 +67,32 @@ ItemDelegate {
         return qsTr("Layer status: Not available.");
     }
     function slideStatusToolTipText() {
-        if (model.layerminstatus < 0 || model.layermaxstatus < 0)
+        if (root.model.layerminstatus < 0 || root.model.layermaxstatus < 0)
             return qsTr("Slide layer status: Not available.");
-        if (model.layerminstatus === model.layermaxstatus)
-            return qsTr("Slide layer status: all layers are %1").arg(statusToolTipText(model.layerminstatus).replace(qsTr("Layer status: "), "").replace(".", ""));
-        return qsTr("Slide layer status: mixed, from %1 to %2").arg(statusToolTipText(model.layerminstatus).replace(qsTr("Layer status: "), "").replace(".", "")).arg(statusToolTipText(model.layermaxstatus).replace(qsTr("Layer status: "), "").replace(".", ""));
+        if (root.model.layerminstatus === root.model.layermaxstatus)
+            return qsTr("Slide layer status: all layers are %1").arg(statusToolTipText(root.model.layerminstatus).replace(qsTr("Layer status: "), "").replace(".", ""));
+        return qsTr("Slide layer status: mixed, from %1 to %2").arg(statusToolTipText(root.model.layerminstatus).replace(qsTr("Layer status: "), "").replace(".", "")).arg(statusToolTipText(root.model.layermaxstatus).replace(qsTr("Layer status: "), "").replace(".", ""));
     }
 
-    down: app.slides.triggeredSlideIdx === index
+    down: CPlay.slides.triggeredSlideIdx === root.index
     font.pointSize: 9
-    highlighted: slidesView.currentIndex === index
+    highlighted: root.panel.slidesView.currentIndex === root.index
     implicitWidth: ListView.view.width
     padding: 0
 
     background: Rectangle {
         anchors.fill: parent
         color: {
-            if (highlighted) {
+            if (root.highlighted) {
                 return Qt.alpha(Kirigami.Theme.highlightColor, 0.6);
             }
-            if (hovered) {
+            if (root.hovered) {
                 return Qt.alpha(Kirigami.Theme.hoverColor, 0.4);
             }
-            if (down) {
+            if (root.down) {
                 return Qt.alpha(Kirigami.Theme.positiveBackgroundColor, 0.8);
             }
-            if (model.skipped) {
+            if (root.model.skipped) {
                 return Qt.tint(Kirigami.Theme.backgroundColor, Qt.rgba(0.55, 0.0, 0.0, 0.25));
             }
             return Kirigami.Theme.backgroundColor;
@@ -97,7 +101,7 @@ ItemDelegate {
         // A layer dragged from the layers list goes to this slide on release.
         Rectangle {
             anchors.fill: parent
-            visible: slidesRoot.layerDropTarget === index
+            visible: root.panel.layerDropTarget === root.index
             color: Qt.alpha(Kirigami.Theme.highlightColor, 0.25)
             border.color: Kirigami.Theme.highlightColor
             border.width: 2
@@ -108,8 +112,8 @@ ItemDelegate {
         id: pasteLayerMenu
 
         MenuItem { 
-            action: actions.layerPasteAction 
-            visible: actions.layerPasteAction.enabled
+            action: root.panel.hostWindow.playerActions.layerPasteAction
+            visible: root.panel.hostWindow.playerActions.layerPasteAction.enabled
         }
     }
     
@@ -124,9 +128,9 @@ ItemDelegate {
             implicitWidth: parent.width
             acceptedButtons: Qt.RightButton
             onClicked: {
-                if(app.slides.copyIsAvailable()){
+                if(CPlay.slides.copyIsAvailable()){
                     pasteLayerMenu.popup();
-                    app.slides.slideToPaste = index;
+                    CPlay.slides.slideToPaste = root.index;
                 }
             }
 
@@ -136,33 +140,33 @@ ItemDelegate {
                 anchors.bottomMargin: 15
                 anchors.fill: parent
                 color: root.hovered || root.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
-                font.italic: model.skipped
+                font.italic: root.model.skipped
                 icon.color: color
-                icon.name: iconName
-                icon.width: iconWidth
+                icon.name: root.iconName
+                icon.width: root.iconWidth
                 implicitHeight: 50
                 selected: root.down
-                subtitle: subText()
-                title: (slidesView.currentIndex === index ? slideNumText() : slideNumText() + model.name)
+                subtitle: root.subText()
+                title: (root.panel.slidesView.currentIndex === root.index ? root.slideNumText() : root.slideNumText() + root.model.name)
             }
             TextInput {
                 id: slideNameField
                 anchors.left: parent.left
-                anchors.leftMargin: slidesView.count  > 9 ? 19 : 12
+                anchors.leftMargin: root.panel.slidesView.count  > 9 ? 19 : 12
                 anchors.top: parent.top
                 anchors.topMargin: 3
                 color: Kirigami.Theme.textColor
                 font.pointSize: 9
-                font.italic: model.skipped
+                font.italic: root.model.skipped
                 maximumLength: 24
-                text: model.name
-                visible: slidesView.currentIndex === index
+                text: root.model.name
+                visible: root.panel.slidesView.currentIndex === root.index
 
                 onEditingFinished: {
-                    if(app.slides.selected.layersEnabled){
-                        app.slides.selected.layersName = slideNameField.text;
+                    if(CPlay.slides.selected.layersEnabled){
+                        CPlay.slides.selected.layersName = slideNameField.text;
                     }
-                    app.slides.updateSelectedSlide();
+                    CPlay.slides.updateSelectedSlide();
                 }
             }
             Label {
@@ -171,8 +175,8 @@ ItemDelegate {
                 anchors.right: slideLockButton.left
                 anchors.verticalCenter: slideLockButton.verticalCenter
                 font.pointSize: 9
-                visible: model.locked && PresentationSettings.customSlidesCanHaveLockableLayers
-                text: model.countlocked
+                visible: root.model.locked && PresentationSettings.customSlidesCanHaveLockableLayers
+                text: root.model.countlocked
                 color: "gray"
             }
             Button  {
@@ -187,18 +191,18 @@ ItemDelegate {
                 padding: 0
                 implicitWidth: 18
                 implicitHeight: 18
-                icon.name: model.locked ? "object-locked" : "object-unlocked"
-                icon.color: model.locked ? "darkred" : "gray"
+                icon.name: root.model.locked ? "object-locked" : "object-unlocked"
+                icon.color: root.model.locked ? "darkred" : "gray"
                 icon.width: 14
                 icon.height: 14
 
                 onClicked: {
-                    app.slides.slide(index).layersCanBeLocked = !app.slides.slide(index).layersCanBeLocked;
-                    app.slides.updateSlide(index);
+                    CPlay.slides.slide(root.index).layersCanBeLocked = !CPlay.slides.slide(root.index).layersCanBeLocked;
+                    CPlay.slides.updateSlide(root.index);
                 }
 
                 ToolTip {
-                    text: model.locked ? qsTr("This slide has locked layers. Click to disable layer locking for this slide.") : qsTr("Layer locking is disabled for this slide. Click to allow layers on this slide to be locked.")
+                    text: root.model.locked ? qsTr("This slide has locked layers. Click to disable layer locking for this slide.") : qsTr("Layer locking is disabled for this slide. Click to allow layers on this slide to be locked.")
                 }
             }
             Rectangle {
@@ -209,8 +213,8 @@ ItemDelegate {
                 width: 10
                 height: 10
                 radius: 5
-                visible: model.layerminstatus >= 0 && model.layermaxstatus >= 0 && model.layerminstatus !== model.layermaxstatus
-                color: (model.layerminstatus === 1 ? "orange" : "crimson")          
+                visible: root.model.layerminstatus >= 0 && root.model.layermaxstatus >= 0 && root.model.layerminstatus !== root.model.layermaxstatus
+                color: (root.model.layerminstatus === 1 ? "orange" : "crimson")
 
                 MouseArea {
                     id: layerMinStatusMA
@@ -219,7 +223,7 @@ ItemDelegate {
                 }
 
                 ToolTip.visible: layerMinStatusMA.containsMouse
-                ToolTip.text: qsTr("Lowest slide layer status: %1").arg(statusToolTipText(model.layerminstatus).replace(qsTr("Layer status: "), ""))
+                ToolTip.text: qsTr("Lowest slide layer status: %1").arg(root.statusToolTipText(root.model.layerminstatus).replace(qsTr("Layer status: "), ""))
             }
             Rectangle {
                 id: layerMaxStatus
@@ -229,8 +233,8 @@ ItemDelegate {
                 width: 10
                 height: 10
                 radius: 5
-                visible: model.layerminstatus >= 0 && model.layermaxstatus >= 0 && model.layerminstatus !== model.layermaxstatus
-                color: (model.layermaxstatus === 2 ? "lime" : "orange")       
+                visible: root.model.layerminstatus >= 0 && root.model.layermaxstatus >= 0 && root.model.layerminstatus !== root.model.layermaxstatus
+                color: (root.model.layermaxstatus === 2 ? "lime" : "orange")
 
                 MouseArea {
                     id: layerMaxStatusMA
@@ -239,7 +243,7 @@ ItemDelegate {
                 }
 
                 ToolTip.visible: layerMaxStatusMA.containsMouse
-                ToolTip.text: qsTr("Highest slide layer status: %1").arg(statusToolTipText(model.layermaxstatus).replace(qsTr("Layer status: "), ""))
+                ToolTip.text: qsTr("Highest slide layer status: %1").arg(root.statusToolTipText(root.model.layermaxstatus).replace(qsTr("Layer status: "), ""))
             }
             Rectangle {
                 id: layerStatus
@@ -249,8 +253,8 @@ ItemDelegate {
                 width: 10
                 height: 10
                 radius: 5
-                visible: model.layerminstatus >= 0 && model.layermaxstatus >= 0 && model.layerminstatus === model.layermaxstatus
-                color: (model.layerminstatus === 2 ? "lime" : model.layerminstatus === 1 ? "orange" : model.layerminstatus === 0 ? "crimson" : "black")         
+                visible: root.model.layerminstatus >= 0 && root.model.layermaxstatus >= 0 && root.model.layerminstatus === root.model.layermaxstatus
+                color: (root.model.layerminstatus === 2 ? "lime" : root.model.layerminstatus === 1 ? "orange" : root.model.layerminstatus === 0 ? "crimson" : "black")
 
                 MouseArea {
                     id: layerStatusMA
@@ -259,7 +263,7 @@ ItemDelegate {
                 }
 
                 ToolTip.visible: layerStatusMA.containsMouse
-                ToolTip.text: slideStatusToolTipText()
+                ToolTip.text: root.slideStatusToolTipText()
             }
             // "Next step" of the shown slide while it has steps left (the "steps left" text above):
             // plays the next step, as the "next" key does, so a presentation can be run with the
@@ -275,7 +279,7 @@ ItemDelegate {
                 // At the bottom of the row, clear of the subtitle text above.
                 anchors.bottom: visibilityToggle.bottom
                 visible: root.remainingClicks() > 0
-                enabled: actions.slideNextAction.enabled
+                enabled: root.panel.hostWindow.playerActions.slideNextAction.enabled
                 hoverEnabled: true
                 padding: 0
                 leftPadding: 3
@@ -323,7 +327,7 @@ ItemDelegate {
                     border.width: 1
                 }
 
-                onClicked: actions.slideNextAction.trigger()
+                onClicked: root.panel.hostWindow.playerActions.slideNextAction.trigger()
 
                 ToolTip.visible: hovered
                 ToolTip.text: qsTr("Play the next animation step of this slide (same as Next)")
@@ -334,8 +338,8 @@ ItemDelegate {
                 anchors.bottom: parent.bottom
                 anchors.right: its.right
                 // Triggering a visible slide fades it out, so fade in only from fully off.
-                canFadeIn: model.visibility <= 0
-                value: model.visibility
+                canFadeIn: root.model.visibility <= 0
+                value: root.model.visibility
 
                 onFadeInRequested: root.triggerSlide()
                 onFadeOutRequested: root.triggerSlide()
@@ -368,7 +372,7 @@ ItemDelegate {
             Rectangle {
                 color: Kirigami.Theme.highlightColor
                 height: 4
-                width: parent ? parent.width : slidesView.width
+                width: parent ? parent.width : root.panel.slidesView.width
                 radius: 2
                 opacity: 0.95
                 z: 10000
@@ -391,40 +395,40 @@ ItemDelegate {
                 root.z = 9999; // bring to front while dragging
                 root.opacity = 0.85;
                 // ensure current index follows selection while dragging
-                slidesView.currentIndex = index;
+                root.panel.slidesView.currentIndex = root.index;
 
                 // Constrain the drag to the visible content area
                 drag.minimumY = 0;
-                drag.maximumY = Math.max(0, slidesView.contentHeight);
+                drag.maximumY = Math.max(0, root.panel.slidesView.contentHeight);
 
                 // create insertion indicator (shared transient visual between rows)
-                if (slidesView && slidesView.contentItem && !root.insertionIndicator) {
+                if (root.panel.slidesView && root.panel.slidesView.contentItem && !root.insertionIndicator) {
                     // create indicator initially at current center position
-                    root.insertionIndicator = insertionLineComp.createObject(slidesView.contentItem, { x: 0, y: root.y + root.height/2 - 2, width: slidesView.width });
+                    root.insertionIndicator = insertionLineComp.createObject(root.panel.slidesView.contentItem, { x: 0, y: root.y + root.height/2 - 2, width: root.panel.slidesView.width });
                 }
             }
             onPositionChanged: {
                 // Optional: auto-scroll the list when dragging near edges
                 var edgeThreshold = 20;
                 var localY = root.y;
-                if (localY < slidesView.contentY + edgeThreshold && slidesView.contentY > 0) {
-                    slidesView.contentY = Math.max(0, slidesView.contentY - 8);
+                if (localY < root.panel.slidesView.contentY + edgeThreshold && root.panel.slidesView.contentY > 0) {
+                    root.panel.slidesView.contentY = Math.max(0, root.panel.slidesView.contentY - 8);
                 }
-                var bottomEdge = slidesView.contentHeight - edgeThreshold - root.height;
-                if (localY > bottomEdge && (slidesView.contentY < slidesView.contentHeight - slidesView.height)) {
-                    slidesView.contentY = Math.min(slidesView.contentHeight - slidesView.height, slidesView.contentY + 8);
+                var bottomEdge = root.panel.slidesView.contentHeight - edgeThreshold - root.height;
+                if (localY > bottomEdge && (root.panel.slidesView.contentY < root.panel.slidesView.contentHeight - root.panel.slidesView.height)) {
+                    root.panel.slidesView.contentY = Math.min(root.panel.slidesView.contentHeight - root.panel.slidesView.height, root.panel.slidesView.contentY + 8);
                 }
 
                 // update insertion indicator position to show where the item will land
                 if (root.insertionIndicator) {
                     // compute index based on delegate center
-                    var centerY = root.y + root.height / 2;
-                    var destIndex = Math.floor(centerY / root.height);
+                    let centerY = root.y + root.height / 2;
+                    let destIndex = Math.floor(centerY / root.height);
                     if (destIndex < 0) destIndex = 0;
-                    if (destIndex > slidesView.count - 1) destIndex = slidesView.count - 1;
+                    if (destIndex > root.panel.slidesView.count - 1) destIndex = root.panel.slidesView.count - 1;
 
-                    var halfIndicator = root.insertionIndicator.height / 2;
-                    var indicatorY;
+                    let halfIndicator = root.insertionIndicator.height / 2;
+                    let indicatorY;
 
                     // When dragging down, show the indicator at the BOTTOM of the target item
                     // (i.e. after that item). When dragging up, show it at the TOP of the target item.
@@ -438,12 +442,12 @@ ItemDelegate {
 
                     // clamp indicator to content area
                     if (indicatorY < 0) indicatorY = 0;
-                    var maxIndicatorY = slidesView.contentHeight - root.insertionIndicator.height;
+                    let maxIndicatorY = root.panel.slidesView.contentHeight - root.insertionIndicator.height;
                     if (indicatorY > maxIndicatorY) indicatorY = maxIndicatorY;
 
                     root.insertionIndicator.y = indicatorY;
                     // ensure width follows view width (in case of resize while dragging)
-                    root.insertionIndicator.width = slidesView.width;
+                    root.insertionIndicator.width = root.panel.slidesView.width;
                 }
             }
             onCanceled: {
@@ -467,16 +471,16 @@ ItemDelegate {
                 var centerY = root.y + root.height / 2;
                 var destIndex = Math.floor(centerY / root.height);
                 if (destIndex < 0) destIndex = 0;
-                if (destIndex > slidesView.count - 1) destIndex = slidesView.count - 1;
+                if (destIndex > root.panel.slidesView.count - 1) destIndex = root.panel.slidesView.count - 1;
 
                 // If dragged down, insert AFTER destIndex; if up, insert BEFORE destIndex.
                 var finalDest = (root.y > root.originalY) ? (destIndex) : destIndex;
 
                 // clamp finalDest to valid range (last valid index is count-1)
                 if (finalDest < 0) finalDest = 0;
-                if (finalDest > slidesView.count - 1) finalDest = slidesView.count - 1;
+                if (finalDest > root.panel.slidesView.count - 1) finalDest = root.panel.slidesView.count - 1;
 
-                app.slides.moveSlide(index, finalDest);
+                CPlay.slides.moveSlide(root.index, finalDest);
 
                 // remove transient indicator after move
                 if (root.insertionIndicator) {
@@ -488,33 +492,33 @@ ItemDelegate {
     }
 
     onClicked: {
-        window.removeShortcutTarget = "slide";
-        if (slidesRoot.handleMarkClick(index))
+        root.panel.hostWindow.removeShortcutTarget = "slide";
+        if (root.panel.handleMarkClick(root.index))
             return;
-        slidesView.currentIndex = index;
-        app.slides.slideToPaste = index;
+        root.panel.slidesView.currentIndex = root.index;
+        CPlay.slides.slideToPaste = root.index;
     }
     onDoubleClicked: triggerSlide()
 
     function triggerSlide() {
-        slidesView.currentIndex = index;
-        app.slides.slideFadeTime = PresentationSettings.fadeDurationToNextSlide;
-        app.slides.triggeredSlideIdx = index;
+        root.panel.slidesView.currentIndex = root.index;
+        CPlay.slides.slideFadeTime = PresentationSettings.fadeDurationToNextSlide;
+        CPlay.slides.triggeredSlideIdx = root.index;
     }
 
     // Per-slide timeline window (created lazily)
     SlideTimeline {
         id: slideTimelineWindow
-        slideIndex: index
-        animationPaneLoader: animationPaneLoader
+        slideIndex: root.index
+        animationPaneLoader: animationPaneLoaderItem
     }
 
     // Per-slide animation pane, created on first use
     Loader {
-        id: animationPaneLoader
+        id: animationPaneLoaderItem
         active: false
         sourceComponent: LayerEffectsPane {
-            slideIndex: index
+            slideIndex: root.index
             slideTimeline: slideTimelineWindow
         }
         function open() {
@@ -529,8 +533,8 @@ ItemDelegate {
 
         flat: true
         hoverEnabled: false
-        visible: (app.slides.slide(index).hasTimeline || slidesView.currentIndex === index) && app.slides.slide(index) !== null
-                 && app.slides.slide(index).hasTimeline !== undefined
+        visible: (CPlay.slides.slide(root.index).hasTimeline || root.panel.slidesView.currentIndex === root.index) && CPlay.slides.slide(root.index) !== null
+                 && CPlay.slides.slide(root.index).hasTimeline !== undefined
         anchors.rightMargin: visibilityToggle.width
                              + (slideLockButton.visible ? slideLockButton.width + slideLockButton.anchors.rightMargin : 0)
                              + (slideLockCountLabel.visible ? slideLockCountLabel.width : 0)
@@ -538,7 +542,7 @@ ItemDelegate {
         anchors.bottom: parent.bottom
         anchors.right: parent.right
         icon.name: "chronometer"
-        icon.color: (app.slides.slide(index) && app.slides.slide(index).hasTimeline) ? "lime" : "gray"
+        icon.color: (CPlay.slides.slide(root.index) && CPlay.slides.slide(root.index).hasTimeline) ? "lime" : "gray"
         icon.width: 20
         icon.height: 20
 

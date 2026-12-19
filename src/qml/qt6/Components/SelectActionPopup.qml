@@ -5,15 +5,17 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 
-import org.ctoolbox.cplay
-
 Popup {
     id: root
+
+    required property var appActions
 
     property int buttonIndex: -1
     property string subtitle: ""
@@ -70,9 +72,9 @@ Popup {
             Layout.fillWidth: true
             text: qsTr("Clear current action")
 
-            Keys.onEnterPressed: actionSelected("")
-            Keys.onReturnPressed: actionSelected("")
-            onClicked: actionSelected("")
+            Keys.onEnterPressed: root.actionSelected("")
+            Keys.onReturnPressed: root.actionSelected("")
+            onClicked: root.actionSelected("")
         }
         ScrollView {
             Layout.alignment: Qt.AlignTop
@@ -83,7 +85,7 @@ Popup {
             ListView {
                 id: actionsListView
 
-                property var actionsList: Object.keys(window.appActions).sort()
+                property var actionsList: Object.keys(root.appActions).sort()
 
                 KeyNavigation.down: filterActionsField
                 KeyNavigation.up: filterActionsField
@@ -94,23 +96,25 @@ Popup {
                 spacing: 1
 
                 delegate: ItemDelegate {
-                    property string actionName: modelData
+                    id: rowDelegate
+                    required property var modelData
+                    property string actionName: rowDelegate.modelData
 
                     width: actionsListView.width
 
                     contentItem: RowLayout {
                         Label {
                             Layout.fillWidth: true
-                            text: modelData
+                            text: rowDelegate.modelData
                         }
                     }
 
-                    Keys.onEnterPressed: actionSelected(modelData)
-                    Keys.onReturnPressed: actionSelected(modelData)
-                    onClicked: actionSelected(modelData)
+                    Keys.onEnterPressed: root.actionSelected(rowDelegate.modelData)
+                    Keys.onReturnPressed: root.actionSelected(rowDelegate.modelData)
+                    onClicked: root.actionSelected(rowDelegate.modelData)
                 }
 
-                Keys.onPressed: {
+                Keys.onPressed: function(event) {
                     if (event.key === Qt.Key_End) {
                         actionsListView.currentIndex = actionsListView.count - 1;
                         actionsListView.positionViewAtEnd();

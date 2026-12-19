@@ -35,6 +35,7 @@ class SlideVisibilityModel : public QAbstractTableModel
 {
     Q_OBJECT
     QML_ELEMENT
+    QML_UNCREATABLE("Owned by SlidesModel")
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
     QML_ADDED_IN_VERSION(1, 1)
 #else

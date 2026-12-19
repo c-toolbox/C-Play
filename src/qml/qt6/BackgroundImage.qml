@@ -11,13 +11,15 @@ import org.ctoolbox.cplay
 Image {
     id: root
 
-    anchors.left: (window.hideUI ? parent.left : PlaylistSettings.position === "left" ? (playSections.visible ? playSections.right : playList.right) : (layers.visible ? layers.right : slides.right))
-    anchors.right: (window.hideUI ? parent.right : PlaylistSettings.position === "right" ? (playList.visible ? playList.left : playSections.left) : (slides.visible ? slides.left : layers.left))
+    required property Main hostWindow
+
+    anchors.left: (root.hostWindow.hideUI ? parent.left : PlaylistSettings.position === "left" ? (root.hostWindow.sectionsPanel.visible ? root.hostWindow.sectionsPanel.right : root.hostWindow.playlistPanel.right) : (root.hostWindow.layersPanel.visible ? root.hostWindow.layersPanel.right : root.hostWindow.slidesPanel.right))
+    anchors.right: (root.hostWindow.hideUI ? parent.right : PlaylistSettings.position === "right" ? (root.hostWindow.playlistPanel.visible ? root.hostWindow.playlistPanel.left : root.hostWindow.sectionsPanel.left) : (root.hostWindow.slidesPanel.visible ? root.hostWindow.slidesPanel.left : root.hostWindow.layersPanel.left))
     anchors.top: parent.top
     fillMode: Image.PreserveAspectFit
-    height: footer.visible ? parent.height - footer.height : parent.height
-    opacity: playerController.backgroundVisibility()
-    source: playerController.backgroundMode() === 0 ? playerController.backgroundImageFileUrl() : ""
+    height: root.hostWindow.playerFooter.visible ? parent.height - root.hostWindow.playerFooter.height : parent.height
+    opacity: CPlay.player.backgroundVisibility()
+    source: CPlay.player.backgroundMode() === 0 ? CPlay.player.backgroundImageFileUrl() : ""
     width: parent.width
 
     // Shown instead of the image in background color mode
@@ -25,25 +27,25 @@ Image {
         id: backgroundColorRect
 
         anchors.fill: parent
-        color: playerController.backgroundColor()
-        visible: playerController.backgroundMode() === 1
+        color: CPlay.player.backgroundColor()
+        visible: CPlay.player.backgroundMode() === 1
     }
 
     Connections {
         function onBackgroundImageChanged() {
-            root.source = playerController.backgroundMode() === 0 ? playerController.backgroundImageFileUrl() : "";
+            root.source = CPlay.player.backgroundMode() === 0 ? CPlay.player.backgroundImageFileUrl() : "";
         }
         function onBackgroundModeChanged() {
-            root.source = playerController.backgroundMode() === 0 ? playerController.backgroundImageFileUrl() : "";
-            backgroundColorRect.visible = playerController.backgroundMode() === 1;
+            root.source = CPlay.player.backgroundMode() === 0 ? CPlay.player.backgroundImageFileUrl() : "";
+            backgroundColorRect.visible = CPlay.player.backgroundMode() === 1;
         }
         function onBackgroundColorChanged() {
-            backgroundColorRect.color = playerController.backgroundColor();
+            backgroundColorRect.color = CPlay.player.backgroundColor();
         }
         function onBackgroundVisibilityChanged() {
-            root.opacity = playerController.backgroundVisibility();
+            root.opacity = CPlay.player.backgroundVisibility();
         }
 
-        target: playerController
+        target: CPlay.player
     }
 }

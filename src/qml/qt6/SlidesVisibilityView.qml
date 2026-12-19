@@ -7,7 +7,6 @@
 
 import QtQuick
 import QtQuick.Window
-import QtQuick.Layouts
 import QtQuick.Controls
 
 import org.kde.kirigami as Kirigami
@@ -56,18 +55,19 @@ Kirigami.ApplicationWindow {
         rowSpacing: 1
         clip: true
 
-        model: app.slides.visibilityModel
+        model: CPlay.slides.visibilityModel
 
         delegate: Rectangle {
             id: cellRect
+            required property var model
             implicitWidth: 100
             implicitHeight: 50
-            color: model.color
+            color: cellRect.model.color
 
             Text {
                 anchors.fill: parent
-                text: model.text
-                color: (model.color === "white" || model.color === "cyan") ? "black" : "white"
+                text: cellRect.model.text
+                color: (cellRect.model.color === "white" || cellRect.model.color === "cyan") ? "black" : "white"
                 font.pointSize: 8
                 horizontalAlignment: Text.AlignHCenter
                 verticalAlignment: Text.AlignVCenter
@@ -75,7 +75,7 @@ Kirigami.ApplicationWindow {
 
             MouseArea{
                 anchors.fill: parent
-                onClicked: app.slides.visibilityModel.cellClicked(model.column, model.row)
+                onClicked: CPlay.slides.visibilityModel.cellClicked(cellRect.model.column, cellRect.model.row)
             }
         }
 

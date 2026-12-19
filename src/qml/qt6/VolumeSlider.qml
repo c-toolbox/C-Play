@@ -7,12 +7,9 @@
 import QtQml
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Layouts
-import QtQuick.Shapes
 import Qt5Compat.GraphicalEffects
 
 import org.kde.kirigami as Kirigami
-import org.ctoolbox.cplay
 
 Slider {
     id: root

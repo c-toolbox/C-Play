@@ -5,12 +5,12 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Window
 import QtQuick.Layouts
 import QtQuick.Controls
-import QtQuick.Shapes
-import QtQuick.Dialogs
 import Qt5Compat.GraphicalEffects
 import Qt.labs.platform as Platform
 
@@ -21,7 +21,9 @@ import "Components/WindowHelpers.js" as WindowHelpers
 Kirigami.ApplicationWindow {
     id: layerWindow
 
-    property var layerItem: layerViewItem
+    required property Main hostWindow
+
+    readonly property alias layerItem: layerViewItem
     property var roiEdit: undefined
     property var selection: undefined
     property var pdfPage: undefined
@@ -45,9 +47,9 @@ Kirigami.ApplicationWindow {
     function playLayerAnimation(show) {
         if (layerViewItem.layerIdx < 0 || layerViewItem.layerVisibilityOfSubLayer)
             return false;
-        if (!app.slides.selected.playLayerAnimation(layerViewItem.layerIdx, show))
+        if (!CPlay.slides.selected.playLayerAnimation(layerViewItem.layerIdx, show))
             return false;
-        app.slides.needsSync = true;
+        CPlay.slides.needsSync = true;
         return true;
     }
 
@@ -180,8 +182,8 @@ Kirigami.ApplicationWindow {
     width: 1440
 
     Component.onCompleted: {
-        if (window.x > width) {
-            x = window.x - width;
+        if (layerWindow.hostWindow.x > width) {
+            x = layerWindow.hostWindow.x - width;
         } else {
             x = Screen.width / 2 - (width / 2);
         }
@@ -283,7 +285,7 @@ Kirigami.ApplicationWindow {
                 visibilitySlider.syncValue(progress);
         }
 
-        target: app.slides.selected
+        target: CPlay.slides.selected
     }
 
     // Effects pane locked to the layer shown here, created on first use
@@ -291,7 +293,7 @@ Kirigami.ApplicationWindow {
         id: layerAnimationPaneLoader
         active: false
         sourceComponent: LayerEffectsPane {
-            slideIndex: app.slides.selectedSlideIdx
+            slideIndex: CPlay.slides.selectedSlideIdx
             layerFilter: layerViewItem.layerIdx
             layerView: layerViewItem
         }
@@ -364,7 +366,7 @@ Kirigami.ApplicationWindow {
                     }
 
                     Component.onCompleted: {}
-                    onActivated: {
+                    onActivated: function(index) {
                         layerViewItem.layerStereoMode = model.get(index).value;
                     }
                 }
@@ -398,7 +400,7 @@ Kirigami.ApplicationWindow {
                     }
 
                     Component.onCompleted: {}
-                    onActivated: {
+                    onActivated: function(index) {
                         layerViewItem.layerEyeMode = model.get(index).value;
                     }
                 }
@@ -441,7 +443,7 @@ Kirigami.ApplicationWindow {
                     }
 
                     Component.onCompleted: {}
-                    onActivated: {
+                    onActivated: function(index) {
                         layerViewItem.layerGridMode = model.get(index).value;
                     }
                 }
@@ -449,13 +451,13 @@ Kirigami.ApplicationWindow {
                     id: configureGridParameters
 
                     checkable: true
-                    checked: layerViewGridParams.visible
+                    checked: layerWindow.hostWindow.layerGrid.visible
                     enabled: layerViewItem.layerTypeName !== "Audio"
                     focusPolicy: Qt.NoFocus
                     icon.name: "configure"
 
                     onClicked: {
-                        WindowHelpers.toggleWindowFromButton(configureGridParameters, layerViewGridParams);
+                        WindowHelpers.toggleWindowFromButton(configureGridParameters, layerWindow.hostWindow.layerGrid);
                     }
 
                     ToolTip {
@@ -507,9 +509,9 @@ Kirigami.ApplicationWindow {
                         if (!syncingValue && layerViewItem.layerIdx >= 0) {
                             // A layer with entrance/exit effects scrubs through them instead of fading.
                             if (layerViewItem.layerVisibilityOfSubLayer
-                                    || !app.slides.selected.scrubLayerAnimation(layerViewItem.layerIdx, Math.round(value)))
+                                    || !CPlay.slides.selected.scrubLayerAnimation(layerViewItem.layerIdx, Math.round(value)))
                                 layerViewItem.layerVisibility = value.toFixed(0);
-                            app.slides.needsSync = true;
+                            CPlay.slides.needsSync = true;
                         }
                     }
                     Component.onCompleted: {
@@ -540,11 +542,11 @@ Kirigami.ApplicationWindow {
                             // The slider may currently represent entrance/exit progress.
                             // Finish that pose, then lock the percentage the user chose.
                             if (!layerViewItem.layerVisibilityOfSubLayer)
-                                app.slides.selected.scrubLayerAnimation(layerViewItem.layerIdx, layerViewItem.layerVisibilityMaximum);
+                                CPlay.slides.selected.scrubLayerAnimation(layerViewItem.layerIdx, layerViewItem.layerVisibilityMaximum);
                             layerViewItem.layerVisibility = maximum;
                         }
                         layerViewItem.layerVisibilityLocked = lockMaximum;
-                        app.slides.needsSync = true;
+                        CPlay.slides.needsSync = true;
                     }
                 }
                 PropertyAnimation {
@@ -577,18 +579,18 @@ Kirigami.ApplicationWindow {
                     readonly property bool hasEntranceExit: {
                         var _r = revision;
                         return layerViewItem.layerIdx >= 0
-                               && app.slides.selected.layerHasEffects(layerViewItem.layerIdx);
+                               && CPlay.slides.selected.layerHasEffects(layerViewItem.layerIdx);
                     }
                     readonly property bool hasPostEffects: {
                         var _r = revision;
                         return layerViewItem.layerIdx >= 0
-                               && app.slides.selected.layerHasPostEffects(layerViewItem.layerIdx);
+                               && CPlay.slides.selected.layerHasPostEffects(layerViewItem.layerIdx);
                     }
 
                     enabled: {
                         var _r = revision;
                         return layerViewItem.layerIdx >= 0
-                               && app.slides.selected.layerSupportsAnimation(layerViewItem.layerIdx);
+                               && CPlay.slides.selected.layerSupportsAnimation(layerViewItem.layerIdx);
                     }
                     focusPolicy: Qt.NoFocus
                     // Yellow: entrance/exit, blue: post process, purple: both, crimson: none.
@@ -602,7 +604,7 @@ Kirigami.ApplicationWindow {
                     onClicked: layerAnimationPaneLoader.open()
 
                     Connections {
-                        target: app.slides.selected
+                        target: CPlay.slides.selected
                         function onTimelineChanged() { animationButton.revision++; }
                         function onLayersModelChanged() { animationButton.revision++; }
                         function onPostEffectsChanged() { animationButton.revision++; }
@@ -632,9 +634,9 @@ Kirigami.ApplicationWindow {
                     onClicked: {
                         layerViewItem.layerRoiEnabled = checked;
                         if (checked) {
-                            createRoiComponents();
+                            layerWindow.createRoiComponents();
                         } else {
-                            destroyRoiComponents();
+                            layerWindow.destroyRoiComponents();
                         }
                     }
 
@@ -727,7 +729,7 @@ Kirigami.ApplicationWindow {
 
                     onClicked: {
                         layerViewItem.layerNodeStreamOutputEnabled = checked;
-                        app.slides.needsSync = true;
+                        CPlay.slides.needsSync = true;
                     }
 
                     ToolTip {
@@ -764,7 +766,7 @@ Kirigami.ApplicationWindow {
                             columns: 2
 
                             CheckBox {
-                                visible: NDI_SUPPORT && NODE_STREAM_SUPPORT
+                                visible: CPlay.hasNdi && CPlay.hasNodeStream
                                 Layout.columnSpan: 2
                                 checked: layerViewItem.layerNodeStreamUseNdi
                                 text: qsTr("Prefer NDI (instead of UDP multicast)")
@@ -772,7 +774,7 @@ Kirigami.ApplicationWindow {
                                 onCheckedChanged: {
                                     if (checked !== layerViewItem.layerNodeStreamUseNdi) {
                                         layerViewItem.layerNodeStreamUseNdi = checked;
-                                        app.slides.needsSync = true;
+                                        CPlay.slides.needsSync = true;
                                     }
                                 }
 
@@ -781,12 +783,12 @@ Kirigami.ApplicationWindow {
                             }
 
                             Label {
-                                visible: NDI_SUPPORT && NODE_STREAM_SUPPORT && layerViewItem.layerNodeStreamUseNdi
+                                visible: CPlay.hasNdi && CPlay.hasNodeStream && layerViewItem.layerNodeStreamUseNdi
                                 Layout.alignment: Qt.AlignRight
                                 text: qsTr("NDI source:")
                             }
                             Label {
-                                visible: NDI_SUPPORT && NODE_STREAM_SUPPORT && layerViewItem.layerNodeStreamUseNdi
+                                visible: CPlay.hasNdi && CPlay.hasNodeStream && layerViewItem.layerNodeStreamUseNdi
                                 text: layerViewItem.layerNodeStreamNdiName
                             }
 
@@ -819,7 +821,7 @@ Kirigami.ApplicationWindow {
 
                                 onActivated: index => {
                                     layerViewItem.layerNodeStreamSyncMode = index;
-                                    app.slides.needsSync = true;
+                                    CPlay.slides.needsSync = true;
                                 }
                             }
 
@@ -856,7 +858,7 @@ Kirigami.ApplicationWindow {
 
                                 onEditingFinished: {
                                     layerViewItem.layerNodeStreamGroup = text;
-                                    app.slides.needsSync = true;
+                                    CPlay.slides.needsSync = true;
                                 }
                             }
 
@@ -874,7 +876,7 @@ Kirigami.ApplicationWindow {
 
                                 onValueModified: {
                                     layerViewItem.layerNodeStreamPort = value;
-                                    app.slides.needsSync = true;
+                                    CPlay.slides.needsSync = true;
                                 }
 
                                 ToolTip.visible: hovered
@@ -908,7 +910,7 @@ Kirigami.ApplicationWindow {
 
                     onClicked: {
                         layerViewItem.layerExistOnMasterOnly = checked;
-                        app.slides.needsSync = true;
+                        CPlay.slides.needsSync = true;
                     }
 
                     ToolTip {
@@ -930,7 +932,7 @@ Kirigami.ApplicationWindow {
 
                     onClicked: {
                         layerViewItem.layerReceiveOnNodesOnly = checked;
-                        app.slides.needsSync = true;
+                        CPlay.slides.needsSync = true;
                     }
 
                     ToolTip {
@@ -959,7 +961,7 @@ Kirigami.ApplicationWindow {
 
                     onClicked: {
                         layerViewItem.layerAudioToMaster = checked;
-                        app.slides.needsSync = true;
+                        CPlay.slides.needsSync = true;
                     }
 
                     Timer {
@@ -1111,14 +1113,14 @@ Kirigami.ApplicationWindow {
                 // The QML Actions (Actions.qml) do the work of C-Play's shortcuts; actions that
                 // have none (connected in C++) are triggered directly.
                 function onWebKeyShortcut(actionName) {
-                    const action = actions.list[actionName + "Action"];
+                    const action = layerWindow.hostWindow.playerActions.list[actionName + "Action"];
                     // The page already did not use the key: a slide step is not offered to it again.
                     if (action && action.skipWebStep !== undefined)
                         action.skipWebStep = true;
                     if (action)
                         action.trigger();
                     else
-                        app.action(actionName).trigger();
+                        CPlay.action(actionName).trigger();
                 }
             }
         }
@@ -1130,12 +1132,12 @@ Kirigami.ApplicationWindow {
             Label { text: qsTr("TCP command:") }
             ComboBox {
                 Layout.fillWidth: true
-                model: app.tcpControlManager.commands
+                model: CPlay.tcpControlManager.commands
                 textRole: "name"
                 valueRole: "id"
                 currentIndex: {
-                    var commands = app.tcpControlManager.commands;
-                    for (var i = 0; i < commands.length; ++i)
+                    var commands = CPlay.tcpControlManager.commands;
+                    for (let i = 0; i < commands.length; ++i)
                         if (commands[i].id === layerViewItem.layerTcpCommandId) return i;
                     return -1;
                 }
@@ -1145,16 +1147,16 @@ Kirigami.ApplicationWindow {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
                 text: {
-                    var commands = app.tcpControlManager.commands;
-                    var servers = app.tcpControlManager.servers;
-                    return app.tcpControlManager.commandDescription(layerViewItem.layerTcpCommandId);
+                    var commands = CPlay.tcpControlManager.commands;
+                    var servers = CPlay.tcpControlManager.servers;
+                    return CPlay.tcpControlManager.commandDescription(layerViewItem.layerTcpCommandId);
                 }
             }
             Button { text: qsTr("Trigger"); onClicked: layerViewItem.start() }
             Label {
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
-                text: app.tcpControlManager.lastError
+                text: CPlay.tcpControlManager.lastError
             }
         }
 
@@ -1278,13 +1280,13 @@ Kirigami.ApplicationWindow {
                         text: layerViewItem.layerTypeName === "DirectShow"
                             ? qsTr("Copy video device identifier") : qsTr("Copy source identifier")
                         enabled: layerViewItem.layerSourceIdentifier !== ""
-                        onTriggered: app.copyToClipboard(layerViewItem.layerSourceIdentifier)
+                        onTriggered: CPlay.copyToClipboard(layerViewItem.layerSourceIdentifier)
                     }
                     MenuItem {
                         text: qsTr("Copy audio device identifier")
                         visible: layerViewItem.layerTypeName === "DirectShow"
                         enabled: layerViewItem.layerSourceAudioIdentifier !== ""
-                        onTriggered: app.copyToClipboard(layerViewItem.layerSourceAudioIdentifier)
+                        onTriggered: CPlay.copyToClipboard(layerViewItem.layerSourceAudioIdentifier)
                     }
                 }
             }
@@ -1316,7 +1318,7 @@ Kirigami.ApplicationWindow {
 
                     MenuItem {
                         text: qsTr("Copy file path")
-                        onTriggered: app.copyToClipboard(layerViewItem.layerFilePath)
+                        onTriggered: CPlay.copyToClipboard(layerViewItem.layerFilePath)
                     }
                     MenuItem {
                         text: layerViewItem.layerFileMissing ? qsTr("Open closest existing folder") : qsTr("Show in file explorer")
@@ -1461,10 +1463,10 @@ Kirigami.ApplicationWindow {
                     CheckBox {
                         id: spatialAudioCheckBox
 
-                        visible: app.audioMapping.spatialEnabled
+                        visible: CPlay.audioMapping.spatialEnabled
                         enabled: audioMappingCheckBox.checked
                         focusPolicy: Qt.NoFocus
-                        text: app.audioMapping.mode === 2 ? qsTr("Follow the spatial mapping (speaker array by distance)")
+                        text: CPlay.audioMapping.mode === 2 ? qsTr("Follow the spatial mapping (speaker array by distance)")
                                                           : qsTr("Follow the spatial mapping (surround panning)")
                         checked: layerViewItem.layerSpatialAudio
                         onToggled: layerViewItem.layerSpatialAudio = checked
@@ -1507,8 +1509,8 @@ Kirigami.ApplicationWindow {
                     id: audioLevelMeter
 
                     visible: showAudioLevelMeter.checked
-                    width: 200
-                    height: 18
+                    Layout.preferredWidth: 200
+                    Layout.preferredHeight: 18
                     radius: 9
                     color: "#66000000"
                     border.color: "#55FFFFFF"
@@ -1583,7 +1585,7 @@ Kirigami.ApplicationWindow {
             Row {
                 anchors.horizontalCenter: parent.horizontalCenter
                 topPadding: 60
-                visible: selection != undefined
+                visible: layerWindow.selection != undefined
 
                 RowLayout {
                     Label {
@@ -1753,9 +1755,9 @@ Kirigami.ApplicationWindow {
                     anchors.horizontalCenter: parent.left
                     anchors.verticalCenter: parent.verticalCenter
                     color: "green"
-                    height: rulersSize
-                    radius: rulersSize
-                    width: rulersSize
+                    height: selComp.rulersSize
+                    radius: selComp.rulersSize
+                    width: selComp.rulersSize
 
                     MouseArea {
                         anchors.fill: parent
@@ -1778,9 +1780,9 @@ Kirigami.ApplicationWindow {
                     anchors.horizontalCenter: parent.right
                     anchors.verticalCenter: parent.verticalCenter
                     color: "red"
-                    height: rulersSize
-                    radius: rulersSize
-                    width: rulersSize
+                    height: selComp.rulersSize
+                    radius: selComp.rulersSize
+                    width: selComp.rulersSize
 
                     MouseArea {
                         anchors.fill: parent
@@ -1803,9 +1805,9 @@ Kirigami.ApplicationWindow {
                     anchors.horizontalCenter: parent.horizontalCenter
                     anchors.verticalCenter: parent.top
                     color: "yellow"
-                    height: rulersSize
-                    radius: rulersSize
-                    width: rulersSize
+                    height: selComp.rulersSize
+                    radius: selComp.rulersSize
+                    width: selComp.rulersSize
                     x: parent.x / 2
                     y: 0
 
@@ -1830,9 +1832,9 @@ Kirigami.ApplicationWindow {
                     anchors.horizontalCenter: parent.horizontalCenter
                     anchors.verticalCenter: parent.bottom
                     color: "blue"
-                    height: rulersSize
-                    radius: rulersSize
-                    width: rulersSize
+                    height: selComp.rulersSize
+                    radius: selComp.rulersSize
+                    width: selComp.rulersSize
                     x: parent.x / 2
                     y: parent.y
 
@@ -1860,7 +1862,7 @@ Kirigami.ApplicationWindow {
                 id: mpvOptionsRow
 
                 // Nothing to choose from besides "Use global settings", so hide it entirely.
-                visible: app.mpvOptionsModel.numberOfOptions > 1
+                visible: CPlay.mpvOptionsModel.numberOfOptions > 1
 
                 function optionsLabel() {
                     if (layerViewItem.layerMpvOptionsSuffix === "_audio")
@@ -1873,9 +1875,9 @@ Kirigami.ApplicationWindow {
                 }
 
                 function refreshOptions() {
-                    app.mpvOptionsModel.updateOptionsList(layerViewItem.layerMpvOptionsSuffix);
+                    CPlay.mpvOptionsModel.updateOptionsList(layerViewItem.layerMpvOptionsSuffix);
                     mpvOptionsLabel.text = optionsLabel();
-                    mpvOptionsComboBox.currentIndex = app.mpvOptionsModel.indexOfOption(layerViewItem.layerMpvOptions);
+                    mpvOptionsComboBox.currentIndex = CPlay.mpvOptionsModel.indexOfOption(layerViewItem.layerMpvOptions);
                 }
 
                 Component.onCompleted: {
@@ -1914,12 +1916,12 @@ Kirigami.ApplicationWindow {
                             Layout.fillWidth: true
                             focusPolicy: Qt.NoFocus
                             implicitContentWidthPolicy: ComboBox.WidestText
-                            model: app.mpvOptionsModel
+                            model: CPlay.mpvOptionsModel
                             textRole: "title"
 
-                            onActivated: {
-                                layerViewItem.layerMpvOptions = app.mpvOptionsModel.optionNameAt(index);
-                                app.slides.needsSync = true;
+                            onActivated: function(index) {
+                                layerViewItem.layerMpvOptions = CPlay.mpvOptionsModel.optionNameAt(index);
+                                CPlay.slides.needsSync = true;
                             }
 
                             ToolTip {
@@ -1987,12 +1989,13 @@ Kirigami.ApplicationWindow {
 
                                         delegate: MenuItem {
                                             id: audioMenuItem
+                                            required property var model
 
                                             checkable: true
-                                            checked: model.id === layerViewItem.layerAudioId
-                                            text: model.text
+                                            checked: audioMenuItem.model.id === layerViewItem.layerAudioId
+                                            text: audioMenuItem.model.text
 
-                                            onTriggered: layerViewItem.layerAudioId = model.id
+                                            onTriggered: layerViewItem.layerAudioId = audioMenuItem.model.id
                                         }
 
                                         onObjectAdded: function(index, object) { audioMenu.insertItem(index, object) }
@@ -2006,14 +2009,14 @@ Kirigami.ApplicationWindow {
 
                             // Reads the visibility slider too, which also follows fades.
                             readonly property int currentVolume: {
-                                visibilitySlider.value;
+                                void visibilitySlider.value;
                                 return layerViewItem.layerCurrentVolume;
                             }
                             readonly property int slideVolume: {
-                                app.slides.selected.slideVolume;
+                                void CPlay.slides.selected.slideVolume;
                                 return layerViewItem.layerSlideVolume;
                             }
-                            readonly property int masterVolume: app.slides.layersMasterVolume
+                            readonly property int masterVolume: CPlay.slides.layersMasterVolume
 
                             from: 0
                             implicitHeight: 25
@@ -2141,7 +2144,7 @@ Kirigami.ApplicationWindow {
                     }
                     Loader {
                         sourceComponent: mpvOptionsComponent
-                        visible: app.mpvOptionsModel.numberOfOptions > 1
+                        visible: CPlay.mpvOptionsModel.numberOfOptions > 1
                     }
                     Connections {
                         function onLayerChanged() {
@@ -2215,9 +2218,9 @@ Kirigami.ApplicationWindow {
                                             }
                                         }
                                     }
-                                    onActivated: {
+                                    onActivated: function(index) {
                                         layerViewItem.layerEofMode = model.get(index).value;
-                                        app.slides.needsSync = true;
+                                        CPlay.slides.needsSync = true;
                                     }
                                 }
                             }
@@ -2241,7 +2244,7 @@ Kirigami.ApplicationWindow {
 
                                     onToggled: {
                                         layerViewItem.layerLoopTimeEnabled = checked;
-                                        app.slides.needsSync = true;
+                                        CPlay.slides.needsSync = true;
                                     }
                                 }
                                 Label {
@@ -2257,15 +2260,15 @@ Kirigami.ApplicationWindow {
                                     implicitWidth: 70
                                     inputMask: "99:99:99"
                                     maximumLength: 8
-                                    text: app.formatTime(layerViewItem.layerLoopTimeA)
+                                    text: CPlay.formatTime(layerViewItem.layerLoopTimeA)
 
                                     validator: RegularExpressionValidator {
                                         regularExpression: /^([0-1\s]?[0-9\s]|2[0-3\s]):([0-5\s][0-9\s]):([0-5\s][0-9\s])$/
                                     }
 
                                     onEditingFinished: {
-                                        layerViewItem.layerLoopTimeA = app.timeToSeconds(text);
-                                        app.slides.needsSync = true;
+                                        layerViewItem.layerLoopTimeA = CPlay.timeToSeconds(text);
+                                        CPlay.slides.needsSync = true;
                                     }
                                 }
                                 ToolButton {
@@ -2276,9 +2279,9 @@ Kirigami.ApplicationWindow {
                                     icon.name: "go-previous-skip"
 
                                     onClicked: {
-                                        loopTimeATextField.text = app.formatTime(layerViewItem.layerPosition);
-                                        layerViewItem.layerLoopTimeA = app.timeToSeconds(loopTimeATextField.text);
-                                        app.slides.needsSync = true;
+                                        loopTimeATextField.text = CPlay.formatTime(layerViewItem.layerPosition);
+                                        layerViewItem.layerLoopTimeA = CPlay.timeToSeconds(loopTimeATextField.text);
+                                        CPlay.slides.needsSync = true;
                                     }
 
                                     ToolTip {
@@ -2298,15 +2301,15 @@ Kirigami.ApplicationWindow {
                                     implicitWidth: 70
                                     inputMask: "99:99:99"
                                     maximumLength: 8
-                                    text: app.formatTime(layerViewItem.layerLoopTimeB)
+                                    text: CPlay.formatTime(layerViewItem.layerLoopTimeB)
 
                                     validator: RegularExpressionValidator {
                                         regularExpression: /^([0-1\s]?[0-9\s]|2[0-3\s]):([0-5\s][0-9\s]):([0-5\s][0-9\s])$/
                                     }
 
                                     onEditingFinished: {
-                                        layerViewItem.layerLoopTimeB = app.timeToSeconds(text);
-                                        app.slides.needsSync = true;
+                                        layerViewItem.layerLoopTimeB = CPlay.timeToSeconds(text);
+                                        CPlay.slides.needsSync = true;
                                     }
                                 }
                                 ToolButton {
@@ -2317,9 +2320,9 @@ Kirigami.ApplicationWindow {
                                     icon.name: "go-previous-skip"
 
                                     onClicked: {
-                                        loopTimeBTextField.text = app.formatTime(layerViewItem.layerPosition);
-                                        layerViewItem.layerLoopTimeB = app.timeToSeconds(loopTimeBTextField.text);
-                                        app.slides.needsSync = true;
+                                        loopTimeBTextField.text = CPlay.formatTime(layerViewItem.layerPosition);
+                                        layerViewItem.layerLoopTimeB = CPlay.timeToSeconds(loopTimeBTextField.text);
+                                        CPlay.slides.needsSync = true;
                                     }
 
                                     ToolTip {
@@ -2332,7 +2335,7 @@ Kirigami.ApplicationWindow {
                                     font.pointSize: 9
                                     fontSizeMode: Text.Fit
                                     horizontalAlignment: Qt.AlignHCenter
-                                    text: "Duration: " + app.formatTime(layerViewItem.layerLoopTimeB - layerViewItem.layerLoopTimeA)
+                                    text: "Duration: " + CPlay.formatTime(layerViewItem.layerLoopTimeB - layerViewItem.layerLoopTimeA)
                                 }
                             }
                         }
@@ -2365,7 +2368,7 @@ Kirigami.ApplicationWindow {
                                         layerViewItem.layerPause = true
                                         layerViewItem.layerPosition = mediaSlider.value
                                     }
-                                    app.slides.needsSync = true;
+                                    CPlay.slides.needsSync = true;
                                 }
 
                                 ToolTip {
@@ -2388,7 +2391,7 @@ Kirigami.ApplicationWindow {
                                 } else {
                                     layerViewItem.layerPause = true;
                                     layerViewItem.layerPosition = value;
-                                    app.slides.needsSync = true;
+                                    CPlay.slides.needsSync = true;
                                     mediaSlider.seekStarted = false;
                                 }
                             }
@@ -2437,7 +2440,7 @@ Kirigami.ApplicationWindow {
                                 onClicked: {
                                     layerViewItem.layerPause = true;
                                     layerViewItem.layerPosition = layerViewItem.layerLoopTimeEnabled ? layerViewItem.layerLoopTimeA : 0;
-                                    app.slides.needsSync = true;
+                                    CPlay.slides.needsSync = true;
                                 }
 
                                 ToolTip {
@@ -2468,11 +2471,11 @@ Kirigami.ApplicationWindow {
                                     font.pointSize: 9
                                     fontSizeMode: Text.Fit
                                     horizontalAlignment: Qt.AlignHCenter
-                                    text: app.formatTime(layerViewItem.layerPosition) + " / " + app.formatTime(layerViewItem.layerDuration)
+                                    text: CPlay.formatTime(layerViewItem.layerPosition) + " / " + CPlay.formatTime(layerViewItem.layerDuration)
                                     toolTipFontSize: timeInfo.font.pointSize + 2
                                     toolTipText: layerViewItem.layerLoopTimeEnabled
-                                                 ? qsTr("Remaining: ") + app.formatTime(Math.max(0, layerViewItem.layerLoopTimeB - layerViewItem.layerPosition))
-                                                 : qsTr("Remaining: ") + app.formatTime(layerViewItem.layerRemaining)
+                                                 ? qsTr("Remaining: ") + CPlay.formatTime(Math.max(0, layerViewItem.layerLoopTimeB - layerViewItem.layerPosition))
+                                                 : qsTr("Remaining: ") + CPlay.formatTime(layerViewItem.layerRemaining)
                                 }
                             }
                         }
@@ -2487,8 +2490,8 @@ Kirigami.ApplicationWindow {
                                     }
                                 }
                                 loopTimeEnabledCheckBox.checked = layerViewItem.layerLoopTimeEnabled;
-                                loopTimeATextField.text = app.formatTime(layerViewItem.layerLoopTimeA);
-                                loopTimeBTextField.text = app.formatTime(layerViewItem.layerLoopTimeB);
+                                loopTimeATextField.text = CPlay.formatTime(layerViewItem.layerLoopTimeA);
+                                loopTimeBTextField.text = CPlay.formatTime(layerViewItem.layerLoopTimeB);
                                 mediaSlider.value = layerViewItem.layerPosition;
                             }
                         }
@@ -2501,9 +2504,9 @@ Kirigami.ApplicationWindow {
                             }
                             loopTimeEnabledCheckBox.checked = layerViewItem.layerLoopTimeEnabled;
                             if (!loopTimeATextField.activeFocus)
-                                loopTimeATextField.text = app.formatTime(layerViewItem.layerLoopTimeA);
+                                loopTimeATextField.text = CPlay.formatTime(layerViewItem.layerLoopTimeA);
                             if (!loopTimeBTextField.activeFocus)
-                                loopTimeBTextField.text = app.formatTime(layerViewItem.layerLoopTimeB);
+                                loopTimeBTextField.text = CPlay.formatTime(layerViewItem.layerLoopTimeB);
                             if (!mediaSlider.seekStarted)
                                 mediaSlider.value = layerViewItem.layerPosition;
                         }
@@ -2528,8 +2531,6 @@ Kirigami.ApplicationWindow {
                         implicitWidth: 35
 
                         ToolButton {
-                            id: streamPlayPauseButton
-
                             focusPolicy: Qt.NoFocus
                             icon.name: layerViewItem.layerPause ? "media-playback-start" : "media-playback-pause"
                             text: ""
@@ -2541,32 +2542,17 @@ Kirigami.ApplicationWindow {
                                 else{
                                     layerViewItem.layerPause = true
                                 }
-                                app.slides.needsSync = true;
+                                CPlay.slides.needsSync = true;
                             }
 
                             ToolTip {
-                                id: streamPlayPauseButtonToolTip
                                 text: layerViewItem.layerPause ? qsTr("Play Stream") : qsTr("Pause Stream");
                             }
-                        }
-
-                        Connections {
-                            function onLayerPositionChanged() {
-                                if (layerViewItem.layerPause) {
-                                    streamPlayPauseButton.iconName = "media-playback-start";
-                                    streamPlayPauseButtonToolTip.toolTipText = "Play Stream";
-                                } else {
-                                    streamPlayPauseButton.iconName = "media-playback-pause";
-                                    streamPlayPauseButtonToolTip.toolTipText = "Pause Stream";
-                                }
-                            }
-
-                            target: layerViewItem
                         }
                     }
                     Loader {
                         sourceComponent: mpvOptionsComponent
-                        visible: app.mpvOptionsModel.numberOfOptions > 1
+                        visible: CPlay.mpvOptionsModel.numberOfOptions > 1
                     }
                 }
             }
@@ -2655,18 +2641,20 @@ Kirigami.ApplicationWindow {
                             }
                             ComboBox {
                                 id: textFontFamily
-                                model: app.fonts
+                                model: CPlay.fonts
 
                                 delegate: ItemDelegate {
+                                    id: choice
+                                    required property var modelData
                                     Kirigami.Theme.colorSet: Kirigami.Theme.View
                                     width: textFontFamily.width
                                     implicitHeight: 28
 
                                     contentItem: RowLayout {
                                         Text {
-                                            font.family: modelData
-                                            color: highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
-                                            text: modelData;
+                                            font.family: choice.modelData
+                                            color: choice.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                                            text: choice.modelData;
                                         }
                                     }
                                 }
@@ -2695,8 +2683,8 @@ Kirigami.ApplicationWindow {
                                 text: qsTr("Color:")
                             }
                             Rectangle {
-                                width: 64
-                                height: 32
+                                Layout.preferredWidth: 64
+                                Layout.preferredHeight: 32
                                 color: layerViewItem.layerTextFontColor
                                 border.color: "black"
                                 border.width: 5
@@ -3102,10 +3090,13 @@ Kirigami.ApplicationWindow {
                                 }
 
                                 delegate: ItemDelegate {
+                                    id: modeItem
+                                    required property var model
+                                    required property int index
                                     width: textureDivisionModeComboBox.width
-                                    text: model.mode
+                                    text: modeItem.model.mode
                                     height: visible ? implicitHeight : 0
-                                    highlighted: textureDivisionModeComboBox.highlightedIndex === index
+                                    highlighted: textureDivisionModeComboBox.highlightedIndex === modeItem.index
                                 }
 
                                 Component.onCompleted: {
@@ -3116,7 +3107,7 @@ Kirigami.ApplicationWindow {
                                         }
                                     }
                                 }
-                                onActivated: {
+                                onActivated: function(index) {
                                     var selectedValue = model.get(index).value;
                                     layerViewItem.layerTextureDivisionMode = selectedValue;
                                     // Sync QR detection enabled state with mode
@@ -3181,7 +3172,7 @@ Kirigami.ApplicationWindow {
                                         }
                                     }
                                 }
-                                onActivated: {
+                                onActivated: function(index) {
                                     layerViewItem.layerDivisionGrid = model.get(index).value;
                                 }
                             }
@@ -3205,7 +3196,7 @@ Kirigami.ApplicationWindow {
                                 ToolTip.delay: 500
                                 ToolTip.text: qsTr("Places the cells side by side on this grid around the Original layer's plane (Plane grid mode). Moving the Original or any cell moves them all. Custom keeps each cell's own grid parameters.")
 
-                                onActivated: {
+                                onActivated: function(index) {
                                     layerViewItem.layerDivisionMerge = model[index];
                                 }
                             }
@@ -3227,7 +3218,7 @@ Kirigami.ApplicationWindow {
                                 ToolTip.delay: 500
                                 ToolTip.text: qsTr("Shows the layer this many times. Each duplicate uses the Original's texture and has its own grid parameters, selected through Sub-Layer or the layer list.")
 
-                                onActivated: {
+                                onActivated: function(index) {
                                     layerViewItem.layerDuplicateCount = model[index];
                                 }
                             }
@@ -3258,7 +3249,7 @@ Kirigami.ApplicationWindow {
                                     highlighted: subLayerComboBox.highlightedIndex === index
                                 }
 
-                                onActivated: {
+                                onActivated: function(index) {
                                     layerViewItem.layerSelectedSubLayer = index;
                                 }
                             }
@@ -3359,131 +3350,131 @@ Kirigami.ApplicationWindow {
                     }
                     roiButton.checked = layerViewItem.layerRoiEnabled;
                     if (layerViewItem.layerRoiEnabled) {
-                        createRoiComponents();
+                        layerWindow.createRoiComponents();
                     }
                     else {
-                        destroyRoiComponents();
+                        layerWindow.destroyRoiComponents();
                     }
                     
                     if (layerViewItem.layerTypeName === "PDF") {
-                        createPageComponents();
-                        destroyAudioComponents();
-                        destroyMediaComponents();
-                        destroyStreamComponents();
-                        destroyTextComponents();
-                        destroyFlipYComponents();
-                        destroyWebrtcComponents();
+                        layerWindow.createPageComponents();
+                        layerWindow.destroyAudioComponents();
+                        layerWindow.destroyMediaComponents();
+                        layerWindow.destroyStreamComponents();
+                        layerWindow.destroyTextComponents();
+                        layerWindow.destroyFlipYComponents();
+                        layerWindow.destroyWebrtcComponents();
                     }
                     else if (layerViewItem.layerTypeName === "Video" 
                         || layerViewItem.layerTypeName === "Audio"
                         || layerViewItem.layerTypeName === "YouTube") {
-                        destroyPageComponents();
-                        createAudioComponents();
-                        createMediaComponents();
-                        destroyStreamComponents();
-                        destroyTextComponents();
-                        destroyFlipYComponents();
-                        destroyWebrtcComponents();
+                        layerWindow.destroyPageComponents();
+                        layerWindow.createAudioComponents();
+                        layerWindow.createMediaComponents();
+                        layerWindow.destroyStreamComponents();
+                        layerWindow.destroyTextComponents();
+                        layerWindow.destroyFlipYComponents();
+                        layerWindow.destroyWebrtcComponents();
                     }
                     else if (layerViewItem.layerTypeName === "Stream") {
-                        destroyPageComponents();
-                        createAudioComponents();
-                        destroyMediaComponents();
-                        createStreamComponents();
-                        destroyTextComponents();
-                        createFlipYComponents();
-                        destroyWebrtcComponents();
+                        layerWindow.destroyPageComponents();
+                        layerWindow.createAudioComponents();
+                        layerWindow.destroyMediaComponents();
+                        layerWindow.createStreamComponents();
+                        layerWindow.destroyTextComponents();
+                        layerWindow.createFlipYComponents();
+                        layerWindow.destroyWebrtcComponents();
                     }
                     else if (layerViewItem.layerTypeName === "NDI") {
-                        destroyPageComponents();
-                        createAudioComponents();
-                        destroyMediaComponents();
-                        destroyStreamComponents();
-                        destroyTextComponents();
-                        createFlipYComponents();
-                        destroyWebrtcComponents();
+                        layerWindow.destroyPageComponents();
+                        layerWindow.createAudioComponents();
+                        layerWindow.destroyMediaComponents();
+                        layerWindow.destroyStreamComponents();
+                        layerWindow.destroyTextComponents();
+                        layerWindow.createFlipYComponents();
+                        layerWindow.destroyWebrtcComponents();
                     }
                     else if (layerViewItem.layerTypeName === "OMT") {
-                        destroyPageComponents();
-                        createAudioComponents();
-                        destroyMediaComponents();
-                        destroyStreamComponents();
-                        destroyTextComponents();
-                        createFlipYComponents();
-                        destroyWebrtcComponents();
+                        layerWindow.destroyPageComponents();
+                        layerWindow.createAudioComponents();
+                        layerWindow.destroyMediaComponents();
+                        layerWindow.destroyStreamComponents();
+                        layerWindow.destroyTextComponents();
+                        layerWindow.createFlipYComponents();
+                        layerWindow.destroyWebrtcComponents();
                     }
                     else if (layerViewItem.layerTypeName === "Spout") {
-                        destroyPageComponents();
-                        destroyAudioComponents();
-                        destroyMediaComponents();
-                        destroyStreamComponents();
-                        destroyTextComponents();
-                        createFlipYComponents();
-                        destroyWebrtcComponents();
+                        layerWindow.destroyPageComponents();
+                        layerWindow.destroyAudioComponents();
+                        layerWindow.destroyMediaComponents();
+                        layerWindow.destroyStreamComponents();
+                        layerWindow.destroyTextComponents();
+                        layerWindow.createFlipYComponents();
+                        layerWindow.destroyWebrtcComponents();
                     }
                     else if (layerViewItem.layerTypeName === "Capture") {
-                        destroyPageComponents();
-                        destroyMediaComponents();
-                        destroyStreamComponents();
-                        destroyTextComponents();
-                        destroyFlipYComponents();
-                        destroyWebrtcComponents();
+                        layerWindow.destroyPageComponents();
+                        layerWindow.destroyMediaComponents();
+                        layerWindow.destroyStreamComponents();
+                        layerWindow.destroyTextComponents();
+                        layerWindow.destroyFlipYComponents();
+                        layerWindow.destroyWebrtcComponents();
                         if (layerViewItem.layerHasAudio) {
-                            createAudioComponents();
+                            layerWindow.createAudioComponents();
                         } else {
-                            destroyAudioComponents();
+                            layerWindow.destroyAudioComponents();
                         }
                     }
                     else if (layerViewItem.layerTypeName === "WebRTC") {
-                        destroyPageComponents();
-                        destroyMediaComponents();
-                        destroyStreamComponents();
-                        destroyTextComponents();
-                        createFlipYComponents();
-                        createWebrtcComponents();
+                        layerWindow.destroyPageComponents();
+                        layerWindow.destroyMediaComponents();
+                        layerWindow.destroyStreamComponents();
+                        layerWindow.destroyTextComponents();
+                        layerWindow.createFlipYComponents();
+                        layerWindow.createWebrtcComponents();
                         // The stream's audio is optional: only show the volume controls when
                         // the layer reports audio through BaseLayer::hasAudio().
                         if (layerViewItem.layerHasAudio) {
-                            createAudioComponents();
+                            layerWindow.createAudioComponents();
                         } else {
-                            destroyAudioComponents();
+                            layerWindow.destroyAudioComponents();
                         }
                     }
                     else if (layerViewItem.layerTypeName === "Text") {
-                        destroyPageComponents();
-                        destroyAudioComponents();
-                        destroyMediaComponents();
-                        destroyStreamComponents();
-                        createTextComponents();
-                        destroyFlipYComponents();
-                        destroyWebrtcComponents();
+                        layerWindow.destroyPageComponents();
+                        layerWindow.destroyAudioComponents();
+                        layerWindow.destroyMediaComponents();
+                        layerWindow.destroyStreamComponents();
+                        layerWindow.createTextComponents();
+                        layerWindow.destroyFlipYComponents();
+                        layerWindow.destroyWebrtcComponents();
                     }
                     else {
-                        destroyPageComponents();
-                        destroyAudioComponents();
-                        destroyMediaComponents();
-                        destroyStreamComponents();
-                        destroyTextComponents();
-                        destroyFlipYComponents();
-                        destroyWebrtcComponents();
+                        layerWindow.destroyPageComponents();
+                        layerWindow.destroyAudioComponents();
+                        layerWindow.destroyMediaComponents();
+                        layerWindow.destroyStreamComponents();
+                        layerWindow.destroyTextComponents();
+                        layerWindow.destroyFlipYComponents();
+                        layerWindow.destroyWebrtcComponents();
                     }
                     if (layerViewItem.layerSupportsTextureDivision) {
-                        createQRCodeComponents();
+                        layerWindow.createQRCodeComponents();
                     }
                     else {
-                        destroyQRCodeComponents();
+                        layerWindow.destroyQRCodeComponents();
                     }
                 }
                 else {
-                    destroyRoiComponents();
-                    destroyPageComponents();
-                    destroyAudioComponents();
-                    destroyMediaComponents();
-                    destroyStreamComponents();
-                    destroyTextComponents();
-                    destroyQRCodeComponents();
-                    destroyFlipYComponents();
-                    destroyWebrtcComponents();
+                    layerWindow.destroyRoiComponents();
+                    layerWindow.destroyPageComponents();
+                    layerWindow.destroyAudioComponents();
+                    layerWindow.destroyMediaComponents();
+                    layerWindow.destroyStreamComponents();
+                    layerWindow.destroyTextComponents();
+                    layerWindow.destroyQRCodeComponents();
+                    layerWindow.destroyFlipYComponents();
+                    layerWindow.destroyWebrtcComponents();
                 }
             }
             function onLayerValueChanged() {
@@ -3499,9 +3490,9 @@ Kirigami.ApplicationWindow {
             function onLayerHasAudioChanged() {
                 if (layerViewItem.layerIdx !== -1 && (layerViewItem.layerTypeName === "WebRTC" || layerViewItem.layerTypeName === "Capture")) {
                     if (layerViewItem.layerHasAudio) {
-                        createAudioComponents();
+                        layerWindow.createAudioComponents();
                     } else {
-                        destroyAudioComponents();
+                        layerWindow.destroyAudioComponents();
                     }
                 }
             }

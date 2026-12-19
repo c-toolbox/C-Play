@@ -6,7 +6,6 @@
 
 import QtQuick
 import QtQuick.Layouts
-import QtQuick.Controls
 
 import org.kde.kirigami as Kirigami
 
@@ -21,8 +20,8 @@ ColumnLayout {
     RowLayout {
         Rectangle {
             color: Kirigami.Theme.alternateBackgroundColor
-            height: 1
-            width: Kirigami.Units.gridUnit
+            Layout.preferredHeight: 1
+            Layout.preferredWidth: Kirigami.Units.gridUnit
         }
         Kirigami.Heading {
             text: root.text
@@ -31,7 +30,7 @@ ColumnLayout {
         Rectangle {
             Layout.fillWidth: true
             color: Kirigami.Theme.alternateBackgroundColor
-            height: 1
+            Layout.preferredHeight: 1
         }
     }
 }

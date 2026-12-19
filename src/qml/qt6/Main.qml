@@ -6,11 +6,12 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+pragma ComponentBehavior: Bound
+
 import QtQuick.Window
 import QtQuick.Layouts
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Dialogs
 import QtQuick3D
 import QtQuick3D.Helpers
 
@@ -33,8 +34,51 @@ Kirigami.ApplicationWindow {
     contentItem.anchors.topMargin: 0
     contentItem.anchors.bottomMargin: 0
 
+    // The controls shared by the player, its panels and the settings pages.
+    readonly property alias video: mpv
+    readonly property alias layerEditor: layerView
+    readonly property alias slidesPanel: slides
+    readonly property alias playlistPanel: playList
+    readonly property alias layersPanel: layers
+    readonly property alias playerActions: actions
+    readonly property alias sectionsPanel: playSections
+    readonly property alias displayOverlay: osd
+    readonly property alias newLayerDialog: layersAddNew
+    readonly property alias playerFooter: footer
+    readonly property alias textureWindow: floatingTextureWindow
+    readonly property alias loadingNotice: loadNotice
+    readonly property alias saveFileWindow: saveAsCPlayFileWindow
+    readonly property alias layerGrid: layerViewGridParams
+    readonly property alias playlistItemWindow: viewPlaylistItemWindow
+    readonly property alias floatingLayer: floatingLayerViewItem
+    readonly property alias nodeSettings: nodeConfigurationWindow
+    readonly property alias videoComposer: multiVideoComposerWindow
+    readonly property alias saveFileDialog: saveCPlayFileDialog
+    readonly property alias playerHeader: header
+    readonly property alias playerMenuBar: menuBar
+    readonly property alias layersRenderer: viewLayersIn3DRenderItem
+    readonly property alias savePlaylistDialog: saveCPlayPlaylistDialog
+    readonly property alias slideVisibility: slidesVisView
+    readonly property alias timelineView: presentationTimelineView
+    readonly property alias preferences: settingsEditor
+    readonly property alias videoCrop: mainVideoFisheyeCrop
+    readonly property alias openPlaylistDialog: openCPlayPlaylistDialog
+    readonly property alias playlistAddDialog: addToPlaylistDialog
+    readonly property alias audioMapping: audioMappingDialog
+    readonly property alias jackStatus: jackStatusDialog
+    readonly property alias restEditor: restCommandsEditor
+    readonly property alias cluxLoader: cluxEditorLoader
+    readonly property alias mediaEditor: mediaMtxEditor
+    readonly property alias roomsEditor: vdoNinjaRoomsEditor
+    readonly property alias logWindow: loggingWindow
+    readonly property alias viewsLoader: viewsWindowLoader
+    readonly property alias presenterLoader: presenterWindowLoader
+    readonly property alias movieLoader: movieWindowLoader
+    readonly property alias layerLoader: layerWindowLoader
+    readonly property alias mediaFileDialog: openFileDialog
+
     property var appActions: actions.list
-    property var configure: app.action("configure")
+    property var configure: CPlay.action("configure")
     property bool isFullScreenMode: false
     property bool isIdleMode: false
     property bool hideUI: (isFullScreenMode || isIdleMode)
@@ -64,15 +108,15 @@ Kirigami.ApplicationWindow {
             const list = removalUndoOrder.pop();
             let restored = false;
             if (list === "slides")
-                restored = app.slides.undoRemove();
+                restored = CPlay.slides.undoRemove();
             else if (list === "playlist")
                 restored = mpv.playlistModel.undoRemove();
             else if (list === "sections")
                 restored = mpv.playSectionsModel.undoRemove();
             else if (list === "timeline") {
-                restored = app.slides.timelineModel.undo();
-                if (restored && app.slides.timelineModel.active)
-                    app.slides.timelineModel.rebuild();
+                restored = CPlay.slides.timelineModel.undo();
+                if (restored && CPlay.slides.timelineModel.active)
+                    CPlay.slides.timelineModel.rebuild();
             }
             if (restored)
                 return true;
@@ -85,8 +129,8 @@ Kirigami.ApplicationWindow {
     // "range" (default Shift) marks every row between the anchor and the clicked one, "" is a plain
     // click. The modifiers are set in the shortcut editor; when both are held the more specific wins.
     function markClickType() {
-        const toggle = app.heldActionModifierCount("listMarkToggle");
-        const range = app.heldActionModifierCount("listMarkRange");
+        const toggle = CPlay.heldActionModifierCount("listMarkToggle");
+        const range = CPlay.heldActionModifierCount("listMarkRange");
         if (range > 0 && range >= toggle)
             return "range";
         if (toggle > 0)
@@ -180,14 +224,14 @@ Kirigami.ApplicationWindow {
     // Keep the NDI output in sync with the master view state, so it publishes the 3D view
     // instead of the main video whenever the 3D view is the one being shown.
     onMainViewModeChanged: {
-        ndiSender.mainViewMode = window.mainViewMode;
+        CPlay.ndiSender.mainViewMode = window.mainViewMode;
         updateNdiOnNodes();
     }
 
     onShowNdiOnNodesChanged: updateNdiOnNodes()
 
     function updateNdiOnNodes() {
-        playerController.masterNdiOnNodes = window.showNdiOnNodes ? window.mainViewMode + 1 : 0;
+        CPlay.player.masterNdiOnNodes = window.showNdiOnNodes ? window.mainViewMode + 1 : 0;
     }
 
     Timer {
@@ -215,17 +259,17 @@ Kirigami.ApplicationWindow {
         // Nodes connected over DataTransfer are asked to close and report back; the close is
         // held until they did (nodeShutdownNotice shows the progress), then the quit is
         // re-triggered from the NodeShutdown.finished handler below.
-        if (app.beginNodeShutdown()) {
+        if (CPlay.beginNodeShutdown()) {
             close.accepted = false;
             return;
         }
-        app.sendQuitToNodes();
+        CPlay.sendQuitToNodes();
         nodesShutDown = true;
         // No node to wait for: quit explicitly. Relying on Qt's implicit quit when the last
         // window closes is not enough - other top-level windows (offscreen/web/presenter
         // windows) can keep the event loop alive, so exec() never returns and the process
         // never exits. Deferred so it does not re-enter this handler while it runs.
-        Qt.callLater(app.quitApp);
+        Qt.callLater(CPlay.quitApp);
     }
 
     Connections {
@@ -233,12 +277,12 @@ Kirigami.ApplicationWindow {
 
         function onFinished() {
             window.nodesShutDown = true;
-            app.quitApp();
+            CPlay.quitApp();
         }
     }
 
     function openMediaFile(path, startPlayback, loadSiblings, guessGridMode) {
-        const ext = playerController.returnFileExtension(path.toString()).toLowerCase();
+        const ext = CPlay.player.returnFileExtension(path.toString()).toLowerCase();
         if (ext === "cplaylist" || ext === "cplay_playlist" || ext === "cplay_list") {
             mpv.loadFile(path.toString());
             return;
@@ -303,16 +347,16 @@ Kirigami.ApplicationWindow {
     function dropOnMainVideo(drop) {
         if (!drop.urls || drop.urls.length === 0)
             return;
-        if (app.slides.selected.isWebUrl(drop.urls[0])) {
+        if (CPlay.slides.selected.isWebUrl(drop.urls[0])) {
             layers.addDroppedWebUrls(drop.urls);
             return;
         }
-        openFile(app.pathToUrl(drop.urls[0]), true)
+        openFile(CPlay.pathToUrl(drop.urls[0]), true)
     }
 
     function openFile(path, fromDrop) {
         // path is often a url; pass strings to the C++ helpers.
-        var openFileExt = playerController.returnFileExtension(path.toString()).toLowerCase();
+        var openFileExt = CPlay.player.returnFileExtension(path.toString()).toLowerCase();
         if(openFileExt == "cplaypres"){
             slides.presentationToLoad = path.toString();
             slides.openCPlayPresentation();
@@ -322,7 +366,7 @@ Kirigami.ApplicationWindow {
         && openFileExt != "cplay_file" && openFileExt != "cplay_list" && openFileExt != "cplay_playlist"
         && openFileExt != "fdv" && openFileExt != "playlist"
         && openFileExt != "cplaymulti"){
-            openFileValuesDialogLabel.text = playerController.returnFileName(path.toString());
+            openFileValuesDialogLabel.text = CPlay.player.returnFileName(path.toString());
             newMediaFileToOpen = path;
             openFileValuesDialog.loadSiblings = PlaylistSettings.loadSiblings;
             openFileValuesDialog.open();
@@ -338,7 +382,7 @@ Kirigami.ApplicationWindow {
         // once the table view rows are loaded
         playList.scrollPositionTimer.start();
         mpv.focus = true;
-        LocationSettings.fileDialogLastLocation = app.parentUrl(path);
+        LocationSettings.fileDialogLastLocation = CPlay.parentUrl(path);
         LocationSettings.save();
     }
 
@@ -356,8 +400,8 @@ Kirigami.ApplicationWindow {
             mpv.loadFile(path);
             return;
         }
-        openFileValuesDialogLabel.text = playerController.returnFileName(path);
-        newMediaFileToOpen = app.pathToUrl(path);
+        openFileValuesDialogLabel.text = CPlay.player.returnFileName(path);
+        newMediaFileToOpen = CPlay.pathToUrl(path);
         // Opened from the recent list as before, without the folder's other videos.
         openFileValuesDialog.loadSiblings = false;
         openFileValuesDialog.open();
@@ -376,7 +420,7 @@ Kirigami.ApplicationWindow {
                 idleModeTimer.restart();
             }
         }
-        target: app
+        target: CPlay
     }
 
     Connections {
@@ -384,7 +428,7 @@ Kirigami.ApplicationWindow {
             actions.quitApplicationAction.trigger();
         }
 
-        target: playerController
+        target: CPlay.player
     }
 
     // Cluster node load failures: the detailed rows are shown only in the Logging window
@@ -394,9 +438,9 @@ Kirigami.ApplicationWindow {
     property bool nodeLoadFailureSeen: false
 
     Connections {
-        target: playerController
+        target: CPlay.player
         function onNodeLoadFailuresChanged() {
-            if (ConfigModel.isMaster && playerController.nodeLoadFailures.length > 0)
+            if (ConfigModel.isMaster && CPlay.player.nodeLoadFailures.length > 0)
                 window.nodeLoadFailureSeen = true;
         }
     }
@@ -412,6 +456,7 @@ Kirigami.ApplicationWindow {
 
     header: Header {
         id: header
+        hostWindow: window
 
     }
     menuBar: MenuBar {
@@ -427,23 +472,30 @@ Kirigami.ApplicationWindow {
         }
 
         FileMenu {
+            hostWindow: window
         }
         PlaybackMenu {
+            playerActions: actions
         }
         AudioMenu {
+            hostWindow: window
         }
         SubtitleMenu {
+            video: mpv
         }
         ViewsMenu {
+            hostWindow: window
         }
         SettingsMenu {
+            hostWindow: window
         }
         HelpMenu {
+            playerActions: actions
         }
     }
 
     Component.onCompleted: {
-        app.activateColorScheme(UserInterfaceSettings.colorScheme);
+        CPlay.activateColorScheme(UserInterfaceSettings.colorScheme);
         if (UserInterfaceSettings.fullScreenAtStartup) {
             window.isFullScreenMode = true;
         }
@@ -456,14 +508,17 @@ Kirigami.ApplicationWindow {
     }
     SettingsEditor {
         id: settingsEditor
+        hostWindow: window
 
     }
     SaveAsCPlayFile {
         id: saveAsCPlayFileWindow
+        hostWindow: window
 
     }
     MultiVideoComposer {
         id: multiVideoComposerWindow
+        hostWindow: window
     }
     NodeConfiguration {
         id: nodeConfigurationWindow
@@ -472,30 +527,35 @@ Kirigami.ApplicationWindow {
     }
     ViewPlaylistItem {
         id: viewPlaylistItemWindow
+        video: mpv
 
     }
     SlidesQtItem {
         id: slidesViewItem
 
         Component.onCompleted: {
-            slidesViewItem.initializeWithControlWindow(window, app.slides);
+            slidesViewItem.initializeWithControlWindow(window, CPlay.slides);
         }
     }
     Actions {
         id: actions
+        hostWindow: window
 
     }
     Actions {
         id: actionsAlternate
+        hostWindow: window
         isPrimary: false
     }
     BackgroundImage {
         id: bgImage
+        hostWindow: window
         visible: !viewLayersIn3DRenderItem.visible
 
     }
     MpvVideo {
         id: mpv
+        hostWindow: window
         visible: !viewLayersIn3DRenderItem.visible
 
         onFileLoaded: {
@@ -514,12 +574,13 @@ Kirigami.ApplicationWindow {
             keys: ["text/uri-list"]
 
             onDropped: function(drop) {
-                dropOnMainVideo(drop);
+                window.dropOnMainVideo(drop);
             }
         }
     }
     ForegroundImage {
         id: fgImage
+        hostWindow: window
         visible: !viewLayersIn3DRenderItem.visible
 
     }
@@ -556,14 +617,14 @@ Kirigami.ApplicationWindow {
         Binding {
             target: viewLayersIn3DRenderItem
             property: "cluxPreviewVisible"
-            value: app.cluxPreviewVisible
-            when: CLUX_SUPPORT
+            value: CPlay.cluxPreviewVisible
+            when: CPlay.hasClux
         }
         Binding {
             target: viewLayersIn3DRenderItem
             property: "cluxPreviewFrame"
-            value: app.cluxClient ? app.cluxClient.frame : []
-            when: CLUX_SUPPORT
+            value: CPlay.cluxClient ? CPlay.cluxClient.frame : []
+            when: CPlay.hasClux
         }
 
         mpvObject: mpv
@@ -597,7 +658,7 @@ Kirigami.ApplicationWindow {
                     position: Qt.vector3d(UserInterfaceSettings.cameraPosition3DviewX,
                                           UserInterfaceSettings.cameraPosition3DviewY,
                                           UserInterfaceSettings.cameraPosition3DviewZ)
-                    rotation: cameraRotationFromEuler(UserInterfaceSettings.cameraRotation3DviewX,
+                    rotation: window.cameraRotationFromEuler(UserInterfaceSettings.cameraRotation3DviewX,
                                                       UserInterfaceSettings.cameraRotation3DviewY,
                                                       UserInterfaceSettings.cameraRotation3DviewZ)
                 }
@@ -624,7 +685,7 @@ Kirigami.ApplicationWindow {
 
         Component.onCompleted: {
             // Register with the Application so the settings dialog can read the live camera pose.
-            app.setLayersRenderer(viewLayersIn3DRenderItem);
+            CPlay.setLayersRenderer(viewLayersIn3DRenderItem);
 
             // The settings decide which main view mode is active at startup; after this, only the
             // globe menu in the header taskbar (window.mainViewMode) changes it during playback.
@@ -634,7 +695,7 @@ Kirigami.ApplicationWindow {
             }
 
             // Showing the master NDI output on the nodes at startup also decides the master view.
-            if(NDI_SUPPORT && UserInterfaceSettings.masterNdiOnNodesAtStartup > 0){
+            if(CPlay.hasNdi && UserInterfaceSettings.masterNdiOnNodesAtStartup > 0){
                 window.mainViewMode = UserInterfaceSettings.masterNdiOnNodesAtStartup - 1;
                 window.showNdiOnNodes = true;
             }
@@ -782,9 +843,9 @@ Kirigami.ApplicationWindow {
 
             onReleased: (mouse) => {
                 // A plain click (no drag) places the speaker selected in the Audio mapping dialog.
-                if (dragMode === 1 && mouse.button === Qt.LeftButton && app.audioMapping.showSpeakersInView
-                        && app.audioMapping.placeOnClick && app.audioMapping.selectedSpeaker >= 0)
-                    speakerOverlay.placeSpeaker(app.audioMapping.selectedSpeaker, mouse.x, mouse.y, true);
+                if (dragMode === 1 && mouse.button === Qt.LeftButton && CPlay.audioMapping.showSpeakersInView
+                        && CPlay.audioMapping.placeOnClick && CPlay.audioMapping.selectedSpeaker >= 0)
+                    speakerOverlay.placeSpeaker(CPlay.audioMapping.selectedSpeaker, mouse.x, mouse.y, true);
                 const wasLayerDrag = dragMode === 3 || dragMode === 4 || dragMode === 5;
                 if (wasLayerDrag)
                     viewLayersIn3DRenderItem.endPlaneDrag();
@@ -795,7 +856,7 @@ Kirigami.ApplicationWindow {
                         if (!mpv.playSectionsModel.isEmpty())
                             mpv.playSectionsModel.setCurrentEditItemIsEdited(true);
                     } else {
-                        app.slides.selected.setLayersNeedsSave(true);
+                        CPlay.slides.selected.setLayersNeedsSave(true);
                         refreshGridParamsDialog();
                     }
                 }
@@ -833,10 +894,10 @@ Kirigami.ApplicationWindow {
                 originCamera.position = Qt.vector3d(UserInterfaceSettings.cameraPosition3DviewX,
                                                     UserInterfaceSettings.cameraPosition3DviewY,
                                                     UserInterfaceSettings.cameraPosition3DviewZ);
-                originCamera.rotation = cameraRotationFromEuler(UserInterfaceSettings.cameraRotation3DviewX,
+                originCamera.rotation = window.cameraRotationFromEuler(UserInterfaceSettings.cameraRotation3DviewX,
                                                                 UserInterfaceSettings.cameraRotation3DviewY,
                                                                 UserInterfaceSettings.cameraRotation3DviewZ);
-                dragging = false;
+                dragMode = 0;
             }
 
             DropArea {
@@ -846,7 +907,7 @@ Kirigami.ApplicationWindow {
                 keys: ["text/uri-list"]
 
                 onDropped: function(drop) {
-                    dropOnMainVideo(drop);
+                    window.dropOnMainVideo(drop);
                 }
             }
         }
@@ -859,11 +920,11 @@ Kirigami.ApplicationWindow {
         Item {
             id: speakerOverlay
             anchors.fill: parent
-            visible: app.audioMapping.showSpeakersInView && app.audioMapping.mode !== 0
+            visible: CPlay.audioMapping.showSpeakersInView && CPlay.audioMapping.mode !== 0
 
-            readonly property bool arrayMode: app.audioMapping.mode === 2
-            readonly property bool circular: arrayMode && app.audioMapping.arrayLayout === 1
-            readonly property var speakerList: arrayMode ? app.audioMapping.arraySpeakers : app.audioMapping.speakers
+            readonly property bool arrayMode: CPlay.audioMapping.mode === 2
+            readonly property bool circular: arrayMode && CPlay.audioMapping.arrayLayout === 1
+            readonly property var speakerList: arrayMode ? CPlay.audioMapping.arraySpeakers : CPlay.audioMapping.speakers
             property var shares: []
             // Bumped regularly so the markers follow layer distance and grid setting changes too.
             property int tick: 0
@@ -873,16 +934,16 @@ Kirigami.ApplicationWindow {
                 if (circular) {
                     const c = viewLayersIn3DRenderItem.circularPointAtPoint(x, y);
                     if (c.valid)
-                        app.audioMapping.setArraySpeakerCircularPosition(index, c.degrees, c.height, save);
+                        CPlay.audioMapping.setArraySpeakerCircularPosition(index, c.degrees, c.height, save);
                     return c.valid;
                 }
                 const d = viewLayersIn3DRenderItem.domeDirectionAtPoint(x, y);
                 if (!d.valid)
                     return false;
                 if (arrayMode)
-                    app.audioMapping.setArraySpeakerDomePosition(index, d.azimuth, d.elevation, save);
+                    CPlay.audioMapping.setArraySpeakerDomePosition(index, d.azimuth, d.elevation, save);
                 else
-                    app.audioMapping.setSpeakerPosition(index, d.azimuth, d.elevation, save);
+                    CPlay.audioMapping.setSpeakerPosition(index, d.azimuth, d.elevation, save);
                 return true;
             }
 
@@ -906,24 +967,24 @@ Kirigami.ApplicationWindow {
                     required property int index
                     readonly property var speaker: speakerOverlay.speakerList[index]
                     readonly property bool lfe: !speakerOverlay.arrayMode && !!speaker && speaker.lfe
-                    readonly property bool selected: app.audioMapping.selectedSpeaker === index
+                    readonly property bool selected: CPlay.audioMapping.selectedSpeaker === index
                     readonly property string label: !speaker ? ""
                                                     : speakerOverlay.arrayMode ? String(speaker.channel) : speaker.label
                     readonly property var projected: {
                         // Re-project whenever the camera, the dome or the view size changes.
-                        viewLayersIn3DRenderItem.cameraPosition;
-                        viewLayersIn3DRenderItem.cameraEulerRotation;
-                        viewLayersIn3DRenderItem.fieldOfView;
-                        viewLayersIn3DRenderItem.meshAngle;
-                        viewLayersIn3DRenderItem.meshRadius;
-                        viewLayersIn3DRenderItem.meshFov;
-                        viewLayersIn3DRenderItem.renderAsFisheye;
-                        viewLayersIn3DRenderItem.renderAsSphere;
-                        viewLayersIn3DRenderItem.sphereRotation;
-                        viewLayersIn3DRenderItem.sphereDistance;
-                        speakerOverlay.width;
-                        speakerOverlay.height;
-                        speakerOverlay.tick;
+                        void viewLayersIn3DRenderItem.cameraPosition;
+                        void viewLayersIn3DRenderItem.cameraEulerRotation;
+                        void viewLayersIn3DRenderItem.fieldOfView;
+                        void viewLayersIn3DRenderItem.meshAngle;
+                        void viewLayersIn3DRenderItem.meshRadius;
+                        void viewLayersIn3DRenderItem.meshFov;
+                        void viewLayersIn3DRenderItem.renderAsFisheye;
+                        void viewLayersIn3DRenderItem.renderAsSphere;
+                        void viewLayersIn3DRenderItem.sphereRotation;
+                        void viewLayersIn3DRenderItem.sphereDistance;
+                        void speakerOverlay.width;
+                        void speakerOverlay.height;
+                        void speakerOverlay.tick;
                         if (!speaker)
                             return { visible: false, x: 0, y: 0 };
                         if (speakerOverlay.circular)
@@ -970,7 +1031,7 @@ Kirigami.ApplicationWindow {
                         cursorShape: pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
 
                         onPressed: {
-                            app.audioMapping.selectedSpeaker = speakerMarker.index;
+                            CPlay.audioMapping.selectedSpeaker = speakerMarker.index;
                             moved = false;
                         }
                         onPositionChanged: (mouse) => {
@@ -984,9 +1045,9 @@ Kirigami.ApplicationWindow {
                             if (!moved)
                                 return;
                             if (speakerOverlay.arrayMode)
-                                app.audioMapping.saveArraySpeakers();
+                                CPlay.audioMapping.saveArraySpeakers();
                             else
-                                app.audioMapping.saveSpeakerPositions();
+                                CPlay.audioMapping.saveSpeakerPositions();
                         }
 
                         ToolTip.visible: containsMouse && !pressed
@@ -1090,6 +1151,7 @@ Kirigami.ApplicationWindow {
     // viewport (same geometry as MpvVideo / the 3D view).
     LoadNotice {
         id: loadNotice
+        hostWindow: window
 
         anchors.horizontalCenter: mpv.horizontalCenter
         anchors.top: mpv.top
@@ -1101,6 +1163,7 @@ Kirigami.ApplicationWindow {
     // viewport.
     NavigationHint {
         id: navigationHint
+        hostWindow: window
 
         anchors.horizontalCenter: mpv.horizontalCenter
         anchors.bottom: mpv.bottom
@@ -1109,6 +1172,7 @@ Kirigami.ApplicationWindow {
 
     MainVideoResetButton {
         id: mainVideoResetButton
+        hostWindow: window
 
         anchors.right: mpv.right
         anchors.bottom: mpv.bottom
@@ -1120,6 +1184,7 @@ Kirigami.ApplicationWindow {
     // own (over the DataTransfer channel; see NodeShutdownCoordinator).
     NodeShutdownNotice {
         id: nodeShutdownNotice
+        hostWindow: window
 
         anchors.horizontalCenter: mpv.horizontalCenter
         anchors.top: loadNotice.visible ? loadNotice.bottom : mpv.top
@@ -1128,14 +1193,17 @@ Kirigami.ApplicationWindow {
 
     PlaySections {
         id: playSections
+        hostWindow: window
 
     }
     PlayList {
         id: playList
+        hostWindow: window
 
     }
     Slides {
         id: slides
+        hostWindow: window
 
     }
     SlidesVisibilityView {
@@ -1144,37 +1212,44 @@ Kirigami.ApplicationWindow {
     }
     PresentationTimeline {
         id: presentationTimelineView
+        playerActions: actions
         visible: false
     }
     Layers {
         id: layers
+        hostWindow: window
 
     }
     LayersAddNew {
         id: layersAddNew
+        hostWindow: window
     }
     RestCommandsEditor {
         id: restCommandsEditor
+        hostWindow: window
     }
     // C-Lux editor dialog. Only instantiated when built with C-Lux support (BUILD_CPLAY_WITH_CLUX):
-    // its bindings reference app.cluxClient, which does not exist on app without it, so the loader
-    // stays inactive in that case and none of them are ever evaluated.
+    // Keep the optional client bindings unloaded when the backend is disabled.
     Loader {
         id: cluxEditorLoader
-        active: CLUX_SUPPORT
-        source: "CLuxEditor.qml"
+        active: CPlay.hasClux
+        Component.onCompleted: setSource("CLuxEditor.qml", { hostWindow: window })
     }
     MediaMTXEditor {
         id: mediaMtxEditor
+        hostWindow: window
     }
     VdoNinjaRoomsEditor {
         id: vdoNinjaRoomsEditor
+        hostWindow: window
     }
     AudioMappingDialog {
         id: audioMappingDialog
+        hostWindow: window
     }
     LoggingWindow {
         id: loggingWindow
+        hostWindow: window
 
         // Opening the Logging window by any route (menu, ...) also counts as acknowledging the
         // node load failures, so the alert button disappears.
@@ -1186,6 +1261,7 @@ Kirigami.ApplicationWindow {
 
     LayerView {
         id: layerView
+        hostWindow: window
 
         onVisibleChanged: {
             if (layerView.layerItem)
@@ -1195,49 +1271,49 @@ Kirigami.ApplicationWindow {
     }
     LayerViewGridParams {
         id: layerViewGridParams
+        hostWindow: window
 
     }
     MainVideoFisheyeCrop {
         id: mainVideoFisheyeCrop
+        video: mpv
     }
     Footer {
         id: footer
+        hostWindow: window
 
     }
 
     // The presenter view, in builds with it (BUILD_CPLAY_WEB_VIEWS). Slide thumbnails are
     // rendered with the master view camera (perspective, fisheye or sphere view).
     Binding {
-        when: WEB_VIEWS_SUPPORT
-        target: WEB_VIEWS_SUPPORT ? playerController.presenter : null
+        when: CPlay.hasWebViews
+        target: CPlay.hasWebViews ? CPlay.player.presenter : null
         property: "layersRenderer"
         value: viewLayersIn3DRenderItem
     }
     Loader {
         id: presenterWindowLoader
-        active: WEB_VIEWS_SUPPORT
+        active: CPlay.hasWebViews
         source: active ? Qt.resolvedUrl("PresenterWindow.qml") : ""
     }
     // The movie view of the playlist and its sections (web/movie_mode).
     Loader {
         id: movieWindowLoader
-        active: WEB_VIEWS_SUPPORT
-        source: active ? Qt.resolvedUrl("PresenterWindow.qml") : ""
-        onLoaded: item.view = "movie"
+        active: CPlay.hasWebViews
+        Component.onCompleted: if (active) setSource("PresenterWindow.qml", { view: "movie" })
     }
     // The layer view to place the layers of the slides and set their volume (web/layer_mode).
     Loader {
         id: layerWindowLoader
-        active: WEB_VIEWS_SUPPORT
-        source: active ? Qt.resolvedUrl("PresenterWindow.qml") : ""
-        onLoaded: item.view = "layerview"
+        active: CPlay.hasWebViews
+        Component.onCompleted: if (active) setSource("PresenterWindow.qml", { view: "layerview" })
     }
     // The start page of the web views, with links to each of them (web/views_mode).
     Loader {
         id: viewsWindowLoader
-        active: WEB_VIEWS_SUPPORT
-        source: active ? Qt.resolvedUrl("PresenterWindow.qml") : ""
-        onLoaded: item.view = "views"
+        active: CPlay.hasWebViews
+        Component.onCompleted: if (active) setSource("PresenterWindow.qml", { view: "views" })
     }
 
     Window {
@@ -1461,10 +1537,10 @@ Kirigami.ApplicationWindow {
             probingGrid = false;
             gridSuggested = false;
             gridChosenByUser = false;
-            const layout = visible ? mpv.recentMediaLayout(newMediaFileToOpen.toString()) : ({});
+            const layout = visible ? mpv.recentMediaLayout(window.newMediaFileToOpen.toString()) : ({});
             layoutRemembered = layout.stereo !== undefined && layout.grid !== undefined;
-            const presetStereo = layoutRemembered ? layout.stereo : playerController.backgroundStereoMode();
-            const presetGrid = layoutRemembered ? layout.grid : playerController.backgroundGridMode();
+            const presetStereo = layoutRemembered ? layout.stereo : CPlay.player.backgroundStereoMode();
+            const presetGrid = layoutRemembered ? layout.grid : CPlay.player.backgroundGridMode();
             for (let i = 0; i < stereoscopicModeList.count; ++i) {
                 if (stereoscopicModeList.get(i).value === presetStereo) {
                     stereoscopicMode.currentIndex = i;
@@ -1482,15 +1558,15 @@ Kirigami.ApplicationWindow {
         onAccepted: {
             if (stereoscopicMode.currentIndex < 0 || gridMode.currentIndex < 0)
                 return;
-            loadNotice.expect(newMediaFileToOpen);
-            openMediaFile(newMediaFileToOpen.toString(), true, loadSiblings);
+            loadNotice.expect(window.newMediaFileToOpen);
+            window.openMediaFile(window.newMediaFileToOpen.toString(), true, loadSiblings);
             mpv.stereoscopicMode = stereoscopicModeList.get(stereoscopicMode.currentIndex).value;
             mpv.gridToMapOn = gridModeList.get(gridMode.currentIndex).value;
             // the timer scrolls the playlist to the playing file
             // once the table view rows are loaded
             playList.scrollPositionTimer.start();
             mpv.focus = true;
-            LocationSettings.fileDialogLastLocation = app.parentUrl(newMediaFileToOpen);
+            LocationSettings.fileDialogLastLocation = CPlay.parentUrl(window.newMediaFileToOpen);
             LocationSettings.save();
         }
     }
@@ -1503,7 +1579,7 @@ Kirigami.ApplicationWindow {
         property alias text: jackStatusDialogLabel.text
 
         function showStatus() {
-            const status = app.jackServerStatus();
+            const status = CPlay.jackServerStatus();
             running = status.running;
             text = status.text;
             open();
@@ -1555,11 +1631,11 @@ Kirigami.ApplicationWindow {
 
         parentWindow: window
         fileMode: CPlayFileDialog.OpenFile
-        currentFolder: LocationSettings.fileDialogLocation !== "" ? app.pathToUrl(LocationSettings.fileDialogLocation) : app.pathToUrl(LocationSettings.fileDialogLastLocation)
+        currentFolder: LocationSettings.fileDialogLocation !== "" ? CPlay.pathToUrl(LocationSettings.fileDialogLocation) : CPlay.pathToUrl(LocationSettings.fileDialogLastLocation)
         title: "Open File"
 
         onAccepted: {
-            openFile(openFileDialog.selectedFile);
+            window.openFile(openFileDialog.selectedFile);
         }
         onRejected: mpv.focus = true
     }
@@ -1568,7 +1644,7 @@ Kirigami.ApplicationWindow {
 
         parentWindow: window
         fileMode: CPlayFileDialog.OpenFile
-        currentFolder: LocationSettings.cPlayFileLocation !== "" ? app.pathToUrl(LocationSettings.cPlayFileLocation) : app.pathToUrl(LocationSettings.fileDialogLastLocation)
+        currentFolder: LocationSettings.cPlayFileLocation !== "" ? CPlay.pathToUrl(LocationSettings.cPlayFileLocation) : CPlay.pathToUrl(LocationSettings.fileDialogLastLocation)
         nameFilters: ["C-Play file (*.cplayfile)", "Multi-video composition (*.cplaymulti)", "Uniview file (*.fdv)", "All files (*)"]
         title: "Add file to playlist"
 
@@ -1583,18 +1659,14 @@ Kirigami.ApplicationWindow {
 
         parentWindow: window
         fileMode: CPlayFileDialog.SaveFile
-        currentFolder: LocationSettings.cPlayFileLocation !== "" ? app.pathToUrl(LocationSettings.cPlayFileLocation) : app.pathToUrl(LocationSettings.fileDialogLastLocation)
+        currentFolder: LocationSettings.cPlayFileLocation !== "" ? CPlay.pathToUrl(LocationSettings.cPlayFileLocation) : CPlay.pathToUrl(LocationSettings.fileDialogLastLocation)
         nameFilters: ["C-Play file (*.cplayfile)"]
         title: "Save C-Play File Config"
 
         onAccepted: {
-            if (!saveCPlayFile(saveCPlayFileDialog.selectedFile.toString()))
+            if (!window.saveCPlayFile(saveCPlayFileDialog.selectedFile.toString()))
                 return;
             mpv.focus = true;
-            saveCPlayFileDialog.visible = false;
-            if (saveCPlayFileDialog.visible) {
-                saveCPlayFileDialog.close();
-            }
             saveAsCPlayFileWindow.visible = false;
         }
         onRejected: mpv.focus = true
@@ -1604,7 +1676,7 @@ Kirigami.ApplicationWindow {
 
         parentWindow: window
         fileMode: CPlayFileDialog.OpenFile
-        currentFolder: LocationSettings.cPlayFileLocation !== "" ? app.pathToUrl(LocationSettings.cPlayFileLocation) : app.pathToUrl(LocationSettings.fileDialogLastLocation)
+        currentFolder: LocationSettings.cPlayFileLocation !== "" ? CPlay.pathToUrl(LocationSettings.cPlayFileLocation) : CPlay.pathToUrl(LocationSettings.fileDialogLastLocation)
         nameFilters: ["C-Play playlist (*.cplaylist)"]
         title: "Open C-Playlist"
 
@@ -1619,12 +1691,12 @@ Kirigami.ApplicationWindow {
 
         parentWindow: window
         fileMode: CPlayFileDialog.SaveFile
-        currentFolder: LocationSettings.cPlayFileLocation !== "" ? app.pathToUrl(LocationSettings.cPlayFileLocation) : app.pathToUrl(LocationSettings.fileDialogLastLocation)
+        currentFolder: LocationSettings.cPlayFileLocation !== "" ? CPlay.pathToUrl(LocationSettings.cPlayFileLocation) : CPlay.pathToUrl(LocationSettings.fileDialogLastLocation)
         nameFilters: ["C-Play playlist (*.cplaylist)"]
         title: "Save C-Playlist"
 
         onAccepted: {
-            saveCPlayPlaylist(saveCPlayPlaylistDialog.selectedFile.toString());
+            window.saveCPlayPlaylist(saveCPlayPlaylistDialog.selectedFile.toString());
             mpv.focus = true;
         }
         onRejected: mpv.focus = true

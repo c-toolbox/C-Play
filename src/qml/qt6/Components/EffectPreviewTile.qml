@@ -103,32 +103,32 @@ AbstractButton {
 
                 if (root.preset === 11) {
                     // Particles scatter out from the centre, each on its own schedule.
-                    var pc = 8, pr = 6;
-                    var pw = bw / pc, ph = bh / pr;
+                    let pc = 8, pr = 6;
+                    let pw = bw / pc, ph = bh / pr;
                     ctx.fillStyle = root.accentColor;
-                    for (var pi = 0; pi < pc; pi++) {
-                        for (var pj = 0; pj < pr; pj++) {
-                            var t = Math.max(0, Math.min(1, (v - hash(pi, pj) * 0.5) / 0.5));
-                            var sc = 1 - t;
+                    for (let pi = 0; pi < pc; pi++) {
+                        for (let pj = 0; pj < pr; pj++) {
+                            let t = Math.max(0, Math.min(1, (v - hash(pi, pj) * 0.5) / 0.5));
+                            let sc = 1 - t;
                             if (t <= 0)
                                 continue;
-                            var cx = -bw / 2 + (pi + 0.5) * pw, cy = -bh / 2 + (pj + 0.5) * ph;
-                            var ang = hash(pj, pi) * 2 * Math.PI;
-                            var dist = sc * w * (0.3 + 0.4 * hash(pi + 7, pj + 3));
+                            let cx = -bw / 2 + (pi + 0.5) * pw, cy = -bh / 2 + (pj + 0.5) * ph;
+                            let ang = hash(pj, pi) * 2 * Math.PI;
+                            let dist = sc * w * (0.3 + 0.4 * hash(pi + 7, pj + 3));
                             ctx.save();
                             ctx.globalAlpha = Math.min(1, t * 3);
                             ctx.translate(cx + (cx * 0.5 + Math.cos(ang) * w * 0.1) * sc * 4 * dist / w,
                                           cy + (cy * 0.5 + Math.sin(ang) * h * 0.1) * sc * 4 * dist / w);
                             ctx.rotate(sc * (hash(pi + 3, pj) - 0.5) * 6);
-                            var ps = 1 + sc * (hash(pi, pj + 5) - 0.4);
+                            let ps = 1 + sc * (hash(pi, pj + 5) - 0.4);
                             ctx.fillRect(-pw * ps / 2, -ph * ps / 2, pw * ps + 0.5, ph * ps + 0.5);
                             ctx.restore();
                         }
                     }
                 } else if (root.preset === 9) {
-                    var cols = 8, rows = 6;
-                    for (var i = 0; i < cols; i++) {
-                        for (var j = 0; j < rows; j++) {
+                    let cols = 8, rows = 6;
+                    for (let i = 0; i < cols; i++) {
+                        for (let j = 0; j < rows; j++) {
                             if (hash(i, j) < v) {
                                 ctx.fillStyle = root.accentColor;
                                 ctx.fillRect(-bw / 2 + i * bw / cols, -bh / 2 + j * bh / rows, bw / cols + 0.5, bh / rows + 0.5);
@@ -136,7 +136,7 @@ AbstractButton {
                         }
                     }
                 } else {
-                    var grad = ctx.createLinearGradient(-bw / 2, -bh / 2, bw / 2, bh / 2);
+                    let grad = ctx.createLinearGradient(-bw / 2, -bh / 2, bw / 2, bh / 2);
                     grad.addColorStop(0, root.accentColor);
                     grad.addColorStop(1, Qt.darker(root.accentColor, 1.8));
                     ctx.fillStyle = grad;

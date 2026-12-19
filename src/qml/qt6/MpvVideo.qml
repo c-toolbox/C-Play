@@ -9,7 +9,6 @@
 import QtQuick
 import QtQuick.Window
 import QtQuick.Controls
-import QtQuick.Layouts
 
 import org.ctoolbox.cplay
 import org.kde.kirigami as Kirigami
@@ -17,8 +16,10 @@ import org.kde.kirigami as Kirigami
 MpvObject {
     id: root
 
+    required property Main hostWindow
+
     property bool sphereGrid: false
-    property MpvView view: view
+    property MpvView view: viewItem
     // True while the initial startup file/playlist (if one is configured) is being loaded, so
     // onPlaylistModelChanged()/onPlaySectionsModelChanged() can apply the "show at startup" settings.
     property bool loadingStartupFile: false
@@ -27,17 +28,17 @@ MpvObject {
 
     signal setAudio(int id)
 
-    anchors.left: (window.hideUI ? parent.left : PlaylistSettings.position === "left" ? (playSections.visible ? playSections.right : playList.right) : (layers.visible ? layers.right : slides.right))
-    anchors.right: (window.hideUI ? parent.right : PlaylistSettings.position === "right" ? (playList.visible ? playList.left : playSections.left) : (slides.visible ? slides.left : layers.left))
+    anchors.left: (root.hostWindow.hideUI ? parent.left : PlaylistSettings.position === "left" ? (root.hostWindow.sectionsPanel.visible ? root.hostWindow.sectionsPanel.right : root.hostWindow.playlistPanel.right) : (root.hostWindow.layersPanel.visible ? root.hostWindow.layersPanel.right : root.hostWindow.slidesPanel.right))
+    anchors.right: (root.hostWindow.hideUI ? parent.right : PlaylistSettings.position === "right" ? (root.hostWindow.playlistPanel.visible ? root.hostWindow.playlistPanel.left : root.hostWindow.sectionsPanel.left) : (root.hostWindow.slidesPanel.visible ? root.hostWindow.slidesPanel.left : root.hostWindow.layersPanel.left))
     anchors.top: parent.top
-    height: footer.visible ? parent.height - footer.height : parent.height
+    height: root.hostWindow.playerFooter.visible ? parent.height - root.hostWindow.playerFooter.height : parent.height
     volume: AudioSettings.volume
     width: parent.width
 
     Component.onCompleted: {
-        playerController.mpv = root;
-        playerController.slides = app.slides;
-        mpv.gridToMapOnChanged();
+        CPlay.player.mpv = root;
+        CPlay.player.slides = CPlay.slides;
+        root.gridToMapOnChanged();
     }
     function cuePlaylistItem(index, automatic) {
         if (index < 0 || index >= playlistModel.getPlayListSize())
@@ -45,7 +46,7 @@ MpvObject {
         playItem.stop();
         root.pause = true;
         if (!automatic)
-            loadNotice.expectPlaylistItem(index);
+            root.hostWindow.loadingNotice.expectPlaylistItem(index);
         playItem.manualLoad = !automatic;
         autoPlayPending = automatic ? PlaylistSettings.autoPlayNext : root.autoPlay;
         root.loadItem(index);
@@ -53,8 +54,8 @@ MpvObject {
     }
 
     onPlaylistLoadFailed: path => {
-        loadNotice.expecting = false;
-        osd.message(qsTr("Could not open playlist %1").arg(path));
+        root.hostWindow.loadingNotice.expecting = false;
+        root.hostWindow.displayOverlay.message(qsTr("Could not open playlist %1").arg(path));
     }
     onEndFile: function(reason) {
         if (reason === "error") {
@@ -65,98 +66,96 @@ MpvObject {
                 return;
             }
             const title = playlistModel.mediaTitle(playlistModel.getPlayingVideo());
-            osd.message(qsTr("Could not play: %1").arg(title));
+            root.hostWindow.displayOverlay.message(qsTr("Could not play: %1").arg(title));
             // only skip to next video if it's a youtube playList
             // to do: figure out why playback fails and act accordingly
-            if (!playList.isYouTubePlaylist) {
+            if (!root.hostWindow.playlistPanel.isYouTubePlaylist) {
                 return;
             }
             return;
         }
-        if (mpv.eofMode === 0 && playerController.rewindMediaOnEOF()) {
-            mpv.performRewind();
-        } else if (mpv.eofMode === 1) {
+        if (root.eofMode === 0 && CPlay.player.rewindMediaOnEOF()) {
+            root.performRewind();
+        } else if (root.eofMode === 1) {
             const current = playlistModel.getPlayingVideo();
             const count = playlistModel.getPlayListSize();
             if (current < 0 || count === 0 || (current + 1 >= count && !PlaylistSettings.repeat)) {
-                mpv.pause = true;
+                root.pause = true;
                 return;
             }
             cuePlaylistItem((current + 1) % count, true);
         }
     }
     onFadeDownTheRewind: {
-        mpv.fadeImageDown();
+        root.fadeImageDown();
         rewindAfterFades.start();
     }
     onFileLoaded: {
         loadingIndicatorParent.visible = false;
-        header.audioTracks = getProperty("track-list").filter(track => track["type"] === "audio");
-        mpv.pause = true;
+        root.hostWindow.playerHeader.audioTracks = getProperty("track-list").filter(track => track["type"] === "audio");
+        root.pause = true;
         // The delay starts only after the new cue is ready and the load has paused it.
         if (playAfterLoad && playlistModel.getPlayingVideo() >= 0)
             playItem.restart();
         playAfterLoad = false;
-        overlayImage.source = mpv.getOverlayFileUrl();
+        overlayImage.source = root.getOverlayFileUrl();
         overlayImage.opacity = (overlayImage.source !== "" ? 1 : 0);
     }
     onFileStarted: {
         playItem.stop();
         playAfterLoad = autoPlayPending;
         autoPlayPending = false;
-        if (playList.isYouTubePlaylist) {
+        if (root.hostWindow.playlistPanel.isYouTubePlaylist) {
             loadingIndicatorParent.visible = true;
         }
     }
     onGridToMapOnChanged: {
-        if (mpv.gridToMapOn < 3) {
+        if (root.gridToMapOn < 3) {
             if (root.sphereGrid)
-                mpv.resetOrientation();
+                root.resetOrientation();
             root.sphereGrid = false;
         } else if (!root.sphereGrid) {
-            mpv.resetOrientation();
+            root.resetOrientation();
             root.sphereGrid = true;
         }
     }
     onPauseChanged: {
         if (pause) {
-            footer.playPauseButton.icon.name = "media-playback-start";
+            root.hostWindow.playerFooter.playPauseButton.icon.name = "media-playback-start";
         } else {
             playItem.stop();
-            footer.playPauseButton.icon.name = "media-playback-pause";
+            root.hostWindow.playerFooter.playPauseButton.icon.name = "media-playback-pause";
         }
     }
     onPlaySectionsModelChanged: {
         // The views are shown automatically when their models have content, unless this is the
         // initial startup load and the corresponding "show at startup" setting says to keep it hidden.
         const showOnLoad = !loadingStartupFile || PlaylistSettings.playSectionsViewVisibilityAtStartup === 0;
-        if (playSections.sectionsView.count > 0 && playSections.state === "hidden" && showOnLoad) {
-            actions.toggleSectionsAction.trigger();
+        if (root.hostWindow.sectionsPanel.sectionsView.count > 0 && root.hostWindow.sectionsPanel.state === "hidden" && showOnLoad) {
+            root.hostWindow.playerActions.toggleSectionsAction.trigger();
         }
     }
     onPlaylistModelChanged: {
         const showOnLoad = !loadingStartupFile || PlaylistSettings.playlistViewVisibilityAtStartup === 0;
-        if (playList.playlistView.count > 0 && playList.state === "hidden" && showOnLoad) {
-            actions.togglePlaylistAction.trigger();
+        if (root.hostWindow.playlistPanel.playlistView.count > 0 && root.hostWindow.playlistPanel.state === "hidden" && showOnLoad) {
+            root.hostWindow.playerActions.togglePlaylistAction.trigger();
         }
     }
     onReady: {
-        setProperty("screenshot-template", LocationSettings.screenshotTemplate);
-        setProperty("screenshot-format", LocationSettings.screenshotFormat);
         const preferredAudioTrack = AudioSettings.preferredTrack;
         setProperty("aid", preferredAudioTrack === 0 ? "auto" : preferredAudioTrack);
         setProperty("alang", AudioSettings.preferredLanguage);
         // "Show always at startup" - show the views right away, regardless of whether a
         // playlist/file is loaded (or will be loaded) at startup.
-        if (PlaylistSettings.playlistViewVisibilityAtStartup === 1 && playList.state === "hidden") {
-            actions.togglePlaylistAction.trigger();
+        if (PlaylistSettings.playlistViewVisibilityAtStartup === 1 && root.hostWindow.playlistPanel.state === "hidden") {
+            root.hostWindow.playerActions.togglePlaylistAction.trigger();
         }
-        if (PlaylistSettings.playSectionsViewVisibilityAtStartup === 1 && playSections.state === "hidden") {
-            actions.toggleSectionsAction.trigger();
+        if (PlaylistSettings.playSectionsViewVisibilityAtStartup === 1 && root.hostWindow.sectionsPanel.state === "hidden") {
+            root.hostWindow.playerActions.toggleSectionsAction.trigger();
         }
-        if (app.getStartupFile() !== "") {
+        if (CPlay.getStartupFile() !== "") {
             loadingStartupFile = true;
-            openMediaFile(app.getStartupFile(), false, PlaylistSettings.loadSiblings);
+            root.hostWindow.openMediaFile(CPlay.getStartupFile(), false, PlaylistSettings.loadSiblings);
             // The load above runs synchronously, so onPlaylistModelChanged()/onPlaySectionsModelChanged()
             // have already run if they were triggered - clear the startup flag either way so later
             // loads are not affected.
@@ -164,13 +163,13 @@ MpvObject {
         }
     }
     onResetOrientation: {
-        mpv.angle = GridSettings.surfaceAngle;
-        mpv.radius = GridSettings.surfaceRadius;
-        mpv.fov = GridSettings.surfaceFov;
-        mpv.rotate = Qt.vector3d(GridSettings.surfaceRotateX, GridSettings.surfaceRotateY, GridSettings.surfaceRotateZ);
-        mpv.translate = Qt.vector3d(GridSettings.surfaceTranslateX, GridSettings.surfaceTranslateY, GridSettings.surfaceTranslateZ);
+        root.angle = GridSettings.surfaceAngle;
+        root.radius = GridSettings.surfaceRadius;
+        root.fov = GridSettings.surfaceFov;
+        root.rotate = Qt.vector3d(GridSettings.surfaceRotateX, GridSettings.surfaceRotateY, GridSettings.surfaceRotateZ);
+        root.translate = Qt.vector3d(GridSettings.surfaceTranslateX, GridSettings.surfaceTranslateY, GridSettings.surfaceTranslateZ);
     }
-    onSetAudio: {
+    onSetAudio: function(id) {
         setProperty("aid", id);
     }
 
@@ -180,9 +179,9 @@ MpvObject {
         interval: PlaybackSettings.fadeDuration
 
         onTriggered: {
-            mpv.pause = true;
-            mpv.position = 0;
-            mpv.rewind();
+            root.pause = true;
+            root.position = 0;
+            root.rewind();
         }
     }
     Timer {
@@ -191,14 +190,14 @@ MpvObject {
         interval: PlaylistSettings.autoPlayAfterTime * 1000
 
         onTriggered: {
-            if (playlistModel.getPlayingVideo() >= 0 && (manualLoad ? mpv.autoPlay : PlaylistSettings.autoPlayNext))
-                mpv.pause = false;
+            if (root.playlistModel.getPlayingVideo() >= 0 && (manualLoad ? root.autoPlay : PlaylistSettings.autoPlayNext))
+                root.pause = false;
         }
         property bool manualLoad: false
     }
     Connections {
         function onBackgroundVisibilityChanged() {
-            root.opacity = 1 - playerController.backgroundVisibilityOnMaster();
+            root.opacity = 1 - CPlay.player.backgroundVisibilityOnMaster();
         }
         function onLoadFromPlaylist(index) {
             root.cuePlaylistItem(index, false);
@@ -210,7 +209,7 @@ MpvObject {
             root.loadSection(index);
         }
         function onNext() {
-            actions.playNextAction.trigger();
+            root.hostWindow.playerActions.playNextAction.trigger();
         }
         function onPause() {
             playItem.stop();
@@ -222,10 +221,10 @@ MpvObject {
             root.pause = false;
         }
         function onPlaypause() {
-            actions.playPauseAction.trigger();
+            root.hostWindow.playerActions.playPauseAction.trigger();
         }
         function onPrevious() {
-            actions.playPreviousAction.trigger();
+            root.hostWindow.playerActions.playPreviousAction.trigger();
         }
         function onSeek(offset) {
             root.command(["add", "time-pos", offset]);
@@ -235,7 +234,7 @@ MpvObject {
             root.pause = true;
         }
 
-        target: playerController
+        target: CPlay.player
     }
     Rectangle {
         id: loadingIndicatorParent
@@ -277,7 +276,7 @@ MpvObject {
         color: "black"
     }
     MpvView {
-        id: view
+        id: viewItem
         anchors.fill: parent
         mpvObject: root
         renderingPriority: 2
@@ -292,7 +291,7 @@ MpvObject {
         id: label
         anchors.fill: parent
         color: Kirigami.Theme.textColor
-        visible: floatingTextureWindow.visible && UserInterfaceSettings.floatingWindowShowsMainVideoLayer && !UserInterfaceSettings.floatingWindowShows3DView && UserInterfaceSettings.floatingWindowShowOnlyMainVideoInLayer
+        visible: root.hostWindow.textureWindow.visible && UserInterfaceSettings.floatingWindowShowsMainVideoLayer && !UserInterfaceSettings.floatingWindowShows3DView && UserInterfaceSettings.floatingWindowShowOnlyMainVideoInLayer
         font.pointSize: parseInt(UserInterfaceSettings.osdFontSize)
         horizontalAlignment: Text.AlignHCenter
         verticalAlignment: Text.AlignVCenter

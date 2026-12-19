@@ -31,8 +31,8 @@ Window {
     property var layerView: null
 
     readonly property bool isMaster: slideIndex === -1
-    readonly property var slideModel: isMaster ? app.slides.masterSlide()
-                                      : ((slideIndex >= 0 && slideIndex < app.slides.numberOfSlides()) ? app.slides.slide(slideIndex) : null)
+    readonly property var slideModel: isMaster ? CPlay.slides.masterSlide()
+                                      : ((slideIndex >= 0 && slideIndex < CPlay.slides.numberOfSlides()) ? CPlay.slides.slide(slideIndex) : null)
     readonly property bool layerMode: layerFilter >= 0
     // The master slide is never triggered, and the layer view previews one layer:
     // both play the layer on its own instead of the slide's intro or outro.
@@ -169,8 +169,8 @@ Window {
         allEffects = slideModel.getSlideEffects(phase);
         effects = layerMode ? allEffects.filter(function(e) { return e.layerIdx === layerFilter; }) : allEffects;
         if (selected) {
-            var found = false;
-            for (var i = 0; i < effects.length; i++) {
+            let found = false;
+            for (let i = 0; i < effects.length; i++) {
                 if (effects[i].layerIdx === selected.layerIdx && effects[i].effectIdx === selected.effectIdx) {
                     found = true;
                     break;
@@ -186,7 +186,7 @@ Window {
         var _r = revision;
         if (!selected)
             return null;
-        for (var i = 0; i < effects.length; i++) {
+        for (let i = 0; i < effects.length; i++) {
             if (effects[i].layerIdx === selected.layerIdx && effects[i].effectIdx === selected.effectIdx)
                 return effects[i];
         }
@@ -197,7 +197,7 @@ Window {
         var _r = revision;
         if (!selected)
             return -1;
-        for (var i = 0; i < effects.length; i++) {
+        for (let i = 0; i < effects.length; i++) {
             if (effects[i].layerIdx === selected.layerIdx && effects[i].effectIdx === selected.effectIdx)
                 return i;
         }
@@ -208,7 +208,7 @@ Window {
     function slidePosition(row) {
         if (row < 0 || row >= effects.length)
             return -1;
-        for (var i = 0; i < allEffects.length; i++) {
+        for (let i = 0; i < allEffects.length; i++) {
             if (allEffects[i].layerIdx === effects[row].layerIdx && allEffects[i].effectIdx === effects[row].effectIdx)
                 return i;
         }
@@ -234,7 +234,7 @@ Window {
         var names = [];
         if (!slideModel)
             return names;
-        for (var i = 0; i < slideModel.rowCount(); i++) {
+        for (let i = 0; i < slideModel.rowCount(); i++) {
             if ((!layerMode || i === layerFilter) && slideModel.layerExitReversesEntrance(i))
                 names.push(slideModel.layerTitle(i));
         }
@@ -246,10 +246,10 @@ Window {
         var list = [];
         if (!slideModel)
             return list;
-        for (var i = 0; i < slideModel.rowCount(); i++) {
+        for (let i = 0; i < slideModel.rowCount(); i++) {
             if (!slideModel.layerSupportsAnimation(i))
                 continue;
-            var title = (i + 1) + ". " + slideModel.layerTitle(i);
+            let title = (i + 1) + ". " + slideModel.layerTitle(i);
             if (slideModel.isReference(i))
                 title += " " + qsTr("(ref. %1)").arg(slideModel.referenceSource(i));
             list.push({ title: title, layerIdx: i });
@@ -273,7 +273,7 @@ Window {
 
     function totalSpan() {
         var span = 1;
-        for (var i = 0; i < allEffects.length; i++)
+        for (let i = 0; i < allEffects.length; i++)
             span = Math.max(span, allEffects[i].endMs);
         return span;
     }
@@ -299,7 +299,7 @@ Window {
     }
 
     function hasPostEffects() {
-        for (var i = 0; i < postSections.length; i++) {
+        for (let i = 0; i < postSections.length; i++) {
             if (fx[postSections[i].key] === true)
                 return true;
         }
@@ -677,9 +677,9 @@ Window {
                             if (root.layerPlayback)
                                 root.slideModel.playLayerAnimation(root.layerMode ? root.layerFilter : root.effects[0].layerIdx, root.phase === 0);
                             else if (root.phase === 0)
-                                app.slides.startTimelineFrom(root.slideIndex, 0);
+                                CPlay.slides.startTimelineFrom(root.slideIndex, 0);
                             else
-                                app.slides.startTimelineOutro(root.slideIndex);
+                                CPlay.slides.startTimelineOutro(root.slideIndex);
                         }
                     }
                 }
@@ -868,7 +868,7 @@ Window {
                                 function pinStartWith(values) {
                                     if (!options.e.hasStart) {
                                         // Editing an automatic start pins all of it.
-                                        var p = options.startPose;
+                                        let p = options.startPose;
                                         values.hasStart = true;
                                         values.startAzimuth = p.azimuth; values.startElevation = p.elevation; values.startRoll = p.roll;
                                         values.startDistance = p.distance; values.startHorizontal = p.horizontal; values.startVertical = p.vertical;
@@ -1290,7 +1290,7 @@ Window {
                             model: {
                                 var names = root.slideModel ? root.slideModel.effectPresetNames() : [];
                                 var list = [];
-                                for (var i = 0; i < names.length; i++) {
+                                for (let i = 0; i < names.length; i++) {
                                     if (root.slideModel.effectPresetCategory(i) === categoryColumn.index)
                                         list.push({ preset: i, name: names[i] });
                                 }

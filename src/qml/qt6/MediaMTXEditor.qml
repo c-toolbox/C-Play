@@ -5,6 +5,8 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Window
 import QtQuick.Layouts
@@ -15,6 +17,8 @@ import org.ctoolbox.cplay
 
 Kirigami.ApplicationWindow {
     id: root
+
+    required property Main hostWindow
 
     color: Kirigami.Theme.alternateBackgroundColor
     height: 600
@@ -31,19 +35,19 @@ Kirigami.ApplicationWindow {
     // MediaMTX support is a build option (BUILD_CPLAY_WITH_MEDIA_MTX); in builds without it the
     // models do not exist on app and this window can never be opened. The guards keep the
     // bindings below safe while main.qml still instantiates this component.
-    property bool mediaMtxAvailable: !!app.mediaMtxServersModel && !!app.mediaMtxModel
+    property bool mediaMtxAvailable: !!CPlay.mediaMtxServersModel && !!CPlay.mediaMtxModel
 
     onVisibilityChanged: {
         if (visible) {
             // Center over the main application window. From this nested component "window" is
             // that outer window, not this one. The top edge is clamped so a dialog taller than
             // the main window never rises above its top corner.
-            x = window.x + (window.width - width) / 2;
-            y = Math.max(window.y, window.y + (window.height - height) / 2);
-            app.mediaMtxServersModel.updateServersList();
+            x = root.hostWindow.x + (root.hostWindow.width - width) / 2;
+            y = Math.max(root.hostWindow.y, root.hostWindow.y + (root.hostWindow.height - height) / 2);
+            CPlay.mediaMtxServersModel.updateServersList();
             root.selectedStreamIndex = -1;
-            app.mediaMtxModel.clear();
-            if (app.mediaMtxServersModel.numberOfServers > 0) {
+            CPlay.mediaMtxModel.clear();
+            if (CPlay.mediaMtxServersModel.numberOfServers > 0) {
                 root.selectedServerIndex = 0;
                 serversList.currentIndex = 0;
                 root.loadServer(0);
@@ -55,17 +59,17 @@ Kirigami.ApplicationWindow {
     }
 
     Connections {
-        target: app.mediaMtxModel
+        target: CPlay.mediaMtxModel
         function onResponseChanged() {
-            if (app.mediaMtxModel.lastError !== "") {
-                statusLabel.text = qsTr("Error: ") + app.mediaMtxModel.lastError;
+            if (CPlay.mediaMtxModel.lastError !== "") {
+                statusLabel.text = qsTr("Error: ") + CPlay.mediaMtxModel.lastError;
                 statusLabel.color = "red";
-            } else if (app.mediaMtxModel.configWarning !== "") {
-                statusLabel.text = app.mediaMtxModel.lastSummary + " - "
-                    + qsTr("server config unavailable (%1), WebRTC/RTSP auto-detection disabled").arg(app.mediaMtxModel.configWarning);
+            } else if (CPlay.mediaMtxModel.configWarning !== "") {
+                statusLabel.text = CPlay.mediaMtxModel.lastSummary + " - "
+                    + qsTr("server config unavailable (%1), WebRTC/RTSP auto-detection disabled").arg(CPlay.mediaMtxModel.configWarning);
                 statusLabel.color = "orange";
             } else {
-                statusLabel.text = app.mediaMtxModel.lastSummary;
+                statusLabel.text = CPlay.mediaMtxModel.lastSummary;
                 statusLabel.color = "green";
             }
         }
@@ -100,9 +104,9 @@ Kirigami.ApplicationWindow {
     }
 
     function loadServer(index) {
-        if (index < 0 || index >= app.mediaMtxServersModel.numberOfServers)
+        if (index < 0 || index >= CPlay.mediaMtxServersModel.numberOfServers)
             return;
-        var s = app.mediaMtxServersModel.serverAt(index);
+        var s = CPlay.mediaMtxServersModel.serverAt(index);
         serverName.text = s.name;
         serverHost.text = s.host;
         serverApiPort.text = s.apiPort;
@@ -125,14 +129,14 @@ Kirigami.ApplicationWindow {
 
     function applyPassword() {
         if (root.selectedServerIndex >= 0)
-            app.mediaMtxServersModel.setPassword(root.selectedServerIndex, serverPassword.text);
+            CPlay.mediaMtxServersModel.setPassword(root.selectedServerIndex, serverPassword.text);
     }
 
     // Re-checks the Windows Credential Manager against the current name/user fields and
     // decides whether a stored or a manually entered password is used.
     function refreshCredentialStatus() {
         root.credentialFound = root.selectedServerIndex >= 0 &&
-            app.mediaMtxServersModel.hasStoredCredential(serverName.text, serverUsername.text);
+            CPlay.mediaMtxServersModel.hasStoredCredential(serverName.text, serverUsername.text);
         // When falling back to the stored credential, drop any session password so it does
         // not shadow the one from the Credential Manager.
         if (root.credentialFound && !serverManualPassword.checked) {
@@ -144,17 +148,17 @@ Kirigami.ApplicationWindow {
     // Short per-server auth state for the list delegate: a stored credential counts as
     // "auth set" even when no session password has been entered yet.
     function serverAuthLabel(index) {
-        var s = app.mediaMtxServersModel.serverAt(index);
+        var s = CPlay.mediaMtxServersModel.serverAt(index);
         if (s.hasPassword)
             return qsTr("auth set");
-        if (s.username !== "" && app.mediaMtxServersModel.hasStoredCredential(s.name, s.username))
+        if (s.username !== "" && CPlay.mediaMtxServersModel.hasStoredCredential(s.name, s.username))
             return qsTr("credential manager");
         return s.username !== "" ? qsTr("no password") : "";
     }
 
     function streamLayerType() {
-        var m = app.slides.selected.layersTypeModel;
-        for (var i = 0; i < m.rowCount(); i++) {
+        var m = CPlay.slides.selected.layersTypeModel;
+        for (let i = 0; i < m.rowCount(); i++) {
             if (m.data(m.index(i, 0), Qt.UserRole) === "Stream")
                 return i + 1;
         }
@@ -162,8 +166,8 @@ Kirigami.ApplicationWindow {
     }
 
     function webRtcLayerType() {
-        var m = app.slides.selected.layersTypeModel;
-        for (var i = 0; i < m.rowCount(); i++) {
+        var m = CPlay.slides.selected.layersTypeModel;
+        for (let i = 0; i < m.rowCount(); i++) {
             if (m.data(m.index(i, 0), Qt.UserRole) === "WebRTC")
                 return i + 1;
         }
@@ -174,7 +178,7 @@ Kirigami.ApplicationWindow {
     function webRtcLayerAvailable() {
         if (!root.mediaMtxAvailable)
             return false;
-        return app.mediaMtxModel.webRtcAvailable && root.webRtcLayerType() >= 0;
+        return CPlay.mediaMtxModel.webRtcAvailable && root.webRtcLayerType() >= 0;
     }
 
     // SRT is played by an mpv-based Stream layer, so it needs a Stream layer in this build
@@ -182,7 +186,7 @@ Kirigami.ApplicationWindow {
     function srtStreamAvailable() {
         if (!root.mediaMtxAvailable)
             return false;
-        return app.mediaMtxModel.srtAvailable && root.streamLayerType() >= 0;
+        return CPlay.mediaMtxModel.srtAvailable && root.streamLayerType() >= 0;
     }
 
     // Protocol options for the stream combo box. Note: do NOT concatenate arrays with `+` -
@@ -217,25 +221,25 @@ Kirigami.ApplicationWindow {
     function selectedStreamUrl(includeCredentials) {
         var proto = streamProtocolCombo.currentText;
         if (proto === "WebRTC")
-            return app.mediaMtxModel.whepUrlAt(root.selectedStreamIndex, includeCredentials);
+            return CPlay.mediaMtxModel.whepUrlAt(root.selectedStreamIndex, includeCredentials);
         if (proto === "SRT")
-            return app.mediaMtxModel.srtUrlAt(root.selectedStreamIndex);
-        return app.mediaMtxModel.rtspUrlAt(root.selectedStreamIndex, includeCredentials);
+            return CPlay.mediaMtxModel.srtUrlAt(root.selectedStreamIndex);
+        return CPlay.mediaMtxModel.rtspUrlAt(root.selectedStreamIndex, includeCredentials);
     }
 
     // Explains which protocols are offered and why the others are not.
     function protocolTooltip() {
         if (!root.mediaMtxAvailable)
             return "";
-        if (app.mediaMtxModel.configWarning !== "") {
-            return qsTr("The server configuration could not be read (%1), so it is unknown whether WebRTC/SRT is enabled").arg(app.mediaMtxModel.configWarning);
+        if (CPlay.mediaMtxModel.configWarning !== "") {
+            return qsTr("The server configuration could not be read (%1), so it is unknown whether WebRTC/SRT is enabled").arg(CPlay.mediaMtxModel.configWarning);
         }
         var missing = [];
-        if (!app.mediaMtxModel.webRtcAvailable)
+        if (!CPlay.mediaMtxModel.webRtcAvailable)
             missing.push(qsTr("the server does not have WebRTC enabled ('webrtc: yes' in mediamtx.yml)"));
         else if (root.webRtcLayerType() < 0)
             missing.push(qsTr("this build has no WebRTC support"));
-        if (!app.mediaMtxModel.srtAvailable)
+        if (!CPlay.mediaMtxModel.srtAvailable)
             missing.push(qsTr("the server does not have SRT enabled ('srt: yes' in mediamtx.yml)"));
         else if (root.streamLayerType() < 0)
             missing.push(qsTr("this build has no Stream layer support"));
@@ -245,7 +249,7 @@ Kirigami.ApplicationWindow {
     }
 
     function streamModelValue(index, role) {
-        var m = app.mediaMtxModel;
+        var m = CPlay.mediaMtxModel;
         return m.data(m.index(index, 0), role);
     }
 
@@ -259,8 +263,8 @@ Kirigami.ApplicationWindow {
 
             Rectangle {
                 color: Kirigami.Theme.alternateBackgroundColor
-                height: 1
-                width: Kirigami.Units.gridUnit
+                Layout.preferredHeight: 1
+                Layout.preferredWidth: Kirigami.Units.gridUnit
             }
             Kirigami.Heading {
                 text: qsTr("MediaMTX Servers")
@@ -268,7 +272,7 @@ Kirigami.ApplicationWindow {
             Rectangle {
                 Layout.fillWidth: true
                 color: Kirigami.Theme.alternateBackgroundColor
-                height: 1
+                Layout.preferredHeight: 1
             }
         }
 
@@ -289,7 +293,7 @@ Kirigami.ApplicationWindow {
                     ToolTip.visible: hovered
                     ToolTip.text: qsTr("Move up")
                     onClicked: {
-                        app.mediaMtxServersModel.moveServer(root.selectedServerIndex, root.selectedServerIndex - 1);
+                        CPlay.mediaMtxServersModel.moveServer(root.selectedServerIndex, root.selectedServerIndex - 1);
                         root.selectedServerIndex = root.selectedServerIndex - 1;
                         serversList.currentIndex = root.selectedServerIndex;
                         root.loadServer(root.selectedServerIndex);
@@ -297,11 +301,11 @@ Kirigami.ApplicationWindow {
                 }
                 ToolButton {
                     icon.name: "go-down"
-                    enabled: root.selectedServerIndex >= 0 && root.selectedServerIndex < app.mediaMtxServersModel.numberOfServers - 1
+                    enabled: root.selectedServerIndex >= 0 && root.selectedServerIndex < CPlay.mediaMtxServersModel.numberOfServers - 1
                     ToolTip.visible: hovered
                     ToolTip.text: qsTr("Move down")
                     onClicked: {
-                        app.mediaMtxServersModel.moveServer(root.selectedServerIndex, root.selectedServerIndex + 1);
+                        CPlay.mediaMtxServersModel.moveServer(root.selectedServerIndex, root.selectedServerIndex + 1);
                         root.selectedServerIndex = root.selectedServerIndex + 1;
                         serversList.currentIndex = root.selectedServerIndex;
                         root.loadServer(root.selectedServerIndex);
@@ -314,32 +318,35 @@ Kirigami.ApplicationWindow {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 clip: true
-                model: app.mediaMtxServersModel
+                model: CPlay.mediaMtxServersModel
                 currentIndex: root.selectedServerIndex
 
                 delegate: ItemDelegate {
+                    id: serverRow
+                    required property var model
+                    required property int index
                     width: serversList.width
-                    highlighted: index === root.selectedServerIndex
+                    highlighted: serverRow.index === root.selectedServerIndex
                     contentItem: RowLayout {
                         Label {
                             Layout.fillWidth: true
-                            text: model.name
+                            text: serverRow.model.name
                             elide: Text.ElideRight
-                            color: model.enabled ? Kirigami.Theme.textColor : Kirigami.Theme.disabledTextColor
+                            color: serverRow.model.enabled ? Kirigami.Theme.textColor : Kirigami.Theme.disabledTextColor
                         }
                         Label {
-                            text: model.apiScheme + "://" + model.host + ":" + model.apiPort
+                            text: serverRow.model.apiScheme + "://" + serverRow.model.host + ":" + serverRow.model.apiPort
                             color: Kirigami.Theme.disabledTextColor
                         }
                         Label {
-                            text: root.serverAuthLabel(index)
+                            text: root.serverAuthLabel(serverRow.index)
                             color: Kirigami.Theme.disabledTextColor
                         }
                     }
                     onClicked: {
-                        root.selectedServerIndex = index;
+                        root.selectedServerIndex = serverRow.index;
                         serverPassword.text = "";
-                        root.loadServer(index);
+                        root.loadServer(serverRow.index);
                     }
                 }
 
@@ -516,8 +523,8 @@ Kirigami.ApplicationWindow {
 
             Kirigami.Icon {
                 source: root.credentialFound ? "dialog-ok-true" : "dialog-information"
-                width: Kirigami.Units.iconSizes.small
-                height: Kirigami.Units.iconSizes.small
+                Layout.preferredWidth: Kirigami.Units.iconSizes.small
+                Layout.preferredHeight: Kirigami.Units.iconSizes.small
                 color: root.credentialFound ? "green" : Kirigami.Theme.textColor
             }
 
@@ -546,8 +553,8 @@ Kirigami.ApplicationWindow {
                 icon.name: "list-add"
                 enabled: serverName.text !== "" && serverHost.text !== ""
                 onClicked: {
-                    app.mediaMtxServersModel.addServer(serverName.text, serverHost.text, parseInt(serverApiPort.text), serverApiScheme.currentText, serverUsername.text, parseInt(serverRtspPort.text), serverRtspScheme.currentText, serverRtspTransport.currentText, parseInt(serverWebrtcPort.text), serverWebrtcScheme.currentText, parseInt(serverSrtPort.text), serverAutoDetectRtsp.checked, serverAutoDetectWebRtc.checked, serverAutoDetectSrt.checked, serverEnabled.checked);
-                    root.selectedServerIndex = app.mediaMtxServersModel.numberOfServers - 1;
+                    CPlay.mediaMtxServersModel.addServer(serverName.text, serverHost.text, parseInt(serverApiPort.text), serverApiScheme.currentText, serverUsername.text, parseInt(serverRtspPort.text), serverRtspScheme.currentText, serverRtspTransport.currentText, parseInt(serverWebrtcPort.text), serverWebrtcScheme.currentText, parseInt(serverSrtPort.text), serverAutoDetectRtsp.checked, serverAutoDetectWebRtc.checked, serverAutoDetectSrt.checked, serverEnabled.checked);
+                    root.selectedServerIndex = CPlay.mediaMtxServersModel.numberOfServers - 1;
                     serversList.currentIndex = root.selectedServerIndex;
                     root.applyPassword();
                 }
@@ -557,7 +564,7 @@ Kirigami.ApplicationWindow {
                 icon.name: "document-save"
                 enabled: root.selectedServerIndex >= 0 && serverName.text !== "" && serverHost.text !== ""
                 onClicked: {
-                    app.mediaMtxServersModel.updateServer(root.selectedServerIndex, serverName.text, serverHost.text, parseInt(serverApiPort.text), serverApiScheme.currentText, serverUsername.text, parseInt(serverRtspPort.text), serverRtspScheme.currentText, serverRtspTransport.currentText, parseInt(serverWebrtcPort.text), serverWebrtcScheme.currentText, parseInt(serverSrtPort.text), serverAutoDetectRtsp.checked, serverAutoDetectWebRtc.checked, serverAutoDetectSrt.checked, serverEnabled.checked);
+                    CPlay.mediaMtxServersModel.updateServer(root.selectedServerIndex, serverName.text, serverHost.text, parseInt(serverApiPort.text), serverApiScheme.currentText, serverUsername.text, parseInt(serverRtspPort.text), serverRtspScheme.currentText, serverRtspTransport.currentText, parseInt(serverWebrtcPort.text), serverWebrtcScheme.currentText, parseInt(serverSrtPort.text), serverAutoDetectRtsp.checked, serverAutoDetectWebRtc.checked, serverAutoDetectSrt.checked, serverEnabled.checked);
                     root.applyPassword();
                 }
             }
@@ -566,33 +573,33 @@ Kirigami.ApplicationWindow {
                 icon.name: "list-remove"
                 enabled: root.selectedServerIndex >= 0
                 onClicked: {
-                    app.mediaMtxServersModel.removeServer(root.selectedServerIndex);
+                    CPlay.mediaMtxServersModel.removeServer(root.selectedServerIndex);
                     root.selectedServerIndex = -1;
                     root.clearServerFields();
-                    app.mediaMtxModel.clear();
+                    CPlay.mediaMtxModel.clear();
                 }
             }
             Item { Layout.fillWidth: true }
             Button {
                 text: qsTr("Test Connection")
                 icon.name: "network-connect"
-                enabled: root.selectedServerIndex >= 0 && !app.mediaMtxModel.refreshInProgress
+                enabled: root.selectedServerIndex >= 0 && !CPlay.mediaMtxModel.refreshInProgress
                 onClicked: {
                     root.applyPassword();
                     statusLabel.text = qsTr("Connecting...");
                     statusLabel.color = Kirigami.Theme.disabledTextColor;
-                    app.mediaMtxModel.testConnection(root.selectedServerIndex);
+                    CPlay.mediaMtxModel.testConnection(root.selectedServerIndex);
                 }
             }
             Button {
-                text: root.mediaMtxAvailable && app.mediaMtxModel.refreshInProgress ? qsTr("Fetching...") : qsTr("Fetch Streams")
+                text: root.mediaMtxAvailable && CPlay.mediaMtxModel.refreshInProgress ? qsTr("Fetching...") : qsTr("Fetch Streams")
                 icon.name: "view-refresh"
-                enabled: root.selectedServerIndex >= 0 && !app.mediaMtxModel.refreshInProgress
+                enabled: root.selectedServerIndex >= 0 && !CPlay.mediaMtxModel.refreshInProgress
                 onClicked: {
                     root.applyPassword();
                     statusLabel.text = qsTr("Fetching...");
                     statusLabel.color = Kirigami.Theme.disabledTextColor;
-                    app.mediaMtxModel.refresh(root.selectedServerIndex);
+                    CPlay.mediaMtxModel.refresh(root.selectedServerIndex);
                 }
             }
         }
@@ -602,8 +609,8 @@ Kirigami.ApplicationWindow {
 
             Rectangle {
                 color: Kirigami.Theme.alternateBackgroundColor
-                height: 1
-                width: Kirigami.Units.gridUnit
+                Layout.preferredHeight: 1
+                Layout.preferredWidth: Kirigami.Units.gridUnit
             }
             Kirigami.Heading {
                 level: 3
@@ -617,7 +624,7 @@ Kirigami.ApplicationWindow {
             Rectangle {
                 Layout.fillWidth: true
                 color: Kirigami.Theme.alternateBackgroundColor
-                height: 1
+                Layout.preferredHeight: 1
             }
         }
 
@@ -627,59 +634,62 @@ Kirigami.ApplicationWindow {
             Layout.fillHeight: true
             Layout.minimumHeight: 70
             clip: true
-            model: app.mediaMtxModel
+            model: CPlay.mediaMtxModel
             currentIndex: root.selectedStreamIndex
 
             delegate: ItemDelegate {
+                id: streamRow
+                required property var model
+                required property int index
                 width: streamsList.width
-                highlighted: index === root.selectedStreamIndex
+                highlighted: streamRow.index === root.selectedStreamIndex
                 contentItem: RowLayout {
                     Rectangle {
-                        width: 10
-                        height: 10
+                        Layout.preferredWidth: 10
+                        Layout.preferredHeight: 10
                         radius: 5
-                        color: model.online ? "green" : Kirigami.Theme.disabledTextColor
+                        color: streamRow.model.online ? "green" : Kirigami.Theme.disabledTextColor
                     }
                     Label {
                         Layout.preferredWidth: 160
-                        text: model.name
+                        text: streamRow.model.name
                         elide: Text.ElideMiddle
                     }
                     Label {
                         Layout.preferredWidth: 100
-                        text: model.configuredOnly ? qsTr("configured") : model.sourceType
+                        text: streamRow.model.configuredOnly ? qsTr("configured") : streamRow.model.sourceType
                         color: Kirigami.Theme.disabledTextColor
                         elide: Text.ElideRight
                     }
                     Label {
                         Layout.preferredWidth: 120
-                        text: model.tracks
+                        text: streamRow.model.tracks
                         color: Kirigami.Theme.disabledTextColor
                         elide: Text.ElideRight
                     }
                     Label {
-                        text: model.readers + qsTr(" readers")
+                        text: streamRow.model.readers + qsTr(" readers")
                         color: Kirigami.Theme.disabledTextColor
                     }
                     Label {
                         Layout.fillWidth: true
-                        text: streamProtocolCombo.currentText === "WebRTC" ? model.whepUrl
-                             : (streamProtocolCombo.currentText === "SRT" ? model.srtUrl : model.rtspUrl)
+                        text: streamProtocolCombo.currentText === "WebRTC" ? streamRow.model.whepUrl
+                             : (streamProtocolCombo.currentText === "SRT" ? streamRow.model.srtUrl : streamRow.model.rtspUrl)
                         color: Kirigami.Theme.disabledTextColor
                         elide: Text.ElideMiddle
                     }
                 }
                 onClicked: {
-                    root.selectedStreamIndex = index;
-                    streamTitleField.text = model.serverName !== "" ? model.serverName + "/" + model.name : model.name;
+                    root.selectedStreamIndex = streamRow.index;
+                    streamTitleField.text = streamRow.model.serverName !== "" ? streamRow.model.serverName + "/" + streamRow.model.name : streamRow.model.name;
                     // Match the output protocol to how this stream is published on the server.
-                    root.selectBestProtocol(model.sourceType);
+                    root.selectBestProtocol(streamRow.model.sourceType);
                 }
             }
 
             Kirigami.PlaceholderMessage {
                 anchors.centerIn: parent
-                visible: root.mediaMtxAvailable && streamsList.count === 0 && !app.mediaMtxModel.refreshInProgress
+                visible: root.mediaMtxAvailable && streamsList.count === 0 && !CPlay.mediaMtxModel.refreshInProgress
                 icon.name: "network-connect"
                 icon.height: Kirigami.Units.iconSizes.medium
                 text: qsTr("No streams fetched yet")
@@ -750,7 +760,7 @@ Kirigami.ApplicationWindow {
                 ToolTip.visible: hovered
                 ToolTip.text: qsTr("Copies the stream address for the selected protocol to the clipboard.")
                 onClicked: {
-                    app.copyToClipboard(root.selectedStreamUrl(includeCredentialsCheckBox.checked));
+                    CPlay.copyToClipboard(root.selectedStreamUrl(includeCredentialsCheckBox.checked));
                     statusLabel.text = qsTr("Address copied to clipboard");
                     statusLabel.color = "green";
                 }
@@ -764,8 +774,8 @@ Kirigami.ApplicationWindow {
                 ToolTip.visible: hovered && streamProtocolCombo.currentText === "WebRTC"
                 ToolTip.text: qsTr("Only RTSP and SRT streams can be saved to the predefined stream list")
                 onClicked: {
-                    if (app.mediaMtxModel.addToPredefinedStreams(streamTitleField.text, root.selectedStreamUrl(includeCredentialsCheckBox.checked))) {
-                        app.streamsModel.updateStreamsList();
+                    if (CPlay.mediaMtxModel.addToPredefinedStreams(streamTitleField.text, root.selectedStreamUrl(includeCredentialsCheckBox.checked))) {
+                        CPlay.streamsModel.updateStreamsList();
                         statusLabel.text = qsTr("Saved to predefined streams");
                         statusLabel.color = "green";
                     } else {
@@ -777,7 +787,7 @@ Kirigami.ApplicationWindow {
             Button {
                 text: qsTr("Add As Layer")
                 icon.name: "layer-new"
-                enabled: root.selectedStreamIndex >= 0 && streamTitleField.text !== "" && app.slides.selected.layersEnabled
+                enabled: root.selectedStreamIndex >= 0 && streamTitleField.text !== "" && CPlay.slides.selected.layersEnabled
                 onClicked: {
                     var isWebRtc = streamProtocolCombo.currentText === "WebRTC";
                     var layerType = isWebRtc ? root.webRtcLayerType() : root.streamLayerType();
@@ -793,17 +803,17 @@ Kirigami.ApplicationWindow {
                     // stream URL when the checkbox is set.
                     var url = isWebRtc ? root.selectedStreamUrl(false) : root.selectedStreamUrl(includeCredentialsCheckBox.checked);
                     // Use the presentation's default stereo and grid mode for the new layer, like drag-and-drop does.
-                    layerView.layerItem.layerIdx = app.slides.selected.addLayer(streamTitleField.text, layerType, url,
+                    root.hostWindow.layerEditor.layerItem.layerIdx = CPlay.slides.selected.addLayer(streamTitleField.text, layerType, url,
                         PresentationSettings.defaultStereoModeForLayers, PresentationSettings.defaultGridModeForLayers);
-                    if (isWebRtc && layerView.layerItem.layerIdx >= 0) {
+                    if (isWebRtc && root.hostWindow.layerEditor.layerItem.layerIdx >= 0) {
                         // Attach the server's HTTP Basic auth as an Authorization header on the WebRTC layer.
-                        var creds = app.mediaMtxServersModel.authCredentials(root.selectedServerIndex);
+                        let creds = CPlay.mediaMtxServersModel.authCredentials(root.selectedServerIndex);
                         if (creds.username !== "") {
-                            layerView.layerItem.layerWhepAuthUsername = creds.username;
-                            layerView.layerItem.layerWhepAuthPassword = creds.password;
+                            root.hostWindow.layerEditor.layerItem.layerWhepAuthUsername = creds.username;
+                            root.hostWindow.layerEditor.layerItem.layerWhepAuthPassword = creds.password;
                         }
                     }
-                    app.slides.updateSelectedSlide();
+                    CPlay.slides.updateSelectedSlide();
                     statusLabel.text = qsTr("Layer added to the selected slide");
                     statusLabel.color = "green";
                 }

@@ -5,6 +5,8 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -18,6 +20,8 @@ import org.ctoolbox.cplay
 // closed on their own (or whose connection was lost) until the notice is closed.
 Pane {
     id: root
+
+    required property Main hostWindow
 
     readonly property bool shuttingDown: NodeShutdown.active
     readonly property var closedNodes: NodeShutdown.closedNodes
@@ -34,7 +38,7 @@ Pane {
     }
 
     // The shutdown progress is shown also in full screen mode: the window is held open for it.
-    visible: shuttingDown || (hasClosedNodes && !window.isFullScreenMode)
+    visible: shuttingDown || (hasClosedNodes && !root.hostWindow.isFullScreenMode)
     z: 100   // above the video / 3D view
     padding: Kirigami.Units.largeSpacing
 
@@ -74,7 +78,7 @@ Pane {
             }
             Label {
                 visible: root.shuttingDown
-                Layout.maximumWidth: mpv.width * 0.6
+                Layout.maximumWidth: root.hostWindow.video.width * 0.6
                 elide: Text.ElideRight
                 color: root.problem ? Kirigami.Theme.negativeTextColor
                      : NodeShutdown.closedCount >= NodeShutdown.nodeCount ? Kirigami.Theme.positiveTextColor
@@ -105,7 +109,7 @@ Pane {
                 Label {
                     required property var modelData
 
-                    Layout.maximumWidth: mpv.width * 0.6
+                    Layout.maximumWidth: root.hostWindow.video.width * 0.6
                     elide: Text.ElideRight
                     color: Kirigami.Theme.negativeTextColor
                     text: modelData.reason === "closed" ? qsTr("%1 closed").arg(modelData.name)

@@ -32,7 +32,7 @@ SettingsBasePage {
         }
         Item {
             Layout.fillWidth: true
-            height: visibilityAtStartup.height
+            Layout.preferredHeight: visibilityAtStartup.height
 
             DeferredSpinBox {
                 id: visibilityAtStartup
@@ -120,8 +120,8 @@ SettingsBasePage {
             }
         }
         Item {
-            height: 1
-            width: 1
+            Layout.preferredHeight: 1
+            Layout.preferredWidth: 1
         }
         CheckBox {
             checked: PlaybackSettings.fadeToHereAudio
@@ -133,8 +133,8 @@ SettingsBasePage {
             }
         }
         Item {
-            height: 1
-            width: 1
+            Layout.preferredHeight: 1
+            Layout.preferredWidth: 1
         }
         CheckBox {
             id: checkSyncVolumeVisibilityFading
@@ -148,8 +148,8 @@ SettingsBasePage {
             }
         }
         Item {
-            height: 1
-            width: 1
+            Layout.preferredHeight: 1
+            Layout.preferredWidth: 1
         }
         CheckBox {
             id: rewindMediaOnEOF
@@ -163,8 +163,8 @@ SettingsBasePage {
             }
         }
         Item {
-            height: 1
-            width: 1
+            Layout.preferredHeight: 1
+            Layout.preferredWidth: 1
         }
         CheckBox {
             id: fadeDownBeforeRewind
@@ -217,7 +217,7 @@ SettingsBasePage {
                         }
                     }
                 }
-                onActivated: {
+                onActivated: function(index) {
                     PlaybackSettings.defaultEofModeOnFileLoad = model.get(index).value;
                     PlaybackSettings.save();
                 }
@@ -237,7 +237,7 @@ SettingsBasePage {
         }
         Item {
             Layout.fillWidth: true
-            height: seekSmallStep.height
+            Layout.preferredHeight: seekSmallStep.height
 
             DeferredSpinBox {
                 id: seekSmallStep
@@ -261,7 +261,7 @@ SettingsBasePage {
         }
         Item {
             Layout.fillWidth: true
-            height: seekMediumStep.height
+            Layout.preferredHeight: seekMediumStep.height
 
             DeferredSpinBox {
                 id: seekMediumStep
@@ -285,7 +285,7 @@ SettingsBasePage {
         }
         Item {
             Layout.fillWidth: true
-            height: seekBigStep.height
+            Layout.preferredHeight: seekBigStep.height
 
             DeferredSpinBox {
                 id: seekBigStep
@@ -310,8 +310,8 @@ SettingsBasePage {
         }
 
         Item {
-            height: 1
-            width: 1
+            Layout.preferredHeight: 1
+            Layout.preferredWidth: 1
         }
         CheckBox {
             id: useThresholdToSyncTimePositionCheckbox
@@ -377,8 +377,8 @@ SettingsBasePage {
             }
         }
         Item {
-            height: Kirigami.Units.gridUnit
-            width: Kirigami.Units.gridUnit
+            Layout.preferredHeight: Kirigami.Units.gridUnit
+            Layout.preferredWidth: Kirigami.Units.gridUnit
         }
         CheckBox {
             id: applyThresholdSyncOnLoopOnlyCheckbox
@@ -394,8 +394,8 @@ SettingsBasePage {
             }
         }
         Item {
-            height: Kirigami.Units.gridUnit
-            width: Kirigami.Units.gridUnit
+            Layout.preferredHeight: Kirigami.Units.gridUnit
+            Layout.preferredWidth: Kirigami.Units.gridUnit
         }
         RowLayout {
             DeferredSpinBox {
@@ -421,8 +421,8 @@ SettingsBasePage {
         }
 
         Item {
-            height: 1
-            width: 1
+            Layout.preferredHeight: 1
+            Layout.preferredWidth: 1
         }
         CheckBox {
             id: useFrameSyncCorrectionCheckbox
@@ -553,8 +553,8 @@ SettingsBasePage {
         Label {
             Layout.fillWidth: true
             text: ConfigModel.mpvConfFolder !== ""
-                  ? app.loadedMpvConfiguration() + " " + qsTr("(from --mpvconf command-line option)")
-                  : app.loadedMpvConfiguration()
+                  ? CPlay.loadedMpvConfiguration() + " " + qsTr("(from --mpvconf command-line option)")
+                  : CPlay.loadedMpvConfiguration()
         }
         Label {
             Layout.alignment: Qt.AlignRight
@@ -564,7 +564,7 @@ SettingsBasePage {
             ComboBox {
                 id: mpvConfigComboBox
 
-                model: app.mpvConfigurations()
+                model: CPlay.mpvConfigurations()
 
                 Component.onCompleted: currentIndex = find(PlaybackSettings.mpvConfigFolder)
                 onActivated: {
@@ -584,7 +584,7 @@ SettingsBasePage {
                 ToolTip.visible: hovered
                 ToolTip.delay: 500
 
-                onClicked: app.copyToClipboard("--mpvconf " + mpvConfigComboBox.currentText)
+                onClicked: CPlay.copyToClipboard("--mpvconf " + mpvConfigComboBox.currentText)
             }
             LabelWithTooltip {
                 Layout.fillWidth: true
@@ -595,12 +595,12 @@ SettingsBasePage {
         }
         // Render API ComboBox - only visible when --mpvapi is NOT set
         Label {
-            visible: mpv.renderApiOpenglNextSupported() && !mpv.commandLineApiOverride()
+            visible: root.video.renderApiOpenglNextSupported() && !root.video.commandLineApiOverride()
             Layout.alignment: Qt.AlignRight
             text: qsTr("Render API:")
         }
         RowLayout {
-            visible: mpv.renderApiOpenglNextSupported() && !mpv.commandLineApiOverride()
+            visible: root.video.renderApiOpenglNextSupported() && !root.video.commandLineApiOverride()
 
             ComboBox {
                 id: renderApiComboBox
@@ -628,7 +628,7 @@ SettingsBasePage {
                         }
                     }
                 }
-                onActivated: {
+                onActivated: function(index) {
                     PlaybackSettings.renderApiType = model.get(index).value;
                     PlaybackSettings.save();
                 }
@@ -641,19 +641,19 @@ SettingsBasePage {
         }
         // Command-line API override status label - shown when --mpvapi IS set
         Item {
-            visible: mpv.commandLineApiOverride() && mpv.renderApiOpenglNextSupported()
+            visible: root.video.commandLineApiOverride() && root.video.renderApiOpenglNextSupported()
             Layout.fillWidth: true
         }
         Label {
-            visible: mpv.commandLineApiOverride() && mpv.renderApiOpenglNextSupported()
+            visible: root.video.commandLineApiOverride() && root.video.renderApiOpenglNextSupported()
             Layout.fillWidth: true
             font.italic: true
             color: "darkorange"
-            text: qsTr("Render API overridden by --mpvapi command-line option") + ": " + (mpv.commandLineApiType() === 0 ? "OpenGL" : "OpenGL Next")
+            text: qsTr("Render API overridden by --mpvapi command-line option") + ": " + (root.video.commandLineApiType() === 0 ? "OpenGL" : "OpenGL Next")
         }
         Label {
             Layout.alignment: Qt.AlignRight | Qt.AlignTop
-            text: conTextArea.shownConfiguration === app.loadedMpvConfiguration()
+            text: conTextArea.shownConfiguration === CPlay.loadedMpvConfiguration()
                   ? qsTr("Files of '%1' (loaded):").arg(conTextArea.shownConfiguration)
                   : qsTr("Files of '%1':").arg(conTextArea.shownConfiguration)
         }
@@ -667,13 +667,13 @@ SettingsBasePage {
                 id: conTextArea
 
                 // Starts with the loaded configuration, then follows the startup selection
-                property string shownConfiguration: app.loadedMpvConfiguration()
+                property string shownConfiguration: CPlay.loadedMpvConfiguration()
 
                 Layout.fillWidth: true
                 readOnly: true
-                text: shownConfiguration === app.loadedMpvConfiguration()
-                      ? mpv.getReadableExternalConfiguration()
-                      : mpv.getReadableExternalConfiguration(shownConfiguration)
+                text: shownConfiguration === CPlay.loadedMpvConfiguration()
+                      ? root.video.getReadableExternalConfiguration()
+                      : root.video.getReadableExternalConfiguration(shownConfiguration)
             }
         }
     }

@@ -5,11 +5,12 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Window
 import QtQuick.Layouts
 import QtQuick.Controls
-import QtQuick.Dialogs
 
 import org.kde.kirigami as Kirigami
 import org.ctoolbox.cplay
@@ -17,18 +18,21 @@ import org.ctoolbox.cplay
 Kirigami.ApplicationWindow {
     id: root
 
+    required property Main hostWindow
+    readonly property LayerQtItem layerItem: hostWindow.layerEditor.layerItem
+
     property var restObsActionNames: [qsTr("Set Profile"), qsTr("Set Scene"), qsTr("Set Scene Collection"), qsTr("Custom")]
 
     function resizeForGridMode() {
-        if (layerView.layerItem.layerTypeName === "Control") {
+        if (root.layerItem.layerTypeName === "Control") {
             root.height = 180;
             return;
         }
-        if (layerView.layerItem.layerTypeName === "REST") {
+        if (root.layerItem.layerTypeName === "REST") {
             root.height = restGridLayout.isObsCommand() ? 500 : 320;
             return;
         }
-        var mode = layerView.layerItem.layerGridMode;
+        var mode = root.layerItem.layerGridMode;
         if (mode === 1) {
             root.height = 610;
         } else if (mode === 2) {
@@ -41,31 +45,31 @@ Kirigami.ApplicationWindow {
     }
 
     function resetValues() {
-        controlGridLayout.visible = (layerView.layerItem.layerTypeName === "Control");
-        restGridLayout.visible = (layerView.layerItem.layerTypeName === "REST");
+        controlGridLayout.visible = (root.layerItem.layerTypeName === "Control");
+        restGridLayout.visible = (root.layerItem.layerTypeName === "REST");
         if (controlGridLayout.visible) {
-            controlOperationComboBox.currentIndex = controlOperationComboBox.find(layerView.layerItem.layerOperation);
-            controlParameterField.text = layerView.layerItem.layerParameter;
+            controlOperationComboBox.currentIndex = controlOperationComboBox.find(root.layerItem.layerOperation);
+            controlParameterField.text = root.layerItem.layerParameter;
             resizeForGridMode();
             return;
         }
         if (restGridLayout.visible) {
-            restUrlField.text = layerView.layerItem.layerRestUrl;
-            restGridMethodComboBox.currentIndex = layerView.layerItem.layerRestMethod;
-            restGridIgnoreStatusCheckBox.checked = layerView.layerItem.layerRestIgnoreStatus;
-            restGridLayout.loadParametersFromJson(layerView.layerItem.layerRestParameters);
+            restUrlField.text = root.layerItem.layerRestUrl;
+            restGridMethodComboBox.currentIndex = root.layerItem.layerRestMethod;
+            restGridIgnoreStatusCheckBox.checked = root.layerItem.layerRestIgnoreStatus;
+            restGridLayout.loadParametersFromJson(root.layerItem.layerRestParameters);
             restGridLayout.updateObsOptions();
             resizeForGridMode();
             return;
         }
-        planeWidthBox.value = layerView.layerItem.layerPlaneWidth;
-        planeHeightBox.value = layerView.layerItem.layerPlaneHeight;
-        planeDistanceBox.value = layerView.layerItem.layerPlaneDistance;
-        planeHorizontalMoveBox.value = layerView.layerItem.layerPlaneHorizontal;
-        planeVerticalMoveBox.value = layerView.layerItem.layerPlaneVertical;
-        planeGridLayout.visible = (layerView.layerItem.layerGridMode === 1);
-        domeGridLayout.visible = (layerView.layerItem.layerGridMode === 2);
-        sphereGridLayout.visible = (layerView.layerItem.layerGridMode > 2);
+        planeWidthBox.value = root.layerItem.layerPlaneWidth;
+        planeHeightBox.value = root.layerItem.layerPlaneHeight;
+        planeDistanceBox.value = root.layerItem.layerPlaneDistance;
+        planeHorizontalMoveBox.value = root.layerItem.layerPlaneHorizontal;
+        planeVerticalMoveBox.value = root.layerItem.layerPlaneVertical;
+        planeGridLayout.visible = (root.layerItem.layerGridMode === 1);
+        domeGridLayout.visible = (root.layerItem.layerGridMode === 2);
+        sphereGridLayout.visible = (root.layerItem.layerGridMode > 2);
         resizeForGridMode();
     }
 
@@ -74,23 +78,15 @@ Kirigami.ApplicationWindow {
     title: qsTr("Layer Grid Parameters")
     visible: false
 
-                function isObsCommand() {
-                    return restGridMethodComboBox.currentIndex === 4 || restGridMethodComboBox.currentIndex === 5
-                        || restUrlField.text.indexOf("ws://") === 0 || restUrlField.text.indexOf("wss://") === 0;
-                }
-
-                function updateLayerParameters() {
-                    layerView.layerItem.layerRestParameters = getParametersAsJson();
-                }
     width: 520
 
     Component.onCompleted: {
-        if (window.x > width) {
-            x = window.x - width;
+        if (root.hostWindow.x > width) {
+            x = root.hostWindow.x - width;
         } else {
-            x = window.x;
+            x = root.hostWindow.x;
         }
-        y = window.y;
+        y = root.hostWindow.y;
     }
     
     onVisibilityChanged: {
@@ -101,25 +97,25 @@ Kirigami.ApplicationWindow {
 
     Connections {
         function onLayerChanged() {
-            resetValues();
+            root.resetValues();
         }
 
         function onLayerValueChanged() {
-            controlGridLayout.visible = (layerView.layerItem.layerTypeName === "Control");
-            restGridLayout.visible = (layerView.layerItem.layerTypeName === "REST");
+            controlGridLayout.visible = (root.layerItem.layerTypeName === "Control");
+            restGridLayout.visible = (root.layerItem.layerTypeName === "REST");
             if (!controlGridLayout.visible && !restGridLayout.visible) {
-                planeGridLayout.visible = (layerView.layerItem.layerGridMode === 1);
-                domeGridLayout.visible = (layerView.layerItem.layerGridMode === 2);
-                sphereGridLayout.visible = (layerView.layerItem.layerGridMode > 2);
+                planeGridLayout.visible = (root.layerItem.layerGridMode === 1);
+                domeGridLayout.visible = (root.layerItem.layerGridMode === 2);
+                sphereGridLayout.visible = (root.layerItem.layerGridMode > 2);
             } else {
                 planeGridLayout.visible = false;
                 domeGridLayout.visible = false;
                 sphereGridLayout.visible = false;
             }
-            resizeForGridMode();
+            root.resizeForGridMode();
         }
 
-        target: layerView.layerItem
+        target: root.layerItem
     }
 
     Label {
@@ -131,12 +127,12 @@ Kirigami.ApplicationWindow {
         horizontalAlignment: Text.AlignHCenter
         text: "Select a layer to view parameters here..."
         verticalAlignment: Text.AlignVCenter
-        visible: layers.layersView.currentIndex === -1
+        visible: root.hostWindow.layersPanel.layersView.currentIndex === -1
         wrapMode: Text.WordWrap
     }
 
     Row {
-        visible: layers.layersView.currentIndex !== -1
+        visible: root.hostWindow.layersPanel.layersView.currentIndex !== -1
         anchors.fill: parent
         anchors.margins: 15
 
@@ -147,9 +143,9 @@ Kirigami.ApplicationWindow {
             // Sub-layer selection combobox (visible only in division and duplicate mode)
             RowLayout {
                 Layout.fillWidth: true
-                visible: (layerView.layerItem.layerTextureDivisionMode === 2
-                          || layerView.layerItem.layerTextureDivisionMode === 3)
-                         && layerView.layerItem.layerSubLayerCount > 0
+                visible: (root.layerItem.layerTextureDivisionMode === 2
+                          || root.layerItem.layerTextureDivisionMode === 3)
+                         && root.layerItem.layerSubLayerCount > 0
 
                 Label {
                     text: qsTr("Editing Sub-Layer:")
@@ -160,8 +156,8 @@ Kirigami.ApplicationWindow {
 
                     Layout.fillWidth: true
                     focusPolicy: Qt.NoFocus
-                    model: layerView.layerItem.layerSubLayerNames
-                    currentIndex: layerView.layerItem.layerSelectedSubLayer
+                    model: root.layerItem.layerSubLayerNames
+                    currentIndex: root.layerItem.layerSelectedSubLayer
 
                     // The Original is not rendered in duplicate mode.
                     delegate: ItemDelegate {
@@ -170,25 +166,25 @@ Kirigami.ApplicationWindow {
 
                         width: gridParamsSubLayerComboBox.width
                         text: modelData
-                        visible: !(index === 0 && layerView.layerItem.layerTextureDivisionMode === 3)
+                        visible: !(index === 0 && root.layerItem.layerTextureDivisionMode === 3)
                         height: visible ? implicitHeight : 0
                         highlighted: gridParamsSubLayerComboBox.highlightedIndex === index
                     }
 
-                    onActivated: {
-                        layerView.layerItem.layerSelectedSubLayer = index;
+                    onActivated: function(index) {
+                        root.layerItem.layerSelectedSubLayer = index;
                     }
                 }
 
                 Connections {
                     function onLayerValueChanged() {
-                        gridParamsSubLayerComboBox.currentIndex = layerView.layerItem.layerSelectedSubLayer;
+                        gridParamsSubLayerComboBox.currentIndex = root.layerItem.layerSelectedSubLayer;
                     }
                     function onLayerChanged() {
-                        gridParamsSubLayerComboBox.currentIndex = layerView.layerItem.layerSelectedSubLayer;
+                        gridParamsSubLayerComboBox.currentIndex = root.layerItem.layerSelectedSubLayer;
                     }
 
-                    target: layerView.layerItem
+                    target: root.layerItem
                 }
             }
 
@@ -199,7 +195,7 @@ Kirigami.ApplicationWindow {
                 columnSpacing: 2
                 columns: 3
                 rowSpacing: 8
-                visible: layerView.layerItem.layerGridMode === 0 && layerView.layerItem.layerTypeName !== "Control" && layerView.layerItem.layerTypeName !== "REST"
+                visible: root.layerItem.layerGridMode === 0 && root.layerItem.layerTypeName !== "Control" && root.layerItem.layerTypeName !== "REST"
 
                 RowLayout {
                     Layout.bottomMargin: 5
@@ -207,8 +203,8 @@ Kirigami.ApplicationWindow {
 
                     Rectangle {
                         color: Kirigami.Theme.alternateBackgroundColor
-                        height: 1
-                        width: Kirigami.Units.gridUnit
+                        Layout.preferredHeight: 1
+                        Layout.preferredWidth: Kirigami.Units.gridUnit
                     }
                     Kirigami.Heading {
                         text: qsTr("Pre-split properties for the layer")
@@ -216,7 +212,7 @@ Kirigami.ApplicationWindow {
                     Rectangle {
                         Layout.fillWidth: true
                         color: Kirigami.Theme.alternateBackgroundColor
-                        height: 1
+                        Layout.preferredHeight: 1
                     }
                     Item {
                         // spacer item
@@ -230,7 +226,7 @@ Kirigami.ApplicationWindow {
                 columnSpacing: 2
                 columns: 3
                 rowSpacing: 8
-                visible: layerView.layerItem.layerGridMode === 1 && layerView.layerItem.layerTypeName !== "Control" && layerView.layerItem.layerTypeName !== "REST"
+                visible: root.layerItem.layerGridMode === 1 && root.layerItem.layerTypeName !== "Control" && root.layerItem.layerTypeName !== "REST"
 
                 RowLayout {
                     Layout.bottomMargin: 5
@@ -238,15 +234,15 @@ Kirigami.ApplicationWindow {
 
                     Rectangle {
                         color: Kirigami.Theme.alternateBackgroundColor
-                        height: 1
-                        width: Kirigami.Units.gridUnit
+                        Layout.preferredHeight: 1
+                        Layout.preferredWidth: Kirigami.Units.gridUnit
                     }
                     Kirigami.Heading {
                         text: {
-                            if (layerView.layerItem.layerSelectedSubLayer > 0) {
-                                var names = layerView.layerItem.layerSubLayerNames;
-                                var idx = layerView.layerItem.layerSelectedSubLayer;
-                                var name = (idx >= 0 && idx < names.length) ? names[idx] : "";
+                            if (root.layerItem.layerSelectedSubLayer > 0) {
+                                let names = root.layerItem.layerSubLayerNames;
+                                let idx = root.layerItem.layerSelectedSubLayer;
+                                let name = (idx >= 0 && idx < names.length) ? names[idx] : "";
                                 return qsTr("Plane properties for sub-layer: %1").arg(name);
                             }
                             return qsTr("Plane properties for the layer");
@@ -255,7 +251,7 @@ Kirigami.ApplicationWindow {
                     Rectangle {
                         Layout.fillWidth: true
                         color: Kirigami.Theme.alternateBackgroundColor
-                        height: 1
+                        Layout.preferredHeight: 1
                     }
                     Item {
                         // spacer item
@@ -296,80 +292,80 @@ Kirigami.ApplicationWindow {
 
                     Component.onCompleted: {
                         for (let i = 0; i < planeSizeBasedOnMode.count; ++i) {
-                            if (planeSizeBasedOnMode.get(i).value === layerView.layerItem.layerPlaneAspectRatio) {
+                            if (planeSizeBasedOnMode.get(i).value === root.layerItem.layerPlaneAspectRatio) {
                                 currentIndex = i;
                                 break;
                             }
                         }
                     }
-                    onActivated: {
-                        layerView.layerItem.layerPlaneAspectRatio = model.get(index).value;
+                    onActivated: function(index) {
+                        root.layerItem.layerPlaneAspectRatio = model.get(index).value;
                     }
                 }
                 Label { text: qsTr("Horizontal movement:"); Layout.alignment: Qt.AlignRight }
                 ComboBox {
                     Layout.columnSpan: 2
                     model: [qsTr("Centimetres"), qsTr("Circular degrees")]
-                    currentIndex: layerView.layerItem.layerPlaneCircular ? 1 : 0
-                    onActivated: layerView.layerItem.layerPlaneCircular = currentIndex === 1
+                    currentIndex: root.layerItem.layerPlaneCircular ? 1 : 0
+                    onActivated: root.layerItem.layerPlaneCircular = currentIndex === 1
                 }
                 Label {
-                    visible: layerView.layerItem.layerPlaneCircular && !GridSettings.circularEnabled
+                    visible: root.layerItem.layerPlaneCircular && !GridSettings.circularEnabled
                     Layout.columnSpan: 3; Layout.fillWidth: true; wrapMode: Text.WordWrap
                     text: qsTr("Enable circular surface mapping in Grid Settings to render in degrees.")
                 }
                 Label {
-                    visible: layerView.layerItem.layerPlaneCircular
+                    visible: root.layerItem.layerPlaneCircular
                     text: qsTr("Centre angle (degrees):"); Layout.alignment: Qt.AlignRight
                 }
                 DecimalSpinBox {
-                    visible: layerView.layerItem.layerPlaneCircular
+                    visible: root.layerItem.layerPlaneCircular
                     enabled: GridSettings.circularEnabled
                     Layout.columnSpan: 2
                     realFrom: -3600000; realTo: 3600000; realStepSize: 1
-                    realValue: layerView.layerItem.layerPlaneCentreDegrees
-                    onRealValueModified: (newValue) => layerView.layerItem.layerPlaneCentreDegrees = newValue
+                    realValue: root.layerItem.layerPlaneCentreDegrees
+                    onRealValueModified: (newValue) => root.layerItem.layerPlaneCentreDegrees = newValue
                 }
                 Label {
-                    visible: layerView.layerItem.layerPlaneCircular
+                    visible: root.layerItem.layerPlaneCircular
                     text: qsTr("Angular width (degrees):"); Layout.alignment: Qt.AlignRight
                 }
                 DecimalSpinBox {
-                    visible: layerView.layerItem.layerPlaneCircular
-                    enabled: GridSettings.circularEnabled && layerView.layerItem.layerPlaneAspectRatio !== 1
+                    visible: root.layerItem.layerPlaneCircular
+                    enabled: GridSettings.circularEnabled && root.layerItem.layerPlaneAspectRatio !== 1
                     Layout.columnSpan: 2
                     realFrom: 0.01
-                    realTo: layerView.layerItem.layerPlaneAspectRatio === 1 ? Math.max(360, layerView.layerItem.layerPlaneWidthDegrees) : 360
+                    realTo: root.layerItem.layerPlaneAspectRatio === 1 ? Math.max(360, root.layerItem.layerPlaneWidthDegrees) : 360
                     realStepSize: 1
-                    realValue: layerView.layerItem.layerPlaneWidthDegrees
-                    onRealValueModified: (newValue) => layerView.layerItem.layerPlaneWidthDegrees = newValue
+                    realValue: root.layerItem.layerPlaneWidthDegrees
+                    onRealValueModified: (newValue) => root.layerItem.layerPlaneWidthDegrees = newValue
                 }
                 Label {
-                    visible: !layerView.layerItem.layerPlaneCircular
+                    visible: !root.layerItem.layerPlaneCircular
                     text: qsTr("Plane width:")
                     Layout.alignment: Qt.AlignRight
                 }
                 RowLayout {
-                    visible: !layerView.layerItem.layerPlaneCircular
+                    visible: !root.layerItem.layerPlaneCircular
                     Layout.columnSpan: 2
 
                     DeferredSpinBox {
                         id: planeWidthBox
 
-                        enabled: layerView.layerItem.layerPlaneAspectRatio !== 1
+                        enabled: root.layerItem.layerPlaneAspectRatio !== 1
                         from: 0
                         stepSize: 1
                         to: 2000
 
-                        onValueChanged: layerView.layerItem.layerPlaneWidth = value
+                        onValueChanged: root.layerItem.layerPlaneWidth = value
                     }
                     Connections {
                         function onLayerValueChanged() {
-                            if (planeWidthBox.value !== layerView.layerItem.layerPlaneWidth)
-                                planeWidthBox.value = layerView.layerItem.layerPlaneWidth;
+                            if (planeWidthBox.value !== root.layerItem.layerPlaneWidth)
+                                planeWidthBox.value = root.layerItem.layerPlaneWidth;
                         }
 
-                        target: layerView.layerItem
+                        target: root.layerItem
                     }
                     Label {
                         Layout.fillWidth: true
@@ -389,20 +385,20 @@ Kirigami.ApplicationWindow {
                     DeferredSpinBox {
                         id: planeHeightBox
 
-                        enabled: layerView.layerItem.layerPlaneAspectRatio !== 2
+                        enabled: root.layerItem.layerPlaneAspectRatio !== 2
                         from: 0
                         stepSize: 1
                         to: 2000
 
-                        onValueChanged: layerView.layerItem.layerPlaneHeight = value
+                        onValueChanged: root.layerItem.layerPlaneHeight = value
                     }
                     Connections {
                         function onLayerValueChanged() {
-                            if (planeHeightBox.value !== layerView.layerItem.layerPlaneHeight)
-                                planeHeightBox.value = layerView.layerItem.layerPlaneHeight;
+                            if (planeHeightBox.value !== root.layerItem.layerPlaneHeight)
+                                planeHeightBox.value = root.layerItem.layerPlaneHeight;
                         }
 
-                        target: layerView.layerItem
+                        target: root.layerItem
                     }
                     Label {
                         Layout.alignment: Qt.AlignLeft
@@ -426,15 +422,15 @@ Kirigami.ApplicationWindow {
                         stepSize: 1
                         to: 2000
 
-                        onValueChanged: layerView.layerItem.layerPlaneDistance = value
+                        onValueChanged: root.layerItem.layerPlaneDistance = value
                     }
                     Connections {
                         function onLayerValueChanged() {
-                            if (planeDistanceBox.value !== layerView.layerItem.layerPlaneDistance)
-                                planeDistanceBox.value = layerView.layerItem.layerPlaneDistance;
+                            if (planeDistanceBox.value !== root.layerItem.layerPlaneDistance)
+                                planeDistanceBox.value = root.layerItem.layerPlaneDistance;
                         }
 
-                        target: layerView.layerItem
+                        target: root.layerItem
                     }
                     Label {
                         Layout.alignment: Qt.AlignLeft
@@ -458,9 +454,9 @@ Kirigami.ApplicationWindow {
                         realFrom: -180
                         realStepSize: 0.1
                         realTo: 180
-                        realValue: layerView.layerItem.layerPlaneElevation
+                        realValue: root.layerItem.layerPlaneElevation
 
-                        onRealValueModified: (newValue) => layerView.layerItem.layerPlaneElevation = newValue
+                        onRealValueModified: (newValue) => root.layerItem.layerPlaneElevation = newValue
                     }
 
                     Label {
@@ -479,16 +475,16 @@ Kirigami.ApplicationWindow {
                         implicitWidth: 180
                         from: -18000
                         to: 18000
-                        value: layerView.layerItem.layerPlaneElevation * 100
+                        value: root.layerItem.layerPlaneElevation * 100
 
-                        onMoved: layerView.layerItem.layerPlaneElevation = value / 100
+                        onMoved: root.layerItem.layerPlaneElevation = value / 100
 
                         Layout.fillWidth: true
                     }
 
                     Button {
                         text: qsTr("Reset")
-                        onClicked: layerView.layerItem.layerPlaneElevation = GridSettings.defaultPlane_Elevation_DegreesValue
+                        onClicked: root.layerItem.layerPlaneElevation = GridSettings.defaultPlane_Elevation_DegreesValue
                     }
                 }
 
@@ -505,9 +501,9 @@ Kirigami.ApplicationWindow {
                         realFrom: -180
                         realStepSize: 0.1
                         realTo: 180
-                        realValue: layerView.layerItem.layerPlaneAzimuth
+                        realValue: root.layerItem.layerPlaneAzimuth
 
-                        onRealValueModified: (newValue) => layerView.layerItem.layerPlaneAzimuth = newValue
+                        onRealValueModified: (newValue) => root.layerItem.layerPlaneAzimuth = newValue
                     }
 
                     Label {
@@ -526,16 +522,16 @@ Kirigami.ApplicationWindow {
                         implicitWidth: 180
                         from: -18000
                         to: 18000
-                        value: layerView.layerItem.layerPlaneAzimuth * 100
+                        value: root.layerItem.layerPlaneAzimuth * 100
 
-                        onMoved: layerView.layerItem.layerPlaneAzimuth = value / 100
+                        onMoved: root.layerItem.layerPlaneAzimuth = value / 100
 
                         Layout.fillWidth: true
                     }
 
                     Button {
                         text: qsTr("Reset")
-                        onClicked: layerView.layerItem.layerPlaneAzimuth = 0
+                        onClicked: root.layerItem.layerPlaneAzimuth = 0
                     }
                 }
 
@@ -552,9 +548,9 @@ Kirigami.ApplicationWindow {
                         realFrom: -180
                         realStepSize: 0.1
                         realTo: 180
-                        realValue: layerView.layerItem.layerPlaneRoll
+                        realValue: root.layerItem.layerPlaneRoll
 
-                        onRealValueModified: (newValue) => layerView.layerItem.layerPlaneRoll = newValue
+                        onRealValueModified: (newValue) => root.layerItem.layerPlaneRoll = newValue
                     }
 
                     Label {
@@ -573,26 +569,26 @@ Kirigami.ApplicationWindow {
                         implicitWidth: 180
                         from: -18000
                         to: 18000
-                        value: layerView.layerItem.layerPlaneRoll * 100
+                        value: root.layerItem.layerPlaneRoll * 100
 
-                        onMoved: layerView.layerItem.layerPlaneRoll = value / 100
+                        onMoved: root.layerItem.layerPlaneRoll = value / 100
 
                         Layout.fillWidth: true
                     }
 
                     Button {
                         text: qsTr("Reset")
-                        onClicked: layerView.layerItem.layerPlaneRoll = 0
+                        onClicked: root.layerItem.layerPlaneRoll = 0
                     }
                 }
 
                 Label {
-                    visible: !layerView.layerItem.layerPlaneCircular
+                    visible: !root.layerItem.layerPlaneCircular
                     text: qsTr("Plane horizontal move:")
                     Layout.alignment: Qt.AlignRight
                 }
                 RowLayout {
-                    visible: !layerView.layerItem.layerPlaneCircular
+                    visible: !root.layerItem.layerPlaneCircular
                     Layout.columnSpan: 2
 
                     DeferredSpinBox {
@@ -602,7 +598,7 @@ Kirigami.ApplicationWindow {
                         stepSize: 1
                         to: GridSettings.plane_Horizontal_Range_CM
 
-                        onValueChanged: layerView.layerItem.layerPlaneHorizontal = value
+                        onValueChanged: root.layerItem.layerPlaneHorizontal = value
                     }
                     Label {
                         Layout.alignment: Qt.AlignLeft
@@ -620,11 +616,11 @@ Kirigami.ApplicationWindow {
                         implicitWidth: 180
                         from: -GridSettings.plane_Horizontal_Range_CM
                         to: GridSettings.plane_Horizontal_Range_CM
-                        value: layerView.layerItem.layerPlaneHorizontal
+                        value: root.layerItem.layerPlaneHorizontal
 
                         onMoved: {
                             planeHorizontalMoveBox.value = value;
-                            layerView.layerItem.layerPlaneHorizontal = planeHorizontalMoveBox.value;
+                            root.layerItem.layerPlaneHorizontal = planeHorizontalMoveBox.value;
                         }
 
                         Layout.fillWidth: true
@@ -632,16 +628,16 @@ Kirigami.ApplicationWindow {
 
                     Button {
                         text: qsTr("Reset")
-                        onClicked: layerView.layerItem.layerPlaneHorizontal = 0
+                        onClicked: root.layerItem.layerPlaneHorizontal = 0
                     }
 
                     Connections {
                         function onLayerValueChanged() {
-                            if (planeHorizontalMoveBox.value !== layerView.layerItem.layerPlaneHorizontal)
-                                planeHorizontalMoveBox.value = layerView.layerItem.layerPlaneHorizontal;
+                            if (planeHorizontalMoveBox.value !== root.layerItem.layerPlaneHorizontal)
+                                planeHorizontalMoveBox.value = root.layerItem.layerPlaneHorizontal;
                         }
 
-                        target: layerView.layerItem
+                        target: root.layerItem
                     }
                 }
                 Label {
@@ -658,7 +654,7 @@ Kirigami.ApplicationWindow {
                         stepSize: 1
                         to: GridSettings.plane_Vertical_Range_CM
 
-                        onValueChanged: layerView.layerItem.layerPlaneVertical = value
+                        onValueChanged: root.layerItem.layerPlaneVertical = value
                     }
                     Label {
                         Layout.alignment: Qt.AlignLeft
@@ -676,11 +672,11 @@ Kirigami.ApplicationWindow {
                         implicitWidth: 180
                         from: -GridSettings.plane_Vertical_Range_CM
                         to: GridSettings.plane_Vertical_Range_CM
-                        value: layerView.layerItem.layerPlaneVertical
+                        value: root.layerItem.layerPlaneVertical
 
                         onMoved: {
                             planeVerticalMoveBox.value = value;
-                            layerView.layerItem.layerPlaneVertical = planeVerticalMoveBox.value;
+                            root.layerItem.layerPlaneVertical = planeVerticalMoveBox.value;
                         }
 
                         Layout.fillWidth: true
@@ -688,29 +684,29 @@ Kirigami.ApplicationWindow {
 
                     Button {
                         text: qsTr("Reset")
-                        onClicked: layerView.layerItem.layerPlaneVertical = 0
+                        onClicked: root.layerItem.layerPlaneVertical = 0
                     }
 
                     Connections {
                         function onLayerValueChanged() {
-                            if (planeVerticalMoveBox.value !== layerView.layerItem.layerPlaneVertical)
-                                planeVerticalMoveBox.value = layerView.layerItem.layerPlaneVertical;
+                            if (planeVerticalMoveBox.value !== root.layerItem.layerPlaneVertical)
+                                planeVerticalMoveBox.value = root.layerItem.layerPlaneVertical;
                         }
 
-                        target: layerView.layerItem
+                        target: root.layerItem
                     }
                 }
             }
             GridLayout {
                 id: domeGridLayout
 
-                readonly property var fisheyeCrop: layerView.layerItem.layerFisheyeCrop
+                readonly property var fisheyeCrop: root.layerItem.layerFisheyeCrop
                 readonly property bool cropOn: fisheyeCrop.enabled === true
                 Layout.alignment: Qt.AlignHCenter | Qt.AlignTop
                 columnSpacing: 2
                 columns: 3
                 rowSpacing: 8
-                visible: layerView.layerItem.layerGridMode === 2 && layerView.layerItem.layerTypeName !== "Control" && layerView.layerItem.layerTypeName !== "REST"
+                visible: root.layerItem.layerGridMode === 2 && root.layerItem.layerTypeName !== "Control" && root.layerItem.layerTypeName !== "REST"
 
                 RowLayout {
                     Layout.bottomMargin: 5
@@ -718,15 +714,15 @@ Kirigami.ApplicationWindow {
 
                     Rectangle {
                         color: Kirigami.Theme.alternateBackgroundColor
-                        height: 1
-                        width: Kirigami.Units.gridUnit
+                        Layout.preferredHeight: 1
+                        Layout.preferredWidth: Kirigami.Units.gridUnit
                     }
                     Kirigami.Heading {
                         text: {
-                            if (layerView.layerItem.layerSelectedSubLayer > 0) {
-                                var names = layerView.layerItem.layerSubLayerNames;
-                                var idx = layerView.layerItem.layerSelectedSubLayer;
-                                var name = (idx >= 0 && idx < names.length) ? names[idx] : "";
+                            if (root.layerItem.layerSelectedSubLayer > 0) {
+                                let names = root.layerItem.layerSubLayerNames;
+                                let idx = root.layerItem.layerSelectedSubLayer;
+                                let name = (idx >= 0 && idx < names.length) ? names[idx] : "";
                                 return qsTr("Dome properties for sub-layer: %1").arg(name);
                         }
                         return qsTr("Dome properties for the layer");
@@ -735,7 +731,7 @@ Kirigami.ApplicationWindow {
                 Rectangle {
                     Layout.fillWidth: true
                     color: Kirigami.Theme.alternateBackgroundColor
-                    height: 1
+                    Layout.preferredHeight: 1
                 }
                 Item {
                     // spacer item
@@ -758,9 +754,9 @@ Kirigami.ApplicationWindow {
                     realFrom: -180
                     realStepSize: 0.1
                     realTo: 180
-                    realValue: layerView.layerItem.layerRotateYaw
+                    realValue: root.layerItem.layerRotateYaw
 
-                    onRealValueModified: (newValue) => layerView.layerItem.layerRotateYaw = newValue
+                    onRealValueModified: (newValue) => root.layerItem.layerRotateYaw = newValue
                 }
 
                 Label {
@@ -779,16 +775,16 @@ Kirigami.ApplicationWindow {
                     implicitWidth: 180
                     from: -18000
                     to: 18000
-                    value: layerView.layerItem.layerRotateYaw * 100
+                    value: root.layerItem.layerRotateYaw * 100
 
-                    onMoved: layerView.layerItem.layerRotateYaw = value / 100
+                    onMoved: root.layerItem.layerRotateYaw = value / 100
 
                     Layout.fillWidth: true
                 }
 
                 Button {
                     text: qsTr("Reset")
-                    onClicked: layerView.layerItem.layerRotateYaw = 0
+                    onClicked: root.layerItem.layerRotateYaw = 0
                 }
             }
 
@@ -796,10 +792,10 @@ Kirigami.ApplicationWindow {
                 Layout.columnSpan: 3
                 Layout.fillWidth: true
                 crop: domeGridLayout.fisheyeCrop
-                readSgctConfig: function (url) { return layerView.layerItem.fisheyeWindowsInSgctConfig(url); }
+                readSgctConfig: function (url) { return root.layerItem.fisheyeWindowsInSgctConfig(url); }
                 dialogParent: root
-                onValueEdited: (key, value) => layerView.layerItem.setLayerFisheyeCropValue(key, value)
-                onCropImported: (values) => layerView.layerItem.layerFisheyeCrop = values
+                onValueEdited: (key, value) => root.layerItem.setLayerFisheyeCropValue(key, value)
+                onCropImported: (values) => root.layerItem.layerFisheyeCrop = values
             }
         }
         GridLayout {
@@ -808,7 +804,7 @@ Kirigami.ApplicationWindow {
             columnSpacing: 2
             columns: 3
             rowSpacing: 8
-            visible: layerView.layerItem.layerGridMode > 2 && layerView.layerItem.layerTypeName !== "Control" && layerView.layerItem.layerTypeName !== "REST"
+            visible: root.layerItem.layerGridMode > 2 && root.layerItem.layerTypeName !== "Control" && root.layerItem.layerTypeName !== "REST"
 
             RowLayout {
                 Layout.bottomMargin: 5
@@ -816,15 +812,15 @@ Kirigami.ApplicationWindow {
 
                 Rectangle {
                     color: Kirigami.Theme.alternateBackgroundColor
-                    height: 1
-                    width: Kirigami.Units.gridUnit
+                    Layout.preferredHeight: 1
+                    Layout.preferredWidth: Kirigami.Units.gridUnit
                 }
                 Kirigami.Heading {
                     text: {
-                        if (layerView.layerItem.layerSelectedSubLayer > 0) {
-                            var names = layerView.layerItem.layerSubLayerNames;
-                            var idx = layerView.layerItem.layerSelectedSubLayer;
-                            var name = (idx >= 0 && idx < names.length) ? names[idx] : "";
+                        if (root.layerItem.layerSelectedSubLayer > 0) {
+                            let names = root.layerItem.layerSubLayerNames;
+                            let idx = root.layerItem.layerSelectedSubLayer;
+                            let name = (idx >= 0 && idx < names.length) ? names[idx] : "";
                             return qsTr("Sphere properties for sub-layer: %1").arg(name);
                         }
                         return qsTr("Sphere properties for the layer");
@@ -833,7 +829,7 @@ Kirigami.ApplicationWindow {
                 Rectangle {
                     Layout.fillWidth: true
                     color: Kirigami.Theme.alternateBackgroundColor
-                    height: 1
+                    Layout.preferredHeight: 1
                 }
                 Item {
                     // spacer item
@@ -854,9 +850,9 @@ Kirigami.ApplicationWindow {
                     realFrom: -180
                     realStepSize: 0.1
                     realTo: 180
-                    realValue: layerView.layerItem.layerRotatePitch
+                    realValue: root.layerItem.layerRotatePitch
 
-                    onRealValueModified: (newValue) => layerView.layerItem.layerRotatePitch = newValue
+                    onRealValueModified: (newValue) => root.layerItem.layerRotatePitch = newValue
                 }
 
                 Label {
@@ -875,16 +871,16 @@ Kirigami.ApplicationWindow {
                     implicitWidth: 180
                     from: -18000
                     to: 18000
-                    value: layerView.layerItem.layerRotatePitch * 100
+                    value: root.layerItem.layerRotatePitch * 100
 
-                    onMoved: layerView.layerItem.layerRotatePitch = value / 100
+                    onMoved: root.layerItem.layerRotatePitch = value / 100
 
                     Layout.fillWidth: true
                 }
 
                 Button {
                     text: qsTr("Reset")
-                    onClicked: layerView.layerItem.layerRotatePitch = 0
+                    onClicked: root.layerItem.layerRotatePitch = 0
                 }
             }
 
@@ -901,9 +897,9 @@ Kirigami.ApplicationWindow {
                     realFrom: -180
                     realStepSize: 0.1
                     realTo: 180
-                    realValue: layerView.layerItem.layerRotateYaw
+                    realValue: root.layerItem.layerRotateYaw
 
-                    onRealValueModified: (newValue) => layerView.layerItem.layerRotateYaw = newValue
+                    onRealValueModified: (newValue) => root.layerItem.layerRotateYaw = newValue
                 }
 
                 Label {
@@ -922,16 +918,16 @@ Kirigami.ApplicationWindow {
                     implicitWidth: 180
                     from: -18000
                     to: 18000
-                    value: layerView.layerItem.layerRotateYaw * 100
+                    value: root.layerItem.layerRotateYaw * 100
 
-                    onMoved: layerView.layerItem.layerRotateYaw = value / 100
+                    onMoved: root.layerItem.layerRotateYaw = value / 100
 
                     Layout.fillWidth: true
                 }
 
                 Button {
                     text: qsTr("Reset")
-                    onClicked: layerView.layerItem.layerRotateYaw = 0
+                    onClicked: root.layerItem.layerRotateYaw = 0
                 }
             }
 
@@ -948,9 +944,9 @@ Kirigami.ApplicationWindow {
                     realFrom: -180
                     realStepSize: 0.1
                     realTo: 180
-                    realValue: layerView.layerItem.layerRotateRoll
+                    realValue: root.layerItem.layerRotateRoll
 
-                    onRealValueModified: (newValue) => layerView.layerItem.layerRotateRoll = newValue
+                    onRealValueModified: (newValue) => root.layerItem.layerRotateRoll = newValue
                 }
 
                 Label {
@@ -969,16 +965,16 @@ Kirigami.ApplicationWindow {
                     implicitWidth: 180
                     from: -18000
                     to: 18000
-                    value: layerView.layerItem.layerRotateRoll * 100
+                    value: root.layerItem.layerRotateRoll * 100
 
-                    onMoved: layerView.layerItem.layerRotateRoll = value / 100
+                    onMoved: root.layerItem.layerRotateRoll = value / 100
 
                     Layout.fillWidth: true
                 }
 
                 Button {
                     text: qsTr("Reset")
-                    onClicked: layerView.layerItem.layerRotateRoll = 0
+                    onClicked: root.layerItem.layerRotateRoll = 0
                 }
             }
         }
@@ -988,8 +984,8 @@ Kirigami.ApplicationWindow {
             columnSpacing: 2
             columns: 3
             rowSpacing: 8
-            width: parent.width
-            visible: layerView.layerItem.layerTypeName === "Control"
+            Layout.fillWidth: true
+            visible: root.layerItem.layerTypeName === "Control"
 
             RowLayout {
                 Layout.bottomMargin: 5
@@ -997,8 +993,8 @@ Kirigami.ApplicationWindow {
 
                 Rectangle {
                     color: Kirigami.Theme.alternateBackgroundColor
-                    height: 1
-                    width: Kirigami.Units.gridUnit
+                    Layout.preferredHeight: 1
+                    Layout.preferredWidth: Kirigami.Units.gridUnit
                 }
                 Kirigami.Heading {
                     text: qsTr("Control properties for the layer")
@@ -1006,7 +1002,7 @@ Kirigami.ApplicationWindow {
                 Rectangle {
                     Layout.fillWidth: true
                     color: Kirigami.Theme.alternateBackgroundColor
-                    height: 1
+                    Layout.preferredHeight: 1
                 }
                 Item {
                     Layout.fillWidth: true
@@ -1034,18 +1030,18 @@ Kirigami.ApplicationWindow {
                         "SpinRollCW", "SpinRollCCW", "OrientationAndSpinReset", "RunSurfaceTransition"]
 
                 Component.onCompleted: {
-                    currentIndex = find(layerView.layerItem.layerOperation);
+                    currentIndex = find(root.layerItem.layerOperation);
                 }
                 onActivated: {
-                    layerView.layerItem.layerOperation = currentText;
+                    root.layerItem.layerOperation = currentText;
                     controlSlideVolumeParameter.adoptOperation();
                 }
 
                 Connections {
                     function onLayerChanged() {
-                        controlOperationComboBox.currentIndex = controlOperationComboBox.find(layerView.layerItem.layerOperation);
+                        controlOperationComboBox.currentIndex = controlOperationComboBox.find(root.layerItem.layerOperation);
                     }
-                    target: layerView.layerItem
+                    target: root.layerItem
                 }
             }
 
@@ -1065,7 +1061,7 @@ Kirigami.ApplicationWindow {
 
                 onEdited: function(parameter) {
                     controlParameterField.text = parameter;
-                    layerView.layerItem.layerParameter = parameter;
+                    root.layerItem.layerParameter = parameter;
                 }
             }
             TextField {
@@ -1074,18 +1070,18 @@ Kirigami.ApplicationWindow {
                 Layout.fillWidth: true
                 Layout.columnSpan: 2
                 placeholderText: "Parameter value"
-                text: layerView.layerItem.layerParameter
+                text: root.layerItem.layerParameter
                 visible: !controlSlideVolumeParameter.visible
 
                 onEditingFinished: {
-                    layerView.layerItem.layerParameter = text;
+                    root.layerItem.layerParameter = text;
                 }
 
                 Connections {
                     function onLayerChanged() {
-                        controlParameterField.text = layerView.layerItem.layerParameter;
+                        controlParameterField.text = root.layerItem.layerParameter;
                     }
-                    target: layerView.layerItem
+                    target: root.layerItem
                 }
             }
         }
@@ -1095,8 +1091,8 @@ Kirigami.ApplicationWindow {
             columnSpacing: 2
             columns: 3
             rowSpacing: 8
-            width: parent.width
-            visible: layerView.layerItem.layerTypeName === "REST"
+            Layout.fillWidth: true
+            visible: root.layerItem.layerTypeName === "REST"
 
             function isObsCommand() {
                 return restGridObsConnectCheckBox.checked && restGridMethodComboBox.currentIndex === 4;
@@ -1129,7 +1125,7 @@ Kirigami.ApplicationWindow {
                     return;
                 if (restGridObsCustomRequestType.text === "")
                     restGridObsCustomRequestType.text = "SetCurrentProgramScene";
-                for (var i = 0; i < restParamsModel.count; i++) {
+                for (let i = 0; i < restParamsModel.count; i++) {
                     if (restParamsModel.get(i).paramName === "sceneName")
                         return;
                 }
@@ -1153,7 +1149,7 @@ Kirigami.ApplicationWindow {
             function updateObsOptions() {
                 if (!isObsCommand() || restGridObsActionComboBox.currentIndex === 3 || restUrlField.text === "")
                     return;
-                app.wwsClientModel.updateObsOptions(restUrlField.text, restGridObsActionComboBox.currentIndex);
+                CPlay.wwsClientModel.updateObsOptions(restUrlField.text, restGridObsActionComboBox.currentIndex);
             }
 
             function loadParametersFromJson(jsonStr) {
@@ -1165,16 +1161,16 @@ Kirigami.ApplicationWindow {
                 if (!jsonStr || jsonStr === "")
                     return;
                 try {
-                    var arr = JSON.parse(jsonStr);
+                    let arr = JSON.parse(jsonStr);
                     if (Array.isArray(arr)) {
-                        for (var i = 0; i < arr.length; i++) {
-                                var name = arr[i].name || "";
-                                var value = arr[i].value || "";
+                        for (let i = 0; i < arr.length; i++) {
+                                let name = arr[i].name || "";
+                                let value = arr[i].value || "";
                                 if (name === "requestType") {
                                     restGridObsConnectCheckBox.checked = true;
                                     setObsActionFromRequestType(value);
                                 } else if (name.indexOf("requestData.") === 0) {
-                                    var dataName = name.substring(12);
+                                    let dataName = name.substring(12);
                                     if (dataName === "profileName" || dataName === "sceneName" || dataName === "sceneCollectionName") {
                                         restGridObsOptionComboBox.editText = value;
                                     } else {
@@ -1186,9 +1182,9 @@ Kirigami.ApplicationWindow {
                         }
                     }
                 } catch(e) {
-                    var pairs = jsonStr.split("&");
-                    for (var j = 0; j < pairs.length; j++) {
-                        var eqIdx = pairs[j].indexOf("=");
+                    let pairs = jsonStr.split("&");
+                    for (let j = 0; j < pairs.length; j++) {
+                        let eqIdx = pairs[j].indexOf("=");
                         if (eqIdx >= 0) {
                             restParamsModel.append({"paramName": pairs[j].substring(0, eqIdx), "paramValue": pairs[j].substring(eqIdx + 1)});
                         } else if (pairs[j] !== "") {
@@ -1198,22 +1194,26 @@ Kirigami.ApplicationWindow {
                 }
             }
 
+            function updateLayerParameters() {
+                root.layerItem.layerRestParameters = getParametersAsJson();
+            }
+
             function getParametersAsJson() {
                 var arr = [];
                 if (isObsCommand()) {
-                    var requestType = obsRequestType();
+                    let requestType = obsRequestType();
                     if (requestType !== "") {
                         arr.push({"name": "requestType", "value": requestType});
-                        var optionParameterName = obsOptionParameterName();
+                        let optionParameterName = obsOptionParameterName();
                         if (optionParameterName !== "" && restGridObsOptionComboBox.currentText !== "") {
                             arr.push({"name": "requestData." + optionParameterName, "value": restGridObsOptionComboBox.currentText});
                         }
                     }
                 }
-                for (var i = 0; i < restParamsModel.count; i++) {
-                    var item = restParamsModel.get(i);
+                for (let i = 0; i < restParamsModel.count; i++) {
+                    let item = restParamsModel.get(i);
                     if (item.paramName !== "") {
-                        var paramName = isObsCommand() && obsRequestType() !== "" ? "requestData." + item.paramName : item.paramName;
+                        let paramName = isObsCommand() && obsRequestType() !== "" ? "requestData." + item.paramName : item.paramName;
                         arr.push({"name": paramName, "value": item.paramValue});
                     }
                 }
@@ -1232,8 +1232,8 @@ Kirigami.ApplicationWindow {
 
                 Rectangle {
                     color: Kirigami.Theme.alternateBackgroundColor
-                    height: 1
-                    width: Kirigami.Units.gridUnit
+                    Layout.preferredHeight: 1
+                    Layout.preferredWidth: Kirigami.Units.gridUnit
                 }
                 Kirigami.Heading {
                     text: qsTr("REST properties for the layer")
@@ -1241,7 +1241,7 @@ Kirigami.ApplicationWindow {
                 Rectangle {
                     Layout.fillWidth: true
                     color: Kirigami.Theme.alternateBackgroundColor
-                    height: 1
+                    Layout.preferredHeight: 1
                 }
                 Item {
                     Layout.fillWidth: true
@@ -1258,17 +1258,17 @@ Kirigami.ApplicationWindow {
                 Layout.fillWidth: true
                 Layout.columnSpan: 2
                 placeholderText: "http://host:port/path or ws://host:port/path"
-                text: layerView.layerItem.layerRestUrl
+                text: root.layerItem.layerRestUrl
 
                 onEditingFinished: {
-                    layerView.layerItem.layerRestUrl = text;
+                    root.layerItem.layerRestUrl = text;
                 }
 
                 Connections {
                     function onLayerChanged() {
-                        restUrlField.text = layerView.layerItem.layerRestUrl;
+                        restUrlField.text = root.layerItem.layerRestUrl;
                     }
-                    target: layerView.layerItem
+                    target: root.layerItem
                 }
             }
 
@@ -1282,19 +1282,19 @@ Kirigami.ApplicationWindow {
                 Layout.fillWidth: true
                 Layout.columnSpan: 2
                 model: ["GET", "POST", "PUT", "DELETE", "WS", "WSS"]
-                currentIndex: layerView.layerItem.layerRestMethod
+                currentIndex: root.layerItem.layerRestMethod
 
                 onActivated: {
-                    layerView.layerItem.layerRestMethod = currentIndex;
+                    root.layerItem.layerRestMethod = currentIndex;
                     restGridLayout.updateObsOptions();
                     root.resizeForGridMode();
                 }
 
                 Connections {
                     function onLayerChanged() {
-                        restGridMethodComboBox.currentIndex = layerView.layerItem.layerRestMethod;
+                        restGridMethodComboBox.currentIndex = root.layerItem.layerRestMethod;
                     }
-                    target: layerView.layerItem
+                    target: root.layerItem
                 }
             }
 
@@ -1351,13 +1351,13 @@ Kirigami.ApplicationWindow {
                     id: restGridObsOptionComboBox
                     Layout.fillWidth: true
                     editable: true
-                    model: app.wwsClientModel.obsOptions
-                    enabled: !app.wwsClientModel.obsOptionsInProgress
+                    model: CPlay.wwsClientModel.obsOptions
+                    enabled: !CPlay.wwsClientModel.obsOptionsInProgress
                 }
                 ToolButton {
                     icon.name: "view-refresh"
                     icon.height: 16
-                    enabled: restUrlField.text !== "" && !app.wwsClientModel.obsOptionsInProgress
+                    enabled: restUrlField.text !== "" && !CPlay.wwsClientModel.obsOptionsInProgress
                     onClicked: restGridLayout.updateObsOptions()
                 }
             }
@@ -1384,18 +1384,18 @@ Kirigami.ApplicationWindow {
                 id: restGridIgnoreStatusCheckBox
 
                 Layout.columnSpan: 2
-                checked: layerView.layerItem.layerRestIgnoreStatus
+                checked: root.layerItem.layerRestIgnoreStatus
                 text: qsTr("Do not wait for response")
 
                 onToggled: {
-                    layerView.layerItem.layerRestIgnoreStatus = checked;
+                    root.layerItem.layerRestIgnoreStatus = checked;
                 }
 
                 Connections {
                     function onLayerChanged() {
-                        restGridIgnoreStatusCheckBox.checked = layerView.layerItem.layerRestIgnoreStatus;
+                        restGridIgnoreStatusCheckBox.checked = root.layerItem.layerRestIgnoreStatus;
                     }
-                    target: layerView.layerItem
+                    target: root.layerItem
                 }
             }
 
@@ -1411,27 +1411,31 @@ Kirigami.ApplicationWindow {
                 Repeater {
                     model: restParamsModel
                     delegate: RowLayout {
+                        id: rowDelegate
+                        required property int index
+                        required property string paramValue
+                        required property string paramName
                         Layout.fillWidth: true
                         spacing: 4
 
                         TextField {
                             Layout.preferredWidth: 120
                             placeholderText: "Name"
-                            text: paramName
-                            onTextChanged: restParamsModel.setProperty(index, "paramName", text)
+                            text: rowDelegate.paramName
+                            onTextChanged: restParamsModel.setProperty(rowDelegate.index, "paramName", text)
                         }
                         Label { text: "=" }
                         TextField {
                             Layout.fillWidth: true
                             placeholderText: "Value"
-                            text: paramValue
-                            onTextChanged: restParamsModel.setProperty(index, "paramValue", text)
+                            text: rowDelegate.paramValue
+                            onTextChanged: restParamsModel.setProperty(rowDelegate.index, "paramValue", text)
                         }
                         ToolButton {
                             icon.name: "list-remove"
                             icon.height: 16
                             onClicked: {
-                                restParamsModel.remove(index);
+                                restParamsModel.remove(rowDelegate.index);
                                 restGridLayout.updateLayerParameters();
                             }
                         }
@@ -1456,9 +1460,9 @@ Kirigami.ApplicationWindow {
 
             Connections {
                 function onLayerChanged() {
-                    restGridLayout.loadParametersFromJson(layerView.layerItem.layerRestParameters);
+                    restGridLayout.loadParametersFromJson(root.layerItem.layerRestParameters);
                 }
-                target: layerView.layerItem
+                target: root.layerItem
             }
         }
         } // ColumnLayout

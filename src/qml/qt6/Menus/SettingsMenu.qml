@@ -12,19 +12,21 @@ import org.ctoolbox.cplay
 Menu {
     id: root
 
+    required property Main hostWindow
+
     title: qsTr("&Settings")
 
     Menu {
         title: "States"
         MenuItem {
-            action: actions.syncAction
+            action: root.hostWindow.playerActions.syncAction
             ToolTip {
                 text: "ON/OFF to sync state from master to clients."
             }
         }
         MenuItem {
-            action: actions.ndiSenderAction
-            visible: ndiSender.available
+            action: root.hostWindow.playerActions.ndiSenderAction
+            visible: CPlay.ndiSender.available
             height: visible ? implicitHeight : 0
             ToolTip {
                 text: "ON/OFF to send the player as an NDI source."
@@ -37,61 +39,61 @@ Menu {
         text: qsTr("REST Commands Editor...")
         icon.name: "document-send"
         onTriggered: {
-            WindowHelpers.showWindow(restCommandsEditor);
+            WindowHelpers.showWindow(root.hostWindow.restEditor);
         }
     }
     MenuItem {
         text: qsTr("C-Lux Editor...")
         icon.name: "preferences-desktop-color"
         // C-Lux support is a build option (BUILD_CPLAY_WITH_CLUX); the client does not exist on app without it.
-        visible: CLUX_SUPPORT
+        visible: CPlay.hasClux
         height: visible ? implicitHeight : 0
         onTriggered: {
-            WindowHelpers.showWindow(cluxEditorLoader.item);
+            WindowHelpers.showWindow(root.hostWindow.cluxLoader.item);
         }
     }
     MenuItem {
         text: qsTr("MediaMTX Streams...")
         icon.name: "network-server"
         // MediaMTX support is a build option (BUILD_CPLAY_WITH_MEDIA_MTX); the models do not exist on app without it.
-        visible: !!app.mediaMtxServersModel && !!app.mediaMtxModel
+        visible: !!CPlay.mediaMtxServersModel && !!CPlay.mediaMtxModel
         height: visible ? implicitHeight : 0
         onTriggered: {
-            WindowHelpers.showWindow(mediaMtxEditor);
+            WindowHelpers.showWindow(root.hostWindow.mediaEditor);
         }
     }
     MenuItem {
         text: qsTr("VDO.Ninja Arena Rooms...")
         icon.name: "im-user-online"
         // VDO.Ninja rooms feed WebRTC layers, a build option (BUILD_CPLAY_WITH_WEBRTC); the models do not exist on app without it.
-        visible: !!app.vdoNinjaRoomsModel && !!app.vdoNinjaSlotsModel
+        visible: !!CPlay.vdoNinjaRoomsModel && !!CPlay.vdoNinjaSlotsModel
         height: visible ? implicitHeight : 0
         onTriggered: {
-            WindowHelpers.showWindow(vdoNinjaRoomsEditor);
+            WindowHelpers.showWindow(root.hostWindow.roomsEditor);
         }
     }
     MenuItem {
         text: qsTr("Node Configuration...")
         icon.name: "network-workgroup"
         onTriggered: {
-            WindowHelpers.showWindow(nodeConfigurationWindow);
+            WindowHelpers.showWindow(root.hostWindow.nodeSettings);
         }
     }
     MenuItem {
         text: qsTr("Log and Measurements...")
         icon.name: "console"
         onTriggered: {
-            WindowHelpers.showWindow(loggingWindow);
+            WindowHelpers.showWindow(root.hostWindow.logWindow);
         }
     }
     MenuSeparator {
     }
     MenuItem {
-        action: actions["configureShortcutsAction"]
+        action: root.hostWindow.playerActions["configureShortcutsAction"]
     }
     MenuSeparator {
     }
     MenuItem {
-        action: actions["configureAction"]
+        action: root.hostWindow.playerActions["configureAction"]
     }
 }

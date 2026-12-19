@@ -6,7 +6,6 @@
  */
 
 import QtQuick
-import QtQuick.Controls
 
 import org.ctoolbox.cplay
 

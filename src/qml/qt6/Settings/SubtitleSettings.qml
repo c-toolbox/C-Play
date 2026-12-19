@@ -6,10 +6,11 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
-import QtQuick.Dialogs
 import Qt.labs.platform as Platform
 
 import org.kde.kirigami as Kirigami
@@ -22,7 +23,7 @@ SettingsBasePage {
         id: textColorDialog
         color: SubtitleSettings.subtitleColor
         onAccepted: {
-            SubtitleSettings.subtitleColor = mpv.setSubtitleColor(color);
+            SubtitleSettings.subtitleColor = root.video.setSubtitleColor(color);
             SubtitleSettings.save();
         }
     }
@@ -44,8 +45,8 @@ SettingsBasePage {
         }
 
                 Item {
-            height: 1
-            width: 1
+            Layout.preferredHeight: 1
+            Layout.preferredWidth: 1
         }
         CheckBox {
             id: loadSubtitleFilesInVideoFolder
@@ -58,9 +59,9 @@ SettingsBasePage {
                 SubtitleSettings.loadSubtitleFileInVideoFolder = checked;
                 SubtitleSettings.save();
                 if (checked) {
-                    mpv.setProperty("sub-auto", "all");
+                    root.video.setProperty("sub-auto", "all");
                 } else {
-                    mpv.setProperty("sub-auto", "no");
+                    root.video.setProperty("sub-auto", "no");
                 }
             }
         }        
@@ -76,18 +77,20 @@ SettingsBasePage {
         RowLayout {
             ComboBox {
                 id: subtitleFontFamily
-                model: app.fonts
+                model: CPlay.fonts
 
                 delegate: ItemDelegate {
+                    id: rowDelegate
+                    required property var modelData
                     Kirigami.Theme.colorSet: Kirigami.Theme.View
                     width: subtitleFontFamily.width
                     implicitHeight: 28
 
                     contentItem: RowLayout {
                         Text {
-                            font.family: modelData
-                            color: highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
-                            text: modelData;
+                            font.family: rowDelegate.modelData
+                            color: rowDelegate.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                            text: rowDelegate.modelData;
                         }
                     }
                 }
@@ -96,7 +99,7 @@ SettingsBasePage {
                 onActivated: {
                     SubtitleSettings.subtitleFontFamily = subtitleFontFamily.textAt(currentIndex);
                     SubtitleSettings.save();
-                    mpv.setSubtitleFont(SubtitleSettings.subtitleFontFamily);
+                    root.video.setSubtitleFont(SubtitleSettings.subtitleFontFamily);
                 }
             }
             ToolButton {
@@ -109,7 +112,7 @@ SettingsBasePage {
 
                 onClicked: {
                     updateFontsButton.enabled = false;
-                    app.updateFonts();
+                    CPlay.updateFonts();
                     updateFontsButton.enabled = true;
                 }
 
@@ -133,8 +136,8 @@ SettingsBasePage {
         }
 
         Item {
-            height: 1
-            width: 1
+            Layout.preferredHeight: 1
+            Layout.preferredWidth: 1
         }
         CheckBox {
             id: loadSystemFontsCheckbox
@@ -147,7 +150,7 @@ SettingsBasePage {
                 SubtitleSettings.loadSystemFonts = checked;
                 SubtitleSettings.save();
                 updateFontsButton.enabled = false;
-                app.updateFonts();
+                CPlay.updateFonts();
                 updateFontsButton.enabled = true;
             }
         }        
@@ -169,7 +172,7 @@ SettingsBasePage {
             onValueChanged: {
                 SubtitleSettings.subtitleFontSize = value;
                 SubtitleSettings.save();
-                mpv.setSubtitleFontSize(SubtitleSettings.subtitleFontSize);
+                root.video.setSubtitleFontSize(SubtitleSettings.subtitleFontSize);
             }
         }
         Item {
@@ -220,7 +223,7 @@ SettingsBasePage {
                     SubtitleSettings.subtitleTextureWidth = subtitleTextureWidth.value;
                     SubtitleSettings.subtitleTextureHeight = subtitleTextureHeight.value;
                     SubtitleSettings.save();
-                    mpv.setSubtitleTextureSize(SubtitleSettings.subtitleTextureWidth, SubtitleSettings.subtitleTextureHeight);
+                    root.video.setSubtitleTextureSize(SubtitleSettings.subtitleTextureWidth, SubtitleSettings.subtitleTextureHeight);
                 }
 
                 ToolTip {
@@ -239,8 +242,8 @@ SettingsBasePage {
         }
         RowLayout {
             Rectangle {
-                width: 64
-                height: 32
+                Layout.preferredWidth: 64
+                Layout.preferredHeight: 32
                 color: SubtitleSettings.subtitleColor
                 border.color: "black"
                 border.width: 5
@@ -300,10 +303,10 @@ SettingsBasePage {
                         }
                     }
                 }
-                onActivated: {
+                onActivated: function(index) {
                     SubtitleSettings.subtitleAlignment = model.get(index).value;
                     SubtitleSettings.save();
-                    mpv.setSubtitleAlignment(SubtitleSettings.subtitleAlignment);
+                    root.video.setSubtitleAlignment(SubtitleSettings.subtitleAlignment);
                 }
             }
             Label {
@@ -332,7 +335,7 @@ SettingsBasePage {
                 onValueChanged: {
                     SubtitleSettings.subtitlePlaneElevationDegrees = value;
                     SubtitleSettings.save();
-                    mpv.setSubtitleRelativePlaneElevation(value)
+                    root.video.setSubtitleRelativePlaneElevation(value)
                 }
             }
             Label {
@@ -364,7 +367,7 @@ SettingsBasePage {
                 onValueChanged: {
                     SubtitleSettings.subtitlePlaneDistanceCM = value;
                     SubtitleSettings.save();
-                    mpv.setSubtitleRelativePlaneDistance(value)
+                    root.video.setSubtitleRelativePlaneDistance(value)
                 }
             }
             Label {
@@ -392,7 +395,7 @@ SettingsBasePage {
                 onTextEdited: {
                     SubtitleSettings.preferredLanguage = text;
                     SubtitleSettings.save();
-                    mpv.setProperty("slang", text);
+                    root.video.setProperty("slang", text);
                 }
             }
             Text {
@@ -419,9 +422,9 @@ SettingsBasePage {
                 SubtitleSettings.preferredTrack = value;
                 SubtitleSettings.save();
                 if (value === 0) {
-                    mpv.setProperty("sid", "auto");
+                    root.video.setProperty("sid", "auto");
                 } else {
-                    mpv.setProperty("sid", value);
+                    root.video.setProperty("sid", value);
                 }
             }
         }

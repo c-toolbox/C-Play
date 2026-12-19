@@ -8,9 +8,7 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
-import QtQuick.Dialogs
 
-import org.kde.kirigami as Kirigami
 import org.ctoolbox.cplay
 
 SettingsBasePage {
@@ -21,17 +19,17 @@ SettingsBasePage {
 
         parentWindow: root.Window.window
         fileMode: CPlayFileDialog.OpenFile
-        currentFolder: LocationSettings.cPlayFileLocation !== "" ? app.pathToUrl(LocationSettings.cPlayFileLocation) : app.pathToUrl(LocationSettings.fileDialogLastLocation)
+        currentFolder: LocationSettings.cPlayFileLocation !== "" ? CPlay.pathToUrl(LocationSettings.cPlayFileLocation) : CPlay.pathToUrl(LocationSettings.fileDialogLastLocation)
         nameFilters: ["C-Play presentation (*.cplaypres)"]
         title: "Choose presentation to load on startup"
 
         onAccepted: {
-            var filePath = playerController.returnRelativeOrAbsolutePath(presentationToLoadOnStartupDialog.selectedFile.toString());
+            var filePath = CPlay.player.returnRelativeOrAbsolutePath(presentationToLoadOnStartupDialog.selectedFile.toString());
             PresentationSettings.presentationToLoadOnStartup = filePath;
             PresentationSettings.save();
-            mpv.focus = true;
+            root.video.focus = true;
         }
-        onRejected: mpv.focus = true
+        onRejected: root.video.focus = true
     }
     GridLayout {
         id: content
@@ -142,7 +140,7 @@ SettingsBasePage {
                         }
                     }
                 }
-                onActivated: {
+                onActivated: function(index) {
                     PresentationSettings.slidesViewVisibilityAtStartup = model.get(index).value;
                     PresentationSettings.save();
                 }
@@ -189,7 +187,7 @@ SettingsBasePage {
                         }
                     }
                 }
-                onActivated: {
+                onActivated: function(index) {
                     PresentationSettings.layersViewVisibilityAtStartup = model.get(index).value;
                     PresentationSettings.save();
                 }
@@ -240,7 +238,7 @@ SettingsBasePage {
                         }
                     }
                 }
-                onActivated: {
+                onActivated: function(index) {
                     PresentationSettings.defaultStereoModeForLayers = model.get(index).value;
                     PresentationSettings.save();
                 }
@@ -295,7 +293,7 @@ SettingsBasePage {
                         }
                     }
                 }
-                onActivated: {
+                onActivated: function(index) {
                     PresentationSettings.defaultGridModeForLayers = model.get(index).value;
                     PresentationSettings.save();
                 }
@@ -366,7 +364,7 @@ SettingsBasePage {
                         }
                     }
                 }
-                onActivated: {
+                onActivated: function(index) {
                     PresentationSettings.ctrlDragLayerAction = model.get(index).value;
                     PresentationSettings.save();
                 }
@@ -398,7 +396,7 @@ SettingsBasePage {
                         }
                     }
                 }
-                onActivated: {
+                onActivated: function(index) {
                     PresentationSettings.altDragLayerAction = model.get(index).value;
                     PresentationSettings.save();
                 }
@@ -430,7 +428,7 @@ SettingsBasePage {
                         }
                     }
                 }
-                onActivated: {
+                onActivated: function(index) {
                     PresentationSettings.shiftDragLayerAction = model.get(index).value;
                     PresentationSettings.save();
                 }
@@ -442,8 +440,8 @@ SettingsBasePage {
         }
 
         Item {
-            height: 1
-            width: 1
+            Layout.preferredHeight: 1
+            Layout.preferredWidth: 1
         }
         CheckBox {
             checked: PresentationSettings.addNewLayersToTop
@@ -464,8 +462,8 @@ SettingsBasePage {
         }
 
         Item {
-            height: 1
-            width: 1
+            Layout.preferredHeight: 1
+            Layout.preferredWidth: 1
         }
         CheckBox {
             checked: PresentationSettings.guessGridModeOnDragAndDrop
@@ -486,8 +484,8 @@ SettingsBasePage {
         }
 
         Item {
-            height: 1
-            width: 1
+            Layout.preferredHeight: 1
+            Layout.preferredWidth: 1
         }
         CheckBox {
             checked: PresentationSettings.mediaVisibilityControlMasterLayers
@@ -504,8 +502,8 @@ SettingsBasePage {
         }
 
         Item {
-            height: 1
-            width: 1
+            Layout.preferredHeight: 1
+            Layout.preferredWidth: 1
         }
         CheckBox {
             checked: PresentationSettings.masterVolumeControlLayersVolume
@@ -514,7 +512,7 @@ SettingsBasePage {
             onCheckedChanged: {
                 PresentationSettings.masterVolumeControlLayersVolume = checked;
                 PresentationSettings.save();
-                app.slides.runUpdateVolumeOnLayers(checked ? mpv.volume : 100);
+                CPlay.slides.runUpdateVolumeOnLayers(checked ? root.video.volume : 100);
             }
         }
         Item {
@@ -523,8 +521,8 @@ SettingsBasePage {
         }
 
         Item {
-            height: 1
-            width: 1
+            Layout.preferredHeight: 1
+            Layout.preferredWidth: 1
         }
         CheckBox {
             checked: PresentationSettings.masterSlideCanHaveLockableLayers
@@ -541,8 +539,8 @@ SettingsBasePage {
         }
 
         Item {
-            height: 1
-            width: 1
+            Layout.preferredHeight: 1
+            Layout.preferredWidth: 1
         }
         CheckBox {
             checked: PresentationSettings.customSlidesCanHaveLockableLayers
@@ -559,8 +557,8 @@ SettingsBasePage {
         }
 
         Item {
-            height: 1
-            width: 1
+            Layout.preferredHeight: 1
+            Layout.preferredWidth: 1
         }
         CheckBox {
             checked: PresentationSettings.preLoadLayers
@@ -569,7 +567,7 @@ SettingsBasePage {
             onCheckedChanged: {
                 PresentationSettings.preLoadLayers = checked;
                 PresentationSettings.save();
-                slidesModel.preLoadLayers = checked;
+                CPlay.slides.preLoadLayers = checked;
             }
         }
         Item {
@@ -578,8 +576,8 @@ SettingsBasePage {
         }
 
         Item {
-            height: 1
-            width: 1
+            Layout.preferredHeight: 1
+            Layout.preferredWidth: 1
         }
         CheckBox {
             checked: PresentationSettings.showTipsAtStartup
@@ -637,12 +635,12 @@ SettingsBasePage {
         }
         
         Label {
-            visible: PDF_SUPPORT
+            visible: CPlay.hasPdf
             Layout.alignment: Qt.AlignRight
             text: qsTr("DPI (dots per inch) for rendering PDF pages:")
         }
         DeferredSpinBox {
-            visible: PDF_SUPPORT
+            visible: CPlay.hasPdf
             editable: true
             from: 0
             to: 1000
@@ -654,7 +652,7 @@ SettingsBasePage {
             }
         }
         Item {
-            visible: PDF_SUPPORT
+            visible: CPlay.hasPdf
             // spacer item
             Layout.fillWidth: true
         }

@@ -5,6 +5,8 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Window
 import QtQuick.Layouts
@@ -20,6 +22,8 @@ import org.ctoolbox.cplay
 Kirigami.ApplicationWindow {
     id: root
 
+    required property Main hostWindow
+
     color: Kirigami.Theme.alternateBackgroundColor
     height: 720
     title: qsTr("VDO.Ninja Arena Rooms")
@@ -33,43 +37,43 @@ Kirigami.ApplicationWindow {
     property bool checkingOnline: false
 
     // The rooms are built with WebRTC support (BUILD_CPLAY_WITH_WEBRTC); the MediaMTX relay
-    // additionally needs BUILD_CPLAY_WITH_MEDIA_MTX. Without them the models do not exist on app.
-    property bool roomsAvailable: !!app.vdoNinjaRoomsModel && !!app.vdoNinjaSlotsModel
-    property bool mediaMtxAvailable: !!app.mediaMtxServersModel && !!app.mediaMtxModel
+    // additionally needs BUILD_CPLAY_WITH_MEDIA_MTX. Without them the models do not exist on CPlay.
+    property bool roomsAvailable: !!CPlay.vdoNinjaRoomsModel && !!CPlay.vdoNinjaSlotsModel
+    property bool mediaMtxAvailable: !!CPlay.mediaMtxServersModel && !!CPlay.mediaMtxModel
     property bool selectedIsMediaMtx: transportCombo.currentIndex === 1
 
     onVisibilityChanged: {
         if (visible && root.roomsAvailable) {
-            x = window.x + (window.width - width) / 2;
-            y = Math.max(window.y, window.y + (window.height - height) / 2);
+            x = root.hostWindow.x + (root.hostWindow.width - width) / 2;
+            y = Math.max(root.hostWindow.y, root.hostWindow.y + (root.hostWindow.height - height) / 2);
             if (root.mediaMtxAvailable)
-                app.mediaMtxServersModel.updateServersList();
-            app.vdoNinjaRoomsModel.updateRoomsList();
-            if (app.vdoNinjaRoomsModel.numberOfRooms > 0) {
+                CPlay.mediaMtxServersModel.updateServersList();
+            CPlay.vdoNinjaRoomsModel.updateRoomsList();
+            if (CPlay.vdoNinjaRoomsModel.numberOfRooms > 0) {
                 root.selectRoom(0);
             } else {
                 root.selectedRoomIndex = -1;
                 root.clearRoomFields();
-                app.vdoNinjaSlotsModel.setRoom(-1);
+                CPlay.vdoNinjaSlotsModel.setRoom(-1);
             }
         }
     }
 
     Connections {
-        target: root.mediaMtxAvailable ? app.mediaMtxModel : null
+        target: root.mediaMtxAvailable ? CPlay.mediaMtxModel : null
         function onStreamsListChanged() {
             if (!root.checkingOnline)
                 return;
             root.checkingOnline = false;
-            app.vdoNinjaSlotsModel.setOnlinePaths(app.mediaMtxModel.onlineStreamNames());
-            statusLabel.text = qsTr("%1 of %2 stream(s) live").arg(app.vdoNinjaSlotsModel.onlineCount).arg(app.vdoNinjaSlotsModel.numberOfStreams);
+            CPlay.vdoNinjaSlotsModel.setOnlinePaths(CPlay.mediaMtxModel.onlineStreamNames());
+            statusLabel.text = qsTr("%1 of %2 stream(s) live").arg(CPlay.vdoNinjaSlotsModel.onlineCount).arg(CPlay.vdoNinjaSlotsModel.numberOfStreams);
             statusLabel.color = "green";
         }
         function onResponseChanged() {
-            if (root.checkingOnline && app.mediaMtxModel.lastError !== "") {
+            if (root.checkingOnline && CPlay.mediaMtxModel.lastError !== "") {
                 root.checkingOnline = false;
-                app.vdoNinjaSlotsModel.clearOnline();
-                statusLabel.text = qsTr("Error: ") + app.mediaMtxModel.lastError;
+                CPlay.vdoNinjaSlotsModel.clearOnline();
+                statusLabel.text = qsTr("Error: ") + CPlay.mediaMtxModel.lastError;
                 statusLabel.color = "red";
             }
         }
@@ -99,9 +103,9 @@ Kirigami.ApplicationWindow {
     }
 
     function loadRoom(index) {
-        if (index < 0 || index >= app.vdoNinjaRoomsModel.numberOfRooms)
+        if (index < 0 || index >= CPlay.vdoNinjaRoomsModel.numberOfRooms)
             return;
-        var r = app.vdoNinjaRoomsModel.roomAt(index);
+        var r = CPlay.vdoNinjaRoomsModel.roomAt(index);
         roomName.text = r.name;
         roomTitle.text = r.title;
         roomOrg.text = r.org;
@@ -143,8 +147,8 @@ Kirigami.ApplicationWindow {
     function mediaMtxServerIndex(name) {
         if (!root.mediaMtxAvailable || name === "")
             return -1;
-        for (var i = 0; i < app.mediaMtxServersModel.numberOfServers; i++) {
-            if (app.mediaMtxServersModel.serverAt(i).name === name)
+        for (let i = 0; i < CPlay.mediaMtxServersModel.numberOfServers; i++) {
+            if (CPlay.mediaMtxServersModel.serverAt(i).name === name)
                 return i;
         }
         return -1;
@@ -153,13 +157,13 @@ Kirigami.ApplicationWindow {
     // WebRTC base URL of the room's MediaMTX server as C-Play reaches it (usually the LAN address,
     // while callers publish to the public host). Empty for direct rooms.
     function mediaMtxWhepBase(index) {
-        var r = app.vdoNinjaRoomsModel.roomAt(index);
+        var r = CPlay.vdoNinjaRoomsModel.roomAt(index);
         if (r.transport !== "mediamtx")
             return "";
         var serverIndex = root.mediaMtxServerIndex(r.mediaMtxServer);
         if (serverIndex < 0)
             return "";
-        var s = app.mediaMtxServersModel.serverAt(serverIndex);
+        var s = CPlay.mediaMtxServersModel.serverAt(serverIndex);
         return s.webrtcScheme + "://" + s.host + ":" + s.webrtcPort;
     }
 
@@ -167,11 +171,11 @@ Kirigami.ApplicationWindow {
         root.selectedStreamIndex = -1;
         layerTitleField.text = "";
         if (root.selectedRoomIndex < 0) {
-            app.vdoNinjaSlotsModel.setRoom(-1);
+            CPlay.vdoNinjaSlotsModel.setRoom(-1);
             return;
         }
-        app.vdoNinjaSlotsModel.setRoom(root.selectedRoomIndex, root.mediaMtxWhepBase(root.selectedRoomIndex));
-        if (app.vdoNinjaRoomsModel.roomAt(root.selectedRoomIndex).transport === "mediamtx") {
+        CPlay.vdoNinjaSlotsModel.setRoom(root.selectedRoomIndex, root.mediaMtxWhepBase(root.selectedRoomIndex));
+        if (CPlay.vdoNinjaRoomsModel.roomAt(root.selectedRoomIndex).transport === "mediamtx") {
             statusLabel.text = "";
             root.checkOnline();
         } else {
@@ -181,21 +185,21 @@ Kirigami.ApplicationWindow {
     }
 
     function checkOnline() {
-        if (!root.mediaMtxAvailable || root.selectedRoomIndex < 0 || app.mediaMtxModel.refreshInProgress)
+        if (!root.mediaMtxAvailable || root.selectedRoomIndex < 0 || CPlay.mediaMtxModel.refreshInProgress)
             return;
-        var serverIndex = root.mediaMtxServerIndex(app.vdoNinjaRoomsModel.roomAt(root.selectedRoomIndex).mediaMtxServer);
+        var serverIndex = root.mediaMtxServerIndex(CPlay.vdoNinjaRoomsModel.roomAt(root.selectedRoomIndex).mediaMtxServer);
         if (serverIndex < 0) {
             statusLabel.text = qsTr("Select the MediaMTX server C-Play pulls the streams from");
             statusLabel.color = "orange";
             return;
         }
         root.checkingOnline = true;
-        app.mediaMtxModel.refresh(serverIndex);
+        CPlay.mediaMtxModel.refresh(serverIndex);
     }
 
     function webRtcLayerType() {
-        var m = app.slides.selected.layersTypeModel;
-        for (var i = 0; i < m.rowCount(); i++) {
+        var m = CPlay.slides.selected.layersTypeModel;
+        for (let i = 0; i < m.rowCount(); i++) {
             if (m.data(m.index(i, 0), Qt.UserRole) === "WebRTC")
                 return i + 1;
         }
@@ -207,20 +211,20 @@ Kirigami.ApplicationWindow {
         var layerType = root.webRtcLayerType();
         if (layerType < 0 || whepUrl === "")
             return false;
-        layerView.layerItem.layerIdx = app.slides.selected.addLayer(title, layerType, whepUrl,
+        root.hostWindow.layerEditor.layerItem.layerIdx = CPlay.slides.selected.addLayer(title, layerType, whepUrl,
             PresentationSettings.defaultStereoModeForLayers, PresentationSettings.defaultGridModeForLayers);
-        if (layerView.layerItem.layerIdx < 0)
+        if (root.hostWindow.layerEditor.layerItem.layerIdx < 0)
             return false;
         // A MediaMTX relay with authentication: attach its HTTP Basic auth to the layer, like the
         // MediaMTX editor does. Direct whep.vdo.ninja endpoints need no credentials.
-        var r = app.vdoNinjaRoomsModel.roomAt(root.selectedRoomIndex);
+        var r = CPlay.vdoNinjaRoomsModel.roomAt(root.selectedRoomIndex);
         if (r.transport === "mediamtx") {
-            var serverIndex = root.mediaMtxServerIndex(r.mediaMtxServer);
+            let serverIndex = root.mediaMtxServerIndex(r.mediaMtxServer);
             if (serverIndex >= 0) {
-                var creds = app.mediaMtxServersModel.authCredentials(serverIndex);
+                let creds = CPlay.mediaMtxServersModel.authCredentials(serverIndex);
                 if (creds.username !== "") {
-                    layerView.layerItem.layerWhepAuthUsername = creds.username;
-                    layerView.layerItem.layerWhepAuthPassword = creds.password;
+                    root.hostWindow.layerEditor.layerItem.layerWhepAuthUsername = creds.username;
+                    root.hostWindow.layerEditor.layerItem.layerWhepAuthPassword = creds.password;
                 }
             }
         }
@@ -233,7 +237,7 @@ Kirigami.ApplicationWindow {
             statusLabel.color = "orange";
             return;
         }
-        app.copyToClipboard(text);
+        CPlay.copyToClipboard(text);
         statusLabel.text = qsTr("%1 copied to clipboard").arg(what);
         statusLabel.color = "green";
     }
@@ -258,8 +262,8 @@ Kirigami.ApplicationWindow {
 
             Rectangle {
                 color: Kirigami.Theme.alternateBackgroundColor
-                height: 1
-                width: Kirigami.Units.gridUnit
+                Layout.preferredHeight: 1
+                Layout.preferredWidth: Kirigami.Units.gridUnit
             }
             Kirigami.Heading {
                 text: qsTr("Arena Rooms")
@@ -267,7 +271,7 @@ Kirigami.ApplicationWindow {
             Rectangle {
                 Layout.fillWidth: true
                 color: Kirigami.Theme.alternateBackgroundColor
-                height: 1
+                Layout.preferredHeight: 1
             }
         }
 
@@ -288,17 +292,17 @@ Kirigami.ApplicationWindow {
                     ToolTip.visible: hovered
                     ToolTip.text: qsTr("Move up")
                     onClicked: {
-                        app.vdoNinjaRoomsModel.moveRoom(root.selectedRoomIndex, root.selectedRoomIndex - 1);
+                        CPlay.vdoNinjaRoomsModel.moveRoom(root.selectedRoomIndex, root.selectedRoomIndex - 1);
                         root.selectRoom(root.selectedRoomIndex - 1);
                     }
                 }
                 ToolButton {
                     icon.name: "go-down"
-                    enabled: root.roomsAvailable && root.selectedRoomIndex >= 0 && root.selectedRoomIndex < app.vdoNinjaRoomsModel.numberOfRooms - 1
+                    enabled: root.roomsAvailable && root.selectedRoomIndex >= 0 && root.selectedRoomIndex < CPlay.vdoNinjaRoomsModel.numberOfRooms - 1
                     ToolTip.visible: hovered
                     ToolTip.text: qsTr("Move down")
                     onClicked: {
-                        app.vdoNinjaRoomsModel.moveRoom(root.selectedRoomIndex, root.selectedRoomIndex + 1);
+                        CPlay.vdoNinjaRoomsModel.moveRoom(root.selectedRoomIndex, root.selectedRoomIndex + 1);
                         root.selectRoom(root.selectedRoomIndex + 1);
                     }
                 }
@@ -309,33 +313,36 @@ Kirigami.ApplicationWindow {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 clip: true
-                model: root.roomsAvailable ? app.vdoNinjaRoomsModel : null
+                model: root.roomsAvailable ? CPlay.vdoNinjaRoomsModel : null
                 currentIndex: root.selectedRoomIndex
 
                 delegate: ItemDelegate {
+                    id: roomRow
+                    required property var model
+                    required property int index
                     width: roomsList.width
-                    highlighted: index === root.selectedRoomIndex
+                    highlighted: roomRow.index === root.selectedRoomIndex
                     contentItem: RowLayout {
                         Label {
                             Layout.fillWidth: true
-                            text: model.name
+                            text: roomRow.model.name
                             elide: Text.ElideRight
-                            color: model.enabled ? Kirigami.Theme.textColor : Kirigami.Theme.disabledTextColor
+                            color: roomRow.model.enabled ? Kirigami.Theme.textColor : Kirigami.Theme.disabledTextColor
                         }
                         Label {
-                            text: model.org + "/" + model.room
+                            text: roomRow.model.org + "/" + roomRow.model.room
                             color: Kirigami.Theme.disabledTextColor
                         }
                         Label {
-                            text: qsTr("%1 slots").arg(model.slots)
+                            text: qsTr("%1 slots").arg(roomRow.model.slots)
                             color: Kirigami.Theme.disabledTextColor
                         }
                         Label {
-                            text: model.transport === "mediamtx" ? qsTr("MediaMTX") + (model.mediaMtxServer !== "" ? " (" + model.mediaMtxServer + ")" : "") : qsTr("direct")
+                            text: roomRow.model.transport === "mediamtx" ? qsTr("MediaMTX") + (roomRow.model.mediaMtxServer !== "" ? " (" + roomRow.model.mediaMtxServer + ")" : "") : qsTr("direct")
                             color: Kirigami.Theme.disabledTextColor
                         }
                     }
-                    onClicked: root.selectRoom(index)
+                    onClicked: root.selectRoom(roomRow.index)
                 }
 
                 ScrollBar.vertical: ScrollBar {}
@@ -430,7 +437,7 @@ Kirigami.ApplicationWindow {
                 id: mediaMtxServerCombo
                 Layout.fillWidth: true
                 visible: root.selectedIsMediaMtx
-                model: root.mediaMtxAvailable ? app.mediaMtxServersModel : null
+                model: root.mediaMtxAvailable ? CPlay.mediaMtxServersModel : null
                 textRole: "name"
                 ToolTip.visible: hovered
                 ToolTip.text: qsTr("Server C-Play pulls the streams from (configured in Settings -> MediaMTX Streams)")
@@ -474,8 +481,8 @@ Kirigami.ApplicationWindow {
                 icon.name: "list-add"
                 enabled: roomName.text !== "" && roomOrg.text !== "" && roomRoom.text !== ""
                 onClicked: {
-                    app.vdoNinjaRoomsModel.addRoom(root.roomFromFields());
-                    root.selectRoom(app.vdoNinjaRoomsModel.numberOfRooms - 1);
+                    CPlay.vdoNinjaRoomsModel.addRoom(root.roomFromFields());
+                    root.selectRoom(CPlay.vdoNinjaRoomsModel.numberOfRooms - 1);
                 }
             }
             Button {
@@ -483,7 +490,7 @@ Kirigami.ApplicationWindow {
                 icon.name: "document-save"
                 enabled: root.selectedRoomIndex >= 0 && roomName.text !== "" && roomOrg.text !== "" && roomRoom.text !== ""
                 onClicked: {
-                    app.vdoNinjaRoomsModel.updateRoom(root.selectedRoomIndex, root.roomFromFields());
+                    CPlay.vdoNinjaRoomsModel.updateRoom(root.selectedRoomIndex, root.roomFromFields());
                     root.selectRoom(root.selectedRoomIndex);
                 }
             }
@@ -492,7 +499,7 @@ Kirigami.ApplicationWindow {
                 icon.name: "list-remove"
                 enabled: root.selectedRoomIndex >= 0
                 onClicked: {
-                    app.vdoNinjaRoomsModel.removeRoom(root.selectedRoomIndex);
+                    CPlay.vdoNinjaRoomsModel.removeRoom(root.selectedRoomIndex);
                     root.selectedRoomIndex = -1;
                     root.clearRoomFields();
                     root.rebuildSlots();
@@ -505,7 +512,7 @@ Kirigami.ApplicationWindow {
                 enabled: root.selectedRoomIndex >= 0
                 ToolTip.visible: hovered
                 ToolTip.text: qsTr("Arena-Call page listing all slots of this room, to share with the callers")
-                onClicked: root.copyText(app.vdoNinjaRoomsModel.inviteUrl(root.selectedRoomIndex, false), qsTr("Invite link"))
+                onClicked: root.copyText(CPlay.vdoNinjaRoomsModel.inviteUrl(root.selectedRoomIndex, false), qsTr("Invite link"))
             }
             Button {
                 text: qsTr("Operator Page")
@@ -513,7 +520,7 @@ Kirigami.ApplicationWindow {
                 enabled: root.selectedRoomIndex >= 0
                 ToolTip.visible: hovered
                 ToolTip.text: qsTr("Opens the Arena-Call operator page (director, return feed and WHEP endpoints) in the browser")
-                onClicked: root.openLink(app.vdoNinjaRoomsModel.inviteUrl(root.selectedRoomIndex, true))
+                onClicked: root.openLink(CPlay.vdoNinjaRoomsModel.inviteUrl(root.selectedRoomIndex, true))
             }
             Button {
                 text: qsTr("Director")
@@ -521,7 +528,7 @@ Kirigami.ApplicationWindow {
                 enabled: root.selectedRoomIndex >= 0
                 ToolTip.visible: hovered
                 ToolTip.text: qsTr("Opens the VDO.Ninja director view of the room in the browser, to mute, remove or talk to callers")
-                onClicked: root.openLink(app.vdoNinjaRoomsModel.directorUrl(root.selectedRoomIndex))
+                onClicked: root.openLink(CPlay.vdoNinjaRoomsModel.directorUrl(root.selectedRoomIndex))
             }
             Button {
                 text: qsTr("Return Feed")
@@ -529,7 +536,7 @@ Kirigami.ApplicationWindow {
                 enabled: root.selectedRoomIndex >= 0
                 ToolTip.visible: hovered
                 ToolTip.text: qsTr("Opens a screen share sender in the browser whose picture all callers see (e.g. the arena view)")
-                onClicked: root.openLink(app.vdoNinjaRoomsModel.returnFeedUrl(root.selectedRoomIndex))
+                onClicked: root.openLink(CPlay.vdoNinjaRoomsModel.returnFeedUrl(root.selectedRoomIndex))
             }
         }
 
@@ -538,8 +545,8 @@ Kirigami.ApplicationWindow {
 
             Rectangle {
                 color: Kirigami.Theme.alternateBackgroundColor
-                height: 1
-                width: Kirigami.Units.gridUnit
+                Layout.preferredHeight: 1
+                Layout.preferredWidth: Kirigami.Units.gridUnit
             }
             Kirigami.Heading {
                 level: 3
@@ -555,7 +562,7 @@ Kirigami.ApplicationWindow {
             Rectangle {
                 Layout.fillWidth: true
                 color: Kirigami.Theme.alternateBackgroundColor
-                height: 1
+                Layout.preferredHeight: 1
             }
             CheckBox {
                 id: autoRefreshCheckBox
@@ -566,10 +573,10 @@ Kirigami.ApplicationWindow {
                 ToolTip.text: qsTr("Polls the MediaMTX server every 5 seconds for live slot streams")
             }
             Button {
-                text: root.mediaMtxAvailable && app.mediaMtxModel.refreshInProgress ? qsTr("Checking...") : qsTr("Check Live")
+                text: root.mediaMtxAvailable && CPlay.mediaMtxModel.refreshInProgress ? qsTr("Checking...") : qsTr("Check Live")
                 icon.name: "view-refresh"
                 visible: root.selectedIsMediaMtx
-                enabled: root.selectedRoomIndex >= 0 && root.mediaMtxAvailable && !app.mediaMtxModel.refreshInProgress
+                enabled: root.selectedRoomIndex >= 0 && root.mediaMtxAvailable && !CPlay.mediaMtxModel.refreshInProgress
                 onClicked: root.checkOnline()
             }
         }
@@ -580,20 +587,23 @@ Kirigami.ApplicationWindow {
             Layout.fillHeight: true
             Layout.minimumHeight: 100
             clip: true
-            model: root.roomsAvailable ? app.vdoNinjaSlotsModel : null
+            model: root.roomsAvailable ? CPlay.vdoNinjaSlotsModel : null
             currentIndex: root.selectedStreamIndex
 
             delegate: ItemDelegate {
+                id: slotRow
+                required property var model
+                required property int index
                 width: streamsList.width
-                highlighted: index === root.selectedStreamIndex
+                highlighted: slotRow.index === root.selectedStreamIndex
                 contentItem: RowLayout {
                     Rectangle {
-                        width: 10
-                        height: 10
+                        Layout.preferredWidth: 10
+                        Layout.preferredHeight: 10
                         radius: 5
-                        color: model.online === 1 ? "green" : (model.online === 0 ? "red" : Kirigami.Theme.disabledTextColor)
+                        color: slotRow.model.online === 1 ? "green" : (slotRow.model.online === 0 ? "red" : Kirigami.Theme.disabledTextColor)
                         ToolTip.visible: dotMouse.containsMouse
-                        ToolTip.text: model.online === 1 ? qsTr("live") : (model.online === 0 ? qsTr("not published") : qsTr("unknown"))
+                        ToolTip.text: slotRow.model.online === 1 ? qsTr("live") : (slotRow.model.online === 0 ? qsTr("not published") : qsTr("unknown"))
                         MouseArea {
                             id: dotMouse
                             anchors.fill: parent
@@ -602,24 +612,24 @@ Kirigami.ApplicationWindow {
                     }
                     Label {
                         Layout.preferredWidth: 40
-                        text: model.slot
+                        text: slotRow.model.slot
                         font.bold: true
                     }
                     Label {
                         Layout.preferredWidth: 60
-                        text: model.kind
+                        text: slotRow.model.kind
                         color: Kirigami.Theme.disabledTextColor
                     }
                     Label {
                         Layout.fillWidth: true
-                        text: model.whepUrl !== "" ? model.whepUrl : qsTr("(select the MediaMTX server)")
+                        text: slotRow.model.whepUrl !== "" ? slotRow.model.whepUrl : qsTr("(select the MediaMTX server)")
                         color: Kirigami.Theme.disabledTextColor
                         elide: Text.ElideMiddle
                     }
                 }
                 onClicked: {
-                    root.selectedStreamIndex = index;
-                    layerTitleField.text = model.layerTitle;
+                    root.selectedStreamIndex = slotRow.index;
+                    layerTitleField.text = slotRow.model.layerTitle;
                 }
             }
 
@@ -661,15 +671,15 @@ Kirigami.ApplicationWindow {
                 ToolTip.text: qsTr("Personal Arena-Call link for the slot of the selected stream")
                 onClicked: {
                     var share = ["both", "camera", "screen"][callerShareCombo.currentIndex];
-                    root.copyText(app.vdoNinjaRoomsModel.callerUrl(root.selectedRoomIndex,
-                        app.vdoNinjaSlotsModel.rowAt(root.selectedStreamIndex).slot, share), qsTr("Caller link"));
+                    root.copyText(CPlay.vdoNinjaRoomsModel.callerUrl(root.selectedRoomIndex,
+                        CPlay.vdoNinjaSlotsModel.rowAt(root.selectedStreamIndex).slot, share), qsTr("Caller link"));
                 }
             }
             Button {
                 text: qsTr("Copy WHEP URL")
                 icon.name: "edit-copy"
                 enabled: root.selectedStreamIndex >= 0
-                onClicked: root.copyText(app.vdoNinjaSlotsModel.rowAt(root.selectedStreamIndex).whepUrl, qsTr("WHEP URL"))
+                onClicked: root.copyText(CPlay.vdoNinjaSlotsModel.rowAt(root.selectedStreamIndex).whepUrl, qsTr("WHEP URL"))
             }
         }
 
@@ -686,7 +696,7 @@ Kirigami.ApplicationWindow {
             Button {
                 text: qsTr("Add All As Layers")
                 icon.name: "layer-new"
-                enabled: root.selectedRoomIndex >= 0 && app.vdoNinjaSlotsModel.numberOfStreams > 0 && app.slides.selected.layersEnabled
+                enabled: root.selectedRoomIndex >= 0 && CPlay.vdoNinjaSlotsModel.numberOfStreams > 0 && CPlay.slides.selected.layersEnabled
                 ToolTip.visible: hovered
                 ToolTip.text: qsTr("Adds one WebRTC layer per slot stream to the selected slide. Layers of slots without a caller keep retrying until the caller joins.")
                 onClicked: {
@@ -697,14 +707,14 @@ Kirigami.ApplicationWindow {
                     }
                     var wanted = ["", "camera", "screen"][addAllKindCombo.currentIndex];
                     var added = 0;
-                    for (var i = 0; i < app.vdoNinjaSlotsModel.numberOfStreams; i++) {
-                        var row = app.vdoNinjaSlotsModel.rowAt(i);
+                    for (let i = 0; i < CPlay.vdoNinjaSlotsModel.numberOfStreams; i++) {
+                        let row = CPlay.vdoNinjaSlotsModel.rowAt(i);
                         if (wanted !== "" && row.kind !== wanted)
                             continue;
                         if (root.addStreamLayer(row.layerTitle, row.whepUrl))
                             added++;
                     }
-                    app.slides.updateSelectedSlide();
+                    CPlay.slides.updateSelectedSlide();
                     statusLabel.text = qsTr("%1 layer(s) added to the selected slide").arg(added);
                     statusLabel.color = added > 0 ? "green" : "red";
                 }
@@ -712,16 +722,16 @@ Kirigami.ApplicationWindow {
             Button {
                 text: qsTr("Add As Layer")
                 icon.name: "layer-new"
-                enabled: root.selectedStreamIndex >= 0 && layerTitleField.text !== "" && app.slides.selected.layersEnabled
+                enabled: root.selectedStreamIndex >= 0 && layerTitleField.text !== "" && CPlay.slides.selected.layersEnabled
                 onClicked: {
                     if (root.webRtcLayerType() < 0) {
                         statusLabel.text = qsTr("WebRTC layers are not available in this build");
                         statusLabel.color = "red";
                         return;
                     }
-                    var row = app.vdoNinjaSlotsModel.rowAt(root.selectedStreamIndex);
+                    var row = CPlay.vdoNinjaSlotsModel.rowAt(root.selectedStreamIndex);
                     if (root.addStreamLayer(layerTitleField.text, row.whepUrl)) {
-                        app.slides.updateSelectedSlide();
+                        CPlay.slides.updateSelectedSlide();
                         statusLabel.text = qsTr("Layer added to the selected slide");
                         statusLabel.color = "green";
                     } else {

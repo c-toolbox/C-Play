@@ -5,10 +5,11 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import Qt5Compat.GraphicalEffects
 
 import org.kde.kirigami as Kirigami
 import org.ctoolbox.cplay
@@ -16,12 +17,15 @@ import org.ctoolbox.cplay
 Rectangle {
     id: sectionsRoot
 
+    required property Main hostWindow
+    readonly property MpvVideo video: hostWindow.video
+
     property int bigFont: PlaylistSettings.bigFontFullscreen
     property alias mediaTitle: mediaTitle
     property string position: PlaylistSettings.position
     property int rowHeight: PlaylistSettings.rowHeight
     property alias scrollPositionTimer: scrollPositionTimer
-    property alias sectionsView: sectionsView
+    property alias sectionsView: sectionsViewItem
     property bool shouldBeVisible: true
     property var markedIndices: []
     // Row a Shift + click range starts from: the last row clicked without Shift.
@@ -32,14 +36,14 @@ Rectangle {
     // Rows marked with Ctrl + left click (one row) or Shift + left click (a range); remove acts on
     // these when any are marked. Returns true when the click marked rows instead of selecting one.
     function handleMarkClick(idx) {
-        const type = window.markClickType();
+        const type = sectionsRoot.hostWindow.markClickType();
         if (type === "toggle") {
-            markedIndices = window.toggleMarkedIndex(markedIndices, idx, sectionsView.currentIndex);
+            markedIndices = sectionsRoot.hostWindow.toggleMarkedIndex(markedIndices, idx, sectionsViewItem.currentIndex);
             markAnchor = idx;
             return true;
         }
         if (type === "range") {
-            markedIndices = window.markedRange(markAnchor >= 0 ? markAnchor : sectionsView.currentIndex, idx);
+            markedIndices = sectionsRoot.hostWindow.markedRange(markAnchor >= 0 ? markAnchor : sectionsViewItem.currentIndex, idx);
             return true;
         }
         clearMarked();
@@ -57,8 +61,8 @@ Rectangle {
     // Moves the marked sections (or else the selected one) one step up (dir -1) or down (dir 1).
     function moveMarked(dir) {
         movingMarked = true;
-        const moved = window.moveMarkedRows(markedIndices, sectionsView.currentIndex, sectionsView.count, dir,
-                                            r => dir < 0 ? mpv.playSectionsModel.moveSectionUp(r) : mpv.playSectionsModel.moveSectionDown(r));
+        const moved = sectionsRoot.hostWindow.moveMarkedRows(markedIndices, sectionsViewItem.currentIndex, sectionsViewItem.count, dir,
+                                            r => dir < 0 ? sectionsRoot.video.playSectionsModel.moveSectionUp(r) : sectionsRoot.video.playSectionsModel.moveSectionDown(r));
         movingMarked = false;
         if (markedIndices.length > 0) {
             markedIndices = moved;
@@ -67,9 +71,9 @@ Rectangle {
     }
     // Removes the marked sections, or the selected one when none are marked.
     function removeMarkedSections() {
-        const rows = window.rowsToRemove(markedIndices, sectionsView.currentIndex, sectionsView.count);
-        if (rows.length > 0 && mpv.playSectionsModel.removeSections(rows))
-            window.recordRemoval("sections");
+        const rows = sectionsRoot.hostWindow.rowsToRemove(markedIndices, sectionsViewItem.currentIndex, sectionsViewItem.count);
+        if (rows.length > 0 && sectionsRoot.video.playSectionsModel.removeSections(rows))
+            sectionsRoot.hostWindow.recordRemoval("sections");
         clearMarked();
         return rows.length > 0;
     }
@@ -81,9 +85,9 @@ Rectangle {
         return removeMarkedSections();
     }
 
-    visible: shouldBeVisible && !window.hideUI
+    visible: shouldBeVisible && !sectionsRoot.hostWindow.hideUI
     color: Kirigami.Theme.backgroundColor
-    height: mpv.height
+    height: sectionsRoot.video.height
     state: "hidden"
     width: {
         const w = Kirigami.Units.gridUnit * 15;
@@ -98,36 +102,30 @@ Rectangle {
             name: "hidden"
 
             PropertyChanges {
-                target: sectionsRoot
-                x: position === "right" ? parent.width : -width
+                sectionsRoot.x: sectionsRoot.position === "right" ? sectionsRoot.parent.width : -sectionsRoot.width
             }
             PropertyChanges {
-                target: sectionsRoot
-                shouldBeVisible: false
+                sectionsRoot.shouldBeVisible: false
             }
         },
         State {
             name: "visible-without-partner"
 
             PropertyChanges {
-                target: sectionsRoot
-                x: position === "right" ? parent.width - sectionsRoot.width : 0
+                sectionsRoot.x: sectionsRoot.position === "right" ? sectionsRoot.parent.width - sectionsRoot.width : 0
             }
             PropertyChanges {
-                target: sectionsRoot
-                shouldBeVisible: true
+                sectionsRoot.shouldBeVisible: true
             }
         },
         State {
             name: "visible-with-partner"
 
             PropertyChanges {
-                target: sectionsRoot
-                x: position === "right" ? parent.width - sectionsRoot.width : sectionsRoot.width
+                sectionsRoot.x: sectionsRoot.position === "right" ? sectionsRoot.parent.width - sectionsRoot.width : sectionsRoot.width
             }
             PropertyChanges {
-                target: sectionsRoot
-                shouldBeVisible: true
+                sectionsRoot.shouldBeVisible: true
             }
         }
     ]
@@ -244,15 +242,15 @@ Rectangle {
 
             Connections {
                 function onCurrentEditItemChanged() {
-                    addSectionsFrame.enabled = !mpv.playSectionsModel.isEmpty();
+                    addSectionsFrame.enabled = !sectionsRoot.video.playSectionsModel.isEmpty();
                 }
 
-                target: mpv.playSectionsModel
+                target: sectionsRoot.video.playSectionsModel
             }
             GridLayout {
                 id: sectionBuilder
 
-                Layout.preferredWidth: parent.width
+                Layout.fillWidth: true
                 columns: 3
                 rowSpacing: 1
 
@@ -300,7 +298,7 @@ Rectangle {
                     text: "Copy current time"
 
                     onClicked: {
-                        startTimeTextField.text = app.formatTime(mpv.position);
+                        startTimeTextField.text = CPlay.formatTime(sectionsRoot.video.position);
                     }
                 }
                 Label {
@@ -332,7 +330,7 @@ Rectangle {
                     text: "Copy current time"
 
                     onClicked: {
-                        endTimeTextField.text = app.formatTime(mpv.position);
+                        endTimeTextField.text = CPlay.formatTime(sectionsRoot.video.position);
                     }
                 }
                 Label {
@@ -383,7 +381,7 @@ Rectangle {
                         icon.name: "list-add"
 
                         onClicked: {
-                            mpv.playSectionsModel.addSection(sectionTitle.text, startTimeTextField.text, endTimeTextField.text, eosComboBox.currentIndex);
+                            sectionsRoot.video.playSectionsModel.addSection(sectionTitle.text, startTimeTextField.text, endTimeTextField.text, eosComboBox.currentIndex);
                         }
 
                         ToolTip {
@@ -394,18 +392,18 @@ Rectangle {
                         icon.name: "list-remove"
 
                         onClicked: {
-                            removeMarkedSections();
+                            sectionsRoot.removeMarkedSections();
                         }
 
                         ToolTip {
-                            text: markedIndices.length > 0 ? qsTr("Remove the %1 marked sections").arg(markedIndices.length) : qsTr("Remove selected section")
+                            text: sectionsRoot.markedIndices.length > 0 ? qsTr("Remove the %1 marked sections").arg(sectionsRoot.markedIndices.length) : qsTr("Remove selected section")
                         }
                     }
                     Button {
                         icon.name: "edit-paste-in-place"
 
                         onClicked: {
-                            mpv.playSectionsModel.replaceSection(sectionsView.currentIndex, sectionTitle.text, startTimeTextField.text, endTimeTextField.text, eosComboBox.currentIndex);
+                            sectionsRoot.video.playSectionsModel.replaceSection(sectionsViewItem.currentIndex, sectionTitle.text, startTimeTextField.text, endTimeTextField.text, eosComboBox.currentIndex);
                         }
 
                         ToolTip {
@@ -416,10 +414,10 @@ Rectangle {
                         icon.name: "edit-entry"
 
                         onClicked: {
-                            sectionTitle.text = mpv.playSectionsModel.sectionTitle(sectionsView.currentIndex);
-                            startTimeTextField.text = app.formatTime(mpv.playSectionsModel.sectionStartTime(sectionsView.currentIndex));
-                            endTimeTextField.text = app.formatTime(mpv.playSectionsModel.sectionEndTime(sectionsView.currentIndex));
-                            eosComboBox.currentIndex = mpv.playSectionsModel.sectionEOSMode(sectionsView.currentIndex);
+                            sectionTitle.text = sectionsRoot.video.playSectionsModel.sectionTitle(sectionsViewItem.currentIndex);
+                            startTimeTextField.text = CPlay.formatTime(sectionsRoot.video.playSectionsModel.sectionStartTime(sectionsViewItem.currentIndex));
+                            endTimeTextField.text = CPlay.formatTime(sectionsRoot.video.playSectionsModel.sectionEndTime(sectionsViewItem.currentIndex));
+                            eosComboBox.currentIndex = sectionsRoot.video.playSectionsModel.sectionEOSMode(sectionsViewItem.currentIndex);
                         }
 
                         ToolTip {
@@ -430,29 +428,29 @@ Rectangle {
                         icon.name: "pan-up-symbolic"
 
                         onClicked: {
-                            moveMarked(-1);
+                            sectionsRoot.moveMarked(-1);
                         }
 
                         ToolTip {
-                            text: markedIndices.length > 0 ? qsTr("Move the %1 marked sections upwards").arg(markedIndices.length) : qsTr("Move selected section upwards")
+                            text: sectionsRoot.markedIndices.length > 0 ? qsTr("Move the %1 marked sections upwards").arg(sectionsRoot.markedIndices.length) : qsTr("Move selected section upwards")
                         }
                     }
                     Button {
                         icon.name: "pan-down-symbolic"
 
                         onClicked: {
-                            moveMarked(1);
+                            sectionsRoot.moveMarked(1);
                         }
 
                         ToolTip {
-                            text: markedIndices.length > 0 ? qsTr("Move the %1 marked sections downwards").arg(markedIndices.length) : qsTr("Move selected section downwards")
+                            text: sectionsRoot.markedIndices.length > 0 ? qsTr("Move the %1 marked sections downwards").arg(sectionsRoot.markedIndices.length) : qsTr("Move selected section downwards")
                         }
                     }
                     Button {
                         icon.name: "edit-reset"
 
                         onClicked: {
-                            mpv.loadSection(-1);
+                            sectionsRoot.video.loadSection(-1);
                         }
 
                         ToolTip {
@@ -470,26 +468,26 @@ Rectangle {
         RowLayout {
             Rectangle {
                 color: Kirigami.Theme.alternateBackgroundColor
-                height: 1
-                width: Kirigami.Units.gridUnit + 5
+                Layout.preferredHeight: 1
+                Layout.preferredWidth: Kirigami.Units.gridUnit + 5
             }
             ToolButton {
                 id: unloadSection
                 focusPolicy: Qt.NoFocus
-                hoverEnabled: sectionsView.currentIndex !== -1
+                hoverEnabled: sectionsViewItem.currentIndex !== -1
                 icon.height: 24
-                icon.name: sectionsView.currentIndex !== -1 ? "drive-partition-symbolic" : "drive-multipartition-symbolic"
-                icon.color: sectionsView.currentIndex !== -1 ? "lime" : "red"
+                icon.name: sectionsViewItem.currentIndex !== -1 ? "drive-partition-symbolic" : "drive-multipartition-symbolic"
+                icon.color: sectionsViewItem.currentIndex !== -1 ? "lime" : "red"
                 text: ""
 
                 onClicked: {
-                    if(sectionsView.currentIndex !== -1) {
-                        mpv.loadSection(-1);
+                    if(sectionsViewItem.currentIndex !== -1) {
+                        sectionsRoot.video.loadSection(-1);
                     }
                 }
 
                 ToolTip {
-                    text: sectionsView.currentIndex !== -1 ? "Unload current selected section. Will not impact current playback." : ""
+                    text: sectionsViewItem.currentIndex !== -1 ? "Unload current selected section. Will not impact current playback." : ""
                 }
             }
             Label {
@@ -501,13 +499,13 @@ Rectangle {
             Rectangle {
                 Layout.fillWidth: true
                 color: Kirigami.Theme.alternateBackgroundColor
-                height: 1
-                width: Kirigami.Units.gridUnit + 10
+                Layout.preferredHeight: 1
+                Layout.preferredWidth: Kirigami.Units.gridUnit + 10
             }
             ToolButton {
                 id: saveAsCPlayFileActionButton
 
-                action: actions.saveAsCPlayFileAction
+                action: sectionsRoot.hostWindow.playerActions.saveAsCPlayFileAction
                 enabled: false
                 focusPolicy: Qt.NoFocus
                 display: AbstractButton.IconOnly
@@ -520,35 +518,35 @@ Rectangle {
     }
     Connections {
         function onFileLoaded() {
-            sectionsView.currentIndex = -1;
+            sectionsViewItem.currentIndex = -1;
         }
         function onRewind() {
-            mpv.loadSection(-1);
-            sectionsView.currentIndex = -1;
+            sectionsRoot.video.loadSection(-1);
+            sectionsViewItem.currentIndex = -1;
         }
         function onSectionLoaded(index) {
-            sectionsView.currentIndex = index;
+            sectionsViewItem.currentIndex = index;
         }
 
-        target: mpv
+        target: sectionsRoot.hostWindow.video
     }
     // Marks are plain row indices, so any change to the rows drops them.
     // Added or moved rows are scrolled into view so it is clear where they ended up.
     Connections {
         function onRowsInserted(parent, first, last) {
-            clearMarked();
-            window.scrollToRowsLater(sectionsView, first, last);
+            sectionsRoot.clearMarked();
+            sectionsRoot.hostWindow.scrollToRowsLater(sectionsViewItem, first, last);
         }
-        function onRowsRemoved() { clearMarked(); }
+        function onRowsRemoved() { sectionsRoot.clearMarked(); }
         function onRowsMoved(parent, start, end, destination, row) {
-            if (!movingMarked)
-                clearMarked();
-            const first = window.movedRowsTarget(start, end, row);
-            window.scrollToRowsLater(sectionsView, first, first + end - start);
+            if (!sectionsRoot.movingMarked)
+                sectionsRoot.clearMarked();
+            const first = sectionsRoot.hostWindow.movedRowsTarget(start, end, row);
+            sectionsRoot.hostWindow.scrollToRowsLater(sectionsViewItem, first, first + end - start);
         }
-        function onModelReset() { clearMarked(); }
+        function onModelReset() { sectionsRoot.clearMarked(); }
 
-        target: sectionsView.model
+        target: sectionsViewItem.model
     }
     ScrollView {
         id: sectionsScrollView
@@ -560,10 +558,10 @@ Rectangle {
         z: 20
 
         ListView {
-            id: sectionsView
+            id: sectionsViewItem
 
             delegate: playSectionsItemCompact
-            model: mpv.playSectionsModel
+            model: sectionsRoot.video.playSectionsModel
             spacing: 1
         }
     }
@@ -571,13 +569,16 @@ Rectangle {
         id: playSectionsItemCompact
 
         PlaySectionsItemCompact {
-            highlighted: sectionsRoot.markedIndices.length > 0 ? sectionsRoot.isMarked(index) : sectionsView.currentIndex === index
+            id: rowDelegate
+            panel: sectionsRoot
+            highlighted: rowDelegate.index >= 0 && (sectionsRoot.markedIndices.length > 0
+                         ? sectionsRoot.isMarked(rowDelegate.index) : sectionsViewItem.currentIndex === rowDelegate.index)
 
             onClicked: {
-                window.removeShortcutTarget = "section";
-                if (sectionsRoot.handleMarkClick(index))
+                sectionsRoot.hostWindow.removeShortcutTarget = "section";
+                if (sectionsRoot.handleMarkClick(rowDelegate.index))
                     return;
-                sectionsView.currentIndex = index;
+                sectionsViewItem.currentIndex = rowDelegate.index;
             }
         }
     }

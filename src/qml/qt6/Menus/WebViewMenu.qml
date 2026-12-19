@@ -5,6 +5,8 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Controls
 import org.ctoolbox.cplay
@@ -20,14 +22,14 @@ Menu {
     property string view: "presenter"
     // Loader of the PresenterWindow that shows the view (WEBVIEW_SUPPORT).
     property var windowLoader
-    readonly property bool serverRunning: playerController.presenter.serverRunning
+    readonly property bool serverRunning: CPlay.player.presenter.serverRunning
     // The screen the view is open on, in the PresenterWindow or a browser app window; -1 when
     // it is not open there (views opened in the default browser are not tracked).
     readonly property int openScreen: {
         const window = windowLoader ? windowLoader.item : null;
         if (window && window.screenIndex >= 0)
             return window.screenIndex;
-        const browserScreen = playerController.presenter.browserViews[view];
+        const browserScreen = CPlay.player.presenter.browserViews[view];
         return browserScreen === undefined ? -1 : browserScreen;
     }
     readonly property bool isOpen: openScreen >= 0
@@ -46,25 +48,28 @@ Menu {
     function closeView() {
         if (windowLoader && windowLoader.item)
             windowLoader.item.close();
-        playerController.presenter.closeInBrowser(view);
+        CPlay.player.presenter.closeInBrowser(view);
     }
 
     Instantiator {
-        model: Qt.application.screens
+        model: Application.screens
 
         delegate: MenuItem {
+            id: screenItem
+            required property var modelData
+            required property int index
             enabled: root.serverRunning
             checkable: true
-            checked: root.openScreen === index
-            text: qsTr("Open on %1 (%2x%3)").arg(modelData.name).arg(modelData.width).arg(modelData.height)
+            checked: root.openScreen === screenItem.index
+            text: qsTr("Open on %1 (%2x%3)").arg(screenItem.modelData.name).arg(screenItem.modelData.width).arg(screenItem.modelData.height)
 
             onTriggered: {
-                if (WEBVIEW_SUPPORT)
-                    root.windowLoader.item.openOn(index);
+                if (CPlay.hasWebView)
+                    root.windowLoader.item.openOn(screenItem.index);
                 else
-                    playerController.presenter.openInBrowser(index, root.view);
+                    CPlay.player.presenter.openInBrowser(screenItem.index, root.view);
                 // Clicking toggles checked, which would break the binding.
-                checked = Qt.binding(() => root.openScreen === index);
+                checked = Qt.binding(() => root.openScreen === screenItem.index);
             }
         }
 
@@ -82,7 +87,7 @@ Menu {
         enabled: root.serverRunning
         text: qsTr("Open in default browser")
 
-        onTriggered: Qt.openUrlExternally(playerController.presenter.localUrlOf(root.view))
+        onTriggered: Qt.openUrlExternally(CPlay.player.presenter.localUrlOf(root.view))
     }
     Menu {
         id: addressMenu
@@ -91,12 +96,14 @@ Menu {
         title: qsTr("Copy address for other devices")
 
         Instantiator {
-            model: root.visible ? playerController.presenter.networkUrls(root.view) : []
+            model: root.visible ? CPlay.player.presenter.networkUrls(root.view) : []
 
             delegate: MenuItem {
-                text: modelData
+                id: deviceItem
+                required property var modelData
+                text: deviceItem.modelData
 
-                onTriggered: app.copyToClipboard(modelData)
+                onTriggered: CPlay.copyToClipboard(deviceItem.modelData)
             }
 
             onObjectAdded: function(index, object) { addressMenu.insertItem(index, object) }
@@ -128,18 +135,21 @@ Menu {
                 model: root.canvases
 
                 delegate: MenuItem {
+                    id: browserItem
+                    required property var modelData
+                    required property int index
                     checkable: true
-                    checked: PresentationSettings.layerViewCanvas === index
-                    text: modelData.text
-                    ToolTip.text: modelData.tip
+                    checked: PresentationSettings.layerViewCanvas === browserItem.index
+                    text: browserItem.modelData.text
+                    ToolTip.text: browserItem.modelData.tip
                     ToolTip.visible: hovered
                     ToolTip.delay: 500
 
                     onTriggered: {
-                        PresentationSettings.layerViewCanvas = index;
+                        PresentationSettings.layerViewCanvas = browserItem.index;
                         PresentationSettings.save();
                         // Clicking toggles checked, which would break the binding.
-                        checked = Qt.binding(() => PresentationSettings.layerViewCanvas === index);
+                        checked = Qt.binding(() => PresentationSettings.layerViewCanvas === browserItem.index);
                     }
                 }
 

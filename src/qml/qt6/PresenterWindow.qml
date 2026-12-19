@@ -5,6 +5,7 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+import org.ctoolbox.cplay
 import QtQuick
 import QtQuick.Window
 import QtQuick.Controls
@@ -34,7 +35,7 @@ Window {
     height: 800
 
     function openOn(screenIndex) {
-        const screens = Qt.application.screens;
+        const screens = Application.screens;
         root.openedScreenIndex = Math.max(0, Math.min(screenIndex, screens.length - 1));
         const target = screens[root.openedScreenIndex];
         // Leave fullscreen first, so the window can move to the other screen.
@@ -46,11 +47,15 @@ Window {
         root.raise();
         root.requestActivate();
         if (webViewLoader.item)
-            webViewLoader.item.reload();
+            root.reloadRequested();
     }
 
-    onClosing: webViewLoader.active = false
-    onVisibleChanged: if (visible) webViewLoader.active = true
+    signal reloadRequested()
+    onClosing: webViewLoader.source = ""
+    onVisibleChanged: {
+        if (visible && CPlay.hasWebView && !webViewLoader.item)
+            webViewLoader.setSource("PresenterWebView.qml", { presenter: root });
+    }
 
     Shortcut {
         sequence: "F11"
@@ -65,14 +70,7 @@ Window {
         id: webViewLoader
 
         anchors.fill: parent
-        active: false
-        visible: WEBVIEW_SUPPORT && playerController.presenter.serverRunning
-        source: WEBVIEW_SUPPORT ? Qt.resolvedUrl("PresenterWebView.qml") : ""
-
-        onLoaded: {
-            item.url = playerController.presenter.localUrlOf(root.view) + "?host=cplay";
-            item.closeRequested.connect(root.close);
-        }
+        visible: CPlay.hasWebView && CPlay.player.presenter.serverRunning
     }
 
     ColumnLayout {
@@ -83,16 +81,16 @@ Window {
         Label {
             Layout.alignment: Qt.AlignHCenter
             color: "white"
-            text: !playerController.presenter.serverRunning
+            text: !CPlay.player.presenter.serverRunning
                   ? qsTr("This view needs the HTTP server. Set \"run\" to \"yes\" in data/http-server-conf.json and restart C-Play.")
                   : qsTr("This C-Play is built without Qt WebView.")
         }
         Button {
             Layout.alignment: Qt.AlignHCenter
-            visible: playerController.presenter.serverRunning
+            visible: CPlay.player.presenter.serverRunning
             text: qsTr("Open in browser window")
             onClicked: {
-                playerController.presenter.openInBrowser(Qt.application.screens.indexOf(root.screen), root.view);
+                CPlay.player.presenter.openInBrowser(Application.screens.indexOf(root.screen), root.view);
                 root.close();
             }
         }

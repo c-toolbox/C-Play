@@ -24,6 +24,8 @@ import org.ctoolbox.cplay
 Pane {
     id: root
 
+    required property Main hostWindow
+
     // Set by expect() and cleared once the load succeeded or failed, so loads that the
     // user did not start (end of file continue, sections, ...) show no notice.
     property string expectedFileName: ""
@@ -33,13 +35,13 @@ Pane {
     property bool opened: false
     property bool failed: false
     property string fileName: ""
-    readonly property bool visibilityIsZero: mpv.visibility === 0
+    readonly property bool visibilityIsZero: root.hostWindow.video.visibility === 0
 
     // Node state of the current main video load. nodesLoadCount is 0 when no node is
     // connected or the file is not synced to the nodes; the node rows are hidden then.
-    readonly property bool hasNodes: mpv.nodesLoadCount > 0
-    readonly property bool nodesWaiting: hasNodes && mpv.nodesLoadWaiting.length > 0 && !mpv.nodesLoadTimedOut
-    readonly property bool nodesProblem: hasNodes && (mpv.nodesLoadFailed.length > 0 || mpv.nodesLoadTimedOut)
+    readonly property bool hasNodes: root.hostWindow.video.nodesLoadCount > 0
+    readonly property bool nodesWaiting: hasNodes && root.hostWindow.video.nodesLoadWaiting.length > 0 && !root.hostWindow.video.nodesLoadTimedOut
+    readonly property bool nodesProblem: hasNodes && (root.hostWindow.video.nodesLoadFailed.length > 0 || root.hostWindow.video.nodesLoadTimedOut)
     readonly property bool keepOpen: (!failed && visibilityIsZero) || nodesWaiting || nodesProblem
 
     // path can be a url (file dialogs, drag and drop) or a string; it is passed on as a
@@ -48,19 +50,19 @@ Pane {
         if (!UserInterfaceSettings.showLoadNotice)
             return;
         const pathString = String(path);
-        expectedFileName = playerController.returnFileName(pathString);
+        expectedFileName = CPlay.player.returnFileName(pathString);
         expecting = true;
     }
 
     function expectPlaylistItem(index) {
         if (!UserInterfaceSettings.showLoadNotice)
             return;
-        expectedFileName = mpv.playlistModel.mediaTitle(index);
+        expectedFileName = root.hostWindow.video.playlistModel.mediaTitle(index);
         expecting = true;
     }
 
     function show(loadFailed) {
-        fileName = (!loadFailed && mpv.mediaTitle !== "") ? mpv.mediaTitle : expectedFileName;
+        fileName = (!loadFailed && root.hostWindow.video.mediaTitle !== "") ? root.hostWindow.video.mediaTitle : expectedFileName;
         expectedFileName = "";
         expecting = false;
         failed = loadFailed;
@@ -68,7 +70,7 @@ Pane {
         hideTimer.restart();
     }
 
-    visible: opened && UserInterfaceSettings.showLoadNotice && !window.isFullScreenMode
+    visible: opened && UserInterfaceSettings.showLoadNotice && !root.hostWindow.isFullScreenMode
     z: 100   // above the video / 3D view
     padding: Kirigami.Units.largeSpacing
 
@@ -92,7 +94,7 @@ Pane {
                 root.show(true);
         }
 
-        target: mpv
+        target: root.hostWindow.video
     }
 
     // Hides the notice after a while, but not while there is still something to act on.
@@ -128,7 +130,7 @@ Pane {
             spacing: Kirigami.Units.smallSpacing
 
             Label {
-                Layout.maximumWidth: mpv.width * 0.6
+                Layout.maximumWidth: root.hostWindow.video.width * 0.6
                 elide: Text.ElideMiddle
                 font.bold: true
                 text: root.failed ? qsTr("Could not load: %1").arg(root.fileName)
@@ -138,8 +140,8 @@ Pane {
                 visible: !root.failed
                 text: {
                     // A playlist item can start playing on its own (auto play).
-                    const state = mpv.pause ? qsTr("Paused, the first frame may be black.") : qsTr("Playing.");
-                    return mpv.duration > 0 ? qsTr("Duration %1. %2").arg(app.formatTime(mpv.duration)).arg(state)
+                    const state = root.hostWindow.video.pause ? qsTr("Paused, the first frame may be black.") : qsTr("Playing.");
+                    return root.hostWindow.video.duration > 0 ? qsTr("Duration %1. %2").arg(CPlay.formatTime(root.hostWindow.video.duration)).arg(state)
                                             : state;
                 }
             }
@@ -160,19 +162,19 @@ Pane {
                     Layout.preferredHeight: Kirigami.Units.iconSizes.small
                 }
                 Label {
-                    Layout.maximumWidth: mpv.width * 0.6
+                    Layout.maximumWidth: root.hostWindow.video.width * 0.6
                     elide: Text.ElideRight
                     color: root.nodesProblem ? Kirigami.Theme.negativeTextColor
                          : root.nodesWaiting ? Kirigami.Theme.neutralTextColor
                          : Kirigami.Theme.positiveTextColor
                     text: {
-                        const total = mpv.nodesLoadCount;
-                        const failedNodes = mpv.nodesLoadFailed;
-                        const waitingNodes = mpv.nodesLoadWaiting;
+                        const total = root.hostWindow.video.nodesLoadCount;
+                        const failedNodes = root.hostWindow.video.nodesLoadFailed;
+                        const waitingNodes = root.hostWindow.video.nodesLoadWaiting;
                         if (failedNodes.length > 0)
                             return qsTr("Failed to load on %1 of %2 nodes: %3")
                                 .arg(failedNodes.length).arg(total).arg(failedNodes.join(", "));
-                        if (mpv.nodesLoadTimedOut)
+                        if (root.hostWindow.video.nodesLoadTimedOut)
                             return qsTr("No answer from %1 of %2 nodes: %3")
                                 .arg(waitingNodes.length).arg(total).arg(waitingNodes.join(", "));
                         if (waitingNodes.length > 0)
@@ -190,7 +192,7 @@ Pane {
             icon.name: "visibility"
             text: qsTr("Fade up")
 
-            onClicked: actions.visibilityFadeUpAction.trigger()
+            onClicked: root.hostWindow.playerActions.visibilityFadeUpAction.trigger()
         }
         ToolButton {
             Layout.alignment: Qt.AlignTop

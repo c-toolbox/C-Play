@@ -18,32 +18,34 @@ import org.ctoolbox.cplay
 Button {
     id: root
 
-    readonly property int grid: mpv.gridToMapOn
+    required property Main hostWindow
+
+    readonly property int grid: root.hostWindow.video.gridToMapOn
 
     function differs(a, b) {
         return Math.abs(a - b) > 1e-3;
     }
 
-    readonly property bool planeDiffers: differs(mpv.planeAzimuth, GridSettings.plane_Azimuth_Degrees)
-        || differs(mpv.planeElevation, GridSettings.plane_Elevation_Degrees)
-        || differs(mpv.planeDistance, GridSettings.plane_Distance_CM)
-        || differs(mpv.planeHorizontal, GridSettings.plane_Horizontal_CM)
-        || differs(mpv.planeVertical, GridSettings.plane_Vertical_CM)
-        || differs(mpv.planeWidth, GridSettings.plane_Width_CM)
-        || differs(mpv.planeHeight, GridSettings.plane_Height_CM)
-        || mpv.planeConsiderAspectRatio !== GridSettings.plane_Calculate_Size_Based_on_Video
+    readonly property bool planeDiffers: differs(root.hostWindow.video.planeAzimuth, GridSettings.plane_Azimuth_Degrees)
+        || differs(root.hostWindow.video.planeElevation, GridSettings.plane_Elevation_Degrees)
+        || differs(root.hostWindow.video.planeDistance, GridSettings.plane_Distance_CM)
+        || differs(root.hostWindow.video.planeHorizontal, GridSettings.plane_Horizontal_CM)
+        || differs(root.hostWindow.video.planeVertical, GridSettings.plane_Vertical_CM)
+        || differs(root.hostWindow.video.planeWidth, GridSettings.plane_Width_CM)
+        || differs(root.hostWindow.video.planeHeight, GridSettings.plane_Height_CM)
+        || root.hostWindow.video.planeConsiderAspectRatio !== GridSettings.plane_Calculate_Size_Based_on_Video
 
-    readonly property bool orientationDiffers: differs(mpv.rotate.x, GridSettings.surfaceRotateX)
-        || differs(mpv.rotate.y, GridSettings.surfaceRotateY)
-        || differs(mpv.rotate.z, GridSettings.surfaceRotateZ)
-        || differs(mpv.translate.x, GridSettings.surfaceTranslateX)
-        || differs(mpv.translate.y, GridSettings.surfaceTranslateY)
-        || differs(mpv.translate.z, GridSettings.surfaceTranslateZ)
-        || differs(mpv.angle, GridSettings.surfaceAngle)
-        || differs(mpv.radius, GridSettings.surfaceRadius)
-        || differs(mpv.fov, GridSettings.surfaceFov)
+    readonly property bool orientationDiffers: differs(root.hostWindow.video.rotate.x, GridSettings.surfaceRotateX)
+        || differs(root.hostWindow.video.rotate.y, GridSettings.surfaceRotateY)
+        || differs(root.hostWindow.video.rotate.z, GridSettings.surfaceRotateZ)
+        || differs(root.hostWindow.video.translate.x, GridSettings.surfaceTranslateX)
+        || differs(root.hostWindow.video.translate.y, GridSettings.surfaceTranslateY)
+        || differs(root.hostWindow.video.translate.z, GridSettings.surfaceTranslateZ)
+        || differs(root.hostWindow.video.angle, GridSettings.surfaceAngle)
+        || differs(root.hostWindow.video.radius, GridSettings.surfaceRadius)
+        || differs(root.hostWindow.video.fov, GridSettings.surfaceFov)
 
-    visible: !window.isFullScreenMode && !mpv.surfaceTransitionOnGoing
+    visible: !root.hostWindow.isFullScreenMode && !root.hostWindow.video.surfaceTransitionOnGoing
         && ((grid === 1 && planeDiffers) || (grid >= 2 && orientationDiffers))
     z: 100   // above the video / 3D view
     focusPolicy: Qt.NoFocus
@@ -52,14 +54,14 @@ Button {
 
     onClicked: {
         if (grid === 1) {
-            mpv.resetPlanePlacement();
+            root.hostWindow.video.resetPlanePlacement();
         } else {
             // Also stops a running spin (Spin & Move in the header).
-            playerController.OrientationAndSpinReset();
+            CPlay.player.OrientationAndSpinReset();
         }
         // A C-Play file being edited can save the reset values.
-        if (!mpv.playSectionsModel.isEmpty())
-            mpv.playSectionsModel.setCurrentEditItemIsEdited(true);
+        if (!root.hostWindow.video.playSectionsModel.isEmpty())
+            root.hostWindow.video.playSectionsModel.setCurrentEditItemIsEdited(true);
     }
 
     ToolTip.text: grid === 1

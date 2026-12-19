@@ -30,6 +30,10 @@ class QQmlApplicationEngine;
 class QFontDatabase;
 class QThread;
 class Worker;
+class PlayerController;
+class NdiSenderModel;
+Q_MOC_INCLUDE("playercontroller.h")
+Q_MOC_INCLUDE("ndi/ndisendermodel.h")
 class KAboutData;
 class KActionCollection;
 class KConfigDialog;
@@ -201,6 +205,19 @@ protected:
 
 class Application : public QObject {
     Q_OBJECT
+    Q_PROPERTY(PlayerController *player MEMBER m_player CONSTANT)
+    Q_PROPERTY(NdiSenderModel *ndiSender MEMBER m_ndiSender CONSTANT)
+    Q_PROPERTY(bool hasPdf MEMBER m_hasPdf CONSTANT)
+    Q_PROPERTY(bool hasNdi MEMBER m_hasNdi CONSTANT)
+    Q_PROPERTY(bool hasSpout MEMBER m_hasSpout CONSTANT)
+    Q_PROPERTY(bool hasOmt MEMBER m_hasOmt CONSTANT)
+    Q_PROPERTY(bool hasCapture MEMBER m_hasCapture CONSTANT)
+    Q_PROPERTY(bool hasJackAudioMapping MEMBER m_hasJackAudioMapping CONSTANT)
+    Q_PROPERTY(bool hasJack MEMBER m_hasJack CONSTANT)
+    Q_PROPERTY(bool hasClux MEMBER m_hasClux CONSTANT)
+    Q_PROPERTY(bool hasNodeStream MEMBER m_hasNodeStream CONSTANT)
+    Q_PROPERTY(bool hasWebViews MEMBER m_hasWebViews CONSTANT)
+    Q_PROPERTY(bool hasWebView MEMBER m_hasWebView CONSTANT)
     Q_PROPERTY(QAbstractItemModel *colorSchemesModel READ colorSchemesModel CONSTANT)
     Q_PROPERTY(QUrl configFilePath READ configFilePath CONSTANT)
     Q_PROPERTY(QUrl configFolderPath READ configFolderPath CONSTANT)
@@ -500,13 +517,26 @@ private:
     void setupAboutData();
     void registerQmlTypes();
     void setupQmlSettingsTypes();
-    void setupQmlContextProperties();
+    void setupQmlControllers();
     void aboutApplication();
     void setupActions(const QString &actionName);
 
     QAbstractItemModel *colorSchemesModel();
     QApplication *m_app;
     QQmlApplicationEngine *m_engine;
+    PlayerController *m_player = nullptr;
+    NdiSenderModel *m_ndiSender = nullptr;
+    bool m_hasPdf = false;
+    bool m_hasNdi = false;
+    bool m_hasSpout = false;
+    bool m_hasOmt = false;
+    bool m_hasCapture = false;
+    bool m_hasJackAudioMapping = false;
+    bool m_hasJack = false;
+    bool m_hasClux = false;
+    bool m_hasNodeStream = false;
+    bool m_hasWebViews = false;
+    bool m_hasWebView = false;
     std::unique_ptr<ApplicationEventFilter> m_appEventFilter;
     QThread* m_workerThread = nullptr;
     Worker* m_worker = nullptr;

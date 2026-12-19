@@ -37,11 +37,11 @@ Canvas {
         ctx.lineWidth = 1.5;
         ctx.beginPath();
         var steps = Math.max(16, Math.round(width));
-        for (var i = 0; i <= steps; i++) {
-            var t = i / steps;
-            var v = slideModel.easingValue(easing, t);
-            var x = t * (width - 2) + 1;
-            var y = top + span - v * span;
+        for (let i = 0; i <= steps; i++) {
+            let t = i / steps;
+            let v = slideModel.easingValue(easing, t);
+            let x = t * (width - 2) + 1;
+            let y = top + span - v * span;
             if (i === 0)
                 ctx.moveTo(x, y);
             else

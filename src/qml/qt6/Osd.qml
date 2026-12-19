@@ -13,24 +13,24 @@ import org.ctoolbox.cplay
 Item {
     id: root
 
-    property alias label: label
+    property alias label: labelItem
 
     function message(text) {
         const osdFontSize = parseInt(UserInterfaceSettings.osdFontSize);
-        label.text = text;
+        labelItem.text = text;
         if (osdFontSize === 0) {
             return;
         }
-        if (label.visible) {
+        if (labelItem.visible) {
             timer.restart();
         } else {
             timer.start();
         }
-        label.visible = true;
+        labelItem.visible = true;
     }
 
     Label {
-        id: label
+        id: labelItem
 
         color: Kirigami.Theme.textColor
         font.pointSize: parseInt(UserInterfaceSettings.osdFontSize)
@@ -51,7 +51,7 @@ Item {
         running: false
 
         onTriggered: {
-            label.visible = false;
+            labelItem.visible = false;
         }
     }
 }

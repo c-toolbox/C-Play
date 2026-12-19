@@ -9,7 +9,6 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-import org.kde.kirigami as Kirigami
 import org.ctoolbox.cplay
 
 // Edits the parameter of the slide volume control operations: "slide:level" for
@@ -27,7 +26,7 @@ RowLayout {
     }
     function refresh() {
         const text = parameter.trim();
-        const names = Array.from(app.slides.slideNames());
+        const names = Array.from(CPlay.slides.slideNames());
         const sep = text.lastIndexOf(":");
         const tail = text.slice(sep + 1).trim();
         // Also tells the slide of "slide:level" when the operation was just changed to a fade.
@@ -37,7 +36,7 @@ RowLayout {
         if (slide !== "" && names.indexOf(slide) < 0)
             names.push(slide);
         slideComboBox.model = names;
-        slideComboBox.currentIndex = names.indexOf(slide !== "" ? slide : app.slides.selected.layersName);
+        slideComboBox.currentIndex = names.indexOf(slide !== "" ? slide : CPlay.slides.selected.layersName);
         levelSpinBox.value = hasLevel ? parseInt(tail) : 100;
         if (parameter === "" && visible)
             edited(composed());

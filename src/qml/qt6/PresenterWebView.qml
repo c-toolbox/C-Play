@@ -7,6 +7,7 @@
 
 import QtQuick
 import QtWebView
+import org.ctoolbox.cplay
 
 // Loaded by PresenterWindow.qml, only in builds with Qt WebView (WEBVIEW_SUPPORT).
 WebView {
@@ -14,10 +15,16 @@ WebView {
 
     // The page asked to close: its Close button sets the title to "cplay:close", as
     // WebView has no signal for window.close().
-    signal closeRequested()
+    required property PresenterWindow presenter
+    url: CPlay.player.presenter.localUrlOf(presenter.view) + "?host=cplay"
+
+    Connections {
+        target: view.presenter
+        function onReloadRequested() { view.reload(); }
+    }
 
     onTitleChanged: {
         if (view.title === "cplay:close")
-            view.closeRequested();
+            view.presenter.close();
     }
 }

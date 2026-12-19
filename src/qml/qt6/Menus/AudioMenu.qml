@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+pragma ComponentBehavior: Bound
+
 import QtQml.Models
 import QtQuick
 import QtQuick.Controls
@@ -11,6 +13,8 @@ import org.ctoolbox.cplay
 
 Menu {
     id: root
+
+    required property Main hostWindow
 
     title: qsTr("&Audio")
 
@@ -27,12 +31,13 @@ Menu {
 
             delegate: MenuItem {
                 id: audioMenuItem
+                required property var model
 
                 checkable: true
-                checked: model.id === mpv.audioId
-                text: model.text
+                checked: audioMenuItem.model.id === root.hostWindow.video.audioId
+                text: audioMenuItem.model.text
 
-                onTriggered: mpv.audioId = model.id
+                onTriggered: root.hostWindow.video.audioId = audioMenuItem.model.id
             }
 
             onObjectAdded: function(index, object) { audioMenu.insertItem(index, object) }
@@ -40,28 +45,28 @@ Menu {
         }
         Connections {
             function onFileLoaded() {
-                audioMenuInstantiator.model = mpv.audioTracksModel;
+                audioMenuInstantiator.model = root.hostWindow.video.audioTracksModel;
             }
 
-            target: mpv
+            target: root.hostWindow.video
         }
     }
     MenuSeparator {
     }
     MenuItem {
-        action: actions["muteAction"]
+        action: root.hostWindow.playerActions["muteAction"]
     }
     MenuItem {
-        action: actions["volumeUpAction"]
+        action: root.hostWindow.playerActions["volumeUpAction"]
     }
     MenuItem {
-        action: actions["volumeDownAction"]
+        action: root.hostWindow.playerActions["volumeDownAction"]
     }
     MenuItem {
-        action: actions["volumeFadeUpAction"]
+        action: root.hostWindow.playerActions["volumeFadeUpAction"]
     }
     MenuItem {
-        action: actions["volumeFadeDownAction"]
+        action: root.hostWindow.playerActions["volumeFadeDownAction"]
     }
     MenuSeparator {
         visible: jackItem.visible
@@ -71,7 +76,7 @@ Menu {
         id: jackItem
 
         // JACK is used by mpv (the "jack" driver or a JACK audio device) or by the PortAudio layers (the JACK output).
-        visible: JACK_SUPPORT
+        visible: CPlay.hasJack
                  && ((AudioSettings.useCustomAudioOutput
                       && ((AudioSettings.useAudioDriver && AudioSettings.preferredAudioOutputDriver === "jack")
                           || (AudioSettings.useAudioDevice && /^jack(\/|$)/.test(AudioSettings.preferredAudioOutputDevice))))
@@ -80,6 +85,6 @@ Menu {
         icon.name: "audio-card"
         text: qsTr("Check JACK server")
 
-        onTriggered: jackStatusDialog.showStatus()
+        onTriggered: root.hostWindow.jackStatus.showStatus()
     }
 }

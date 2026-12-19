@@ -6,9 +6,10 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Layouts
 
 import org.kde.kirigami as Kirigami
 import org.ctoolbox.cplay
@@ -16,9 +17,13 @@ import org.ctoolbox.cplay
 ItemDelegate {
     id: root
 
+    required property PlayList panel
+    required property int index
+    required property var model
+
     property string iconName: "kt-set-max-upload-speed"
     property int iconWidth: 0
-    property string rowNumber: (index + 1).toString()
+    property string rowNumber: String(root.index + 1)
 
     // Drag state for visual feedback
     property bool dragging: false
@@ -28,11 +33,11 @@ ItemDelegate {
     property var insertionIndicator: null
 
     function mainText() {
-        const rowNumber = pad(root.rowNumber, playlistView.count.toString().length) + ". ";
+        const rowNumber = pad(root.rowNumber, root.panel.playlistView.count.toString().length) + ". ";
         if (PlaylistSettings.showRowNumber) {
-            return rowNumber + (PlaylistSettings.showMediaTitle ? model.title : model.name);
+            return rowNumber + (PlaylistSettings.showMediaTitle ? root.model.title : root.model.name);
         }
-        return (PlaylistSettings.showMediaTitle ? model.title : model.name);
+        return (PlaylistSettings.showMediaTitle ? root.model.title : root.model.name);
     }
     function pad(number, length) {
         while (number.length < length)
@@ -40,13 +45,13 @@ ItemDelegate {
         return number;
     }
     function subText() {
-        if (model.hasDescriptionFile || model.stereoVideo !== "" || model.gridToMapOn !== "") {
-            return model.duration + " : " + model.stereoVideo + " " + model.gridToMapOn + " : (" + model.eofMode + ")";
+        if (root.model.hasDescriptionFile || root.model.stereoVideo !== "" || root.model.gridToMapOn !== "") {
+            return root.model.duration + " : " + root.model.stereoVideo + " " + root.model.gridToMapOn + " : (" + root.model.eofMode + ")";
         }
-        return model.duration + " : (" + model.eofMode + ")";
+        return root.model.duration + " : (" + root.model.eofMode + ")";
     }
 
-    down: model.isPlaying
+    down: root.model.isPlaying
     font.pointSize: 9
     implicitWidth: ListView.view.width
     padding: 0
@@ -54,13 +59,13 @@ ItemDelegate {
     background: Rectangle {
         anchors.fill: parent
         color: {
-            if (highlighted) {
+            if (root.highlighted) {
                 return Qt.alpha(Kirigami.Theme.highlightColor, 0.6);
             }
-            if (hovered) {
+            if (root.hovered) {
                 return Qt.alpha(Kirigami.Theme.hoverColor, 0.4);
             }
-            if (down) {
+            if (root.down) {
                 return Qt.alpha(Kirigami.Theme.positiveBackgroundColor, 0.8);
             }
             return Kirigami.Theme.backgroundColor;
@@ -70,11 +75,11 @@ ItemDelegate {
         anchors.fill: parent
         color: root.hovered || root.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
         icon.color: color
-        icon.name: iconName
-        icon.width: iconWidth
+        icon.name: root.iconName
+        icon.width: root.iconWidth
         selected: root.down
-        subtitle: subText()
-        title: mainText()
+        subtitle: root.subText()
+        title: root.mainText()
     }
 
     // Drag handle area: small right-side handle to avoid blocking interactive controls.
@@ -101,7 +106,7 @@ ItemDelegate {
             Rectangle {
                 color: Kirigami.Theme.highlightColor
                 height: 4
-                width: parent ? parent.width : playlistView.width
+                width: parent ? parent.width : root.panel.playlistView.width
                 radius: 2
                 opacity: 0.95
                 z: 10000
@@ -124,40 +129,40 @@ ItemDelegate {
                 root.z = 9999; // bring to front while dragging
                 root.opacity = 0.85;
                 // ensure current index follows selection while dragging
-                playlistView.currentIndex = index;
+                root.panel.playlistView.currentIndex = root.index;
 
                 // Constrain the drag to the visible content area
                 drag.minimumY = 0;
-                drag.maximumY = Math.max(0, playlistView.contentHeight);
+                drag.maximumY = Math.max(0, root.panel.playlistView.contentHeight);
 
                 // create insertion indicator (shared transient visual between rows)
-                if (playlistView && playlistView.contentItem && !root.insertionIndicator) {
+                if (root.panel.playlistView && root.panel.playlistView.contentItem && !root.insertionIndicator) {
                     // create indicator initially at current center position
-                    root.insertionIndicator = insertionLineComp.createObject(playlistView.contentItem, { x: 0, y: root.y + root.height/2 - 2, width: playlistView.width });
+                    root.insertionIndicator = insertionLineComp.createObject(root.panel.playlistView.contentItem, { x: 0, y: root.y + root.height/2 - 2, width: root.panel.playlistView.width });
                 }
             }
             onPositionChanged: {
                 // Optional: auto-scroll the list when dragging near edges
                 var edgeThreshold = 20;
                 var localY = root.y;
-                if (localY < playlistView.contentY + edgeThreshold && playlistView.contentY > 0) {
-                    playlistView.contentY = Math.max(0, playlistView.contentY - 8);
+                if (localY < root.panel.playlistView.contentY + edgeThreshold && root.panel.playlistView.contentY > 0) {
+                    root.panel.playlistView.contentY = Math.max(0, root.panel.playlistView.contentY - 8);
                 }
-                var bottomEdge = playlistView.contentHeight - edgeThreshold - root.height;
-                if (localY > bottomEdge && (playlistView.contentY < playlistView.contentHeight - playlistView.height)) {
-                    playlistView.contentY = Math.min(playlistView.contentHeight - playlistView.height, playlistView.contentY + 8);
+                var bottomEdge = root.panel.playlistView.contentHeight - edgeThreshold - root.height;
+                if (localY > bottomEdge && (root.panel.playlistView.contentY < root.panel.playlistView.contentHeight - root.panel.playlistView.height)) {
+                    root.panel.playlistView.contentY = Math.min(root.panel.playlistView.contentHeight - root.panel.playlistView.height, root.panel.playlistView.contentY + 8);
                 }
 
                 // update insertion indicator position to show where the item will land
                 if (root.insertionIndicator) {
                     // compute index based on delegate center
-                    var centerY = root.y + root.height / 2;
-                    var destIndex = Math.floor(centerY / root.height);
+                    let centerY = root.y + root.height / 2;
+                    let destIndex = Math.floor(centerY / root.height);
                     if (destIndex < 0) destIndex = 0;
-                    if (destIndex > playlistView.count - 1) destIndex = playlistView.count - 1;
+                    if (destIndex > root.panel.playlistView.count - 1) destIndex = root.panel.playlistView.count - 1;
 
-                    var halfIndicator = root.insertionIndicator.height / 2;
-                    var indicatorY;
+                    let halfIndicator = root.insertionIndicator.height / 2;
+                    let indicatorY;
 
                     // When dragging down, show the indicator at the BOTTOM of the target item
                     // (i.e. after that item). When dragging up, show it at the TOP of the target item.
@@ -171,12 +176,12 @@ ItemDelegate {
 
                     // clamp indicator to content area
                     if (indicatorY < 0) indicatorY = 0;
-                    var maxIndicatorY = playlistView.contentHeight - root.insertionIndicator.height;
+                    let maxIndicatorY = root.panel.playlistView.contentHeight - root.insertionIndicator.height;
                     if (indicatorY > maxIndicatorY) indicatorY = maxIndicatorY;
 
                     root.insertionIndicator.y = indicatorY;
                     // ensure width follows view width (in case of resize while dragging)
-                    root.insertionIndicator.width = playlistView.width;
+                    root.insertionIndicator.width = root.panel.playlistView.width;
                 }
             }
             onCanceled: {
@@ -200,16 +205,16 @@ ItemDelegate {
                 var centerY = root.y + root.height / 2;
                 var destIndex = Math.floor(centerY / root.height);
                 if (destIndex < 0) destIndex = 0;
-                if (destIndex > playlistView.count - 1) destIndex = playlistView.count - 1;
+                if (destIndex > root.panel.playlistView.count - 1) destIndex = root.panel.playlistView.count - 1;
 
                 // If dragged down, insert AFTER destIndex; if up, insert BEFORE destIndex.
                 var finalDest = (root.y > root.originalY) ? (destIndex) : destIndex;
 
                 // clamp finalDest to valid range (last valid index is count-1)
                 if (finalDest < 0) finalDest = 0;
-                if (finalDest > playlistView.count - 1) finalDest = playlistView.count - 1;
+                if (finalDest > root.panel.playlistView.count - 1) finalDest = root.panel.playlistView.count - 1;
 
-                mpv.playlistModel.moveItem(index, finalDest);
+                root.panel.video.playlistModel.moveItem(root.index, finalDest);
 
                 // remove transient indicator after move
                 if (root.insertionIndicator) {
@@ -222,24 +227,24 @@ ItemDelegate {
 
     onDoubleClicked: {
         iconWidth = Kirigami.Units.gridUnit * 1.8;
-        mpv.cuePlaylistItem(index, false);
+        root.panel.video.cuePlaylistItem(root.index, false);
     }
 
     Connections {
         function onPauseChanged() {
-            if (model.isPlaying) {
-                if (mpv.pause) {
-                    iconName = "media-playback-pause";
+            if (root.model.isPlaying) {
+                if (root.panel.video.pause) {
+                    root.iconName = "media-playback-pause";
                 } else {
-                    iconName = "media-playback-start";
+                    root.iconName = "media-playback-start";
                 }
-                iconWidth = root.height * 0.8;
+                root.iconWidth = root.height * 0.8;
             } else {
-                iconName = "kt-set-max-upload-speed";
-                iconWidth = 0;
+                root.iconName = "kt-set-max-upload-speed";
+                root.iconWidth = 0;
             }
         }
 
-        target: mpv
+        target: root.panel.hostWindow.video
     }
 }

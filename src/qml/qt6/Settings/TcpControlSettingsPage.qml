@@ -4,6 +4,8 @@
  *
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -12,7 +14,7 @@ import org.ctoolbox.cplay
 SettingsBasePage {
     id: root
     helpUrl: "https://c-toolbox.github.io/C-Play/remote-control/tcp/"
-    property var manager: app.tcpControlManager
+    property var manager: CPlay.tcpControlManager
     property string serverId: ""
     property string commandId: ""
     property string commandServerId: ""
@@ -23,7 +25,7 @@ SettingsBasePage {
     property var incomingExcluded: []
 
     function findIndex(items, id) {
-        for (var i = 0; i < items.length; ++i)
+        for (let i = 0; i < items.length; ++i)
             if (items[i].id === id) return i;
         return -1;
     }
@@ -36,7 +38,7 @@ SettingsBasePage {
         serverName.text = s ? s.name : "";
         host.text = s ? s.host : "";
         port.value = s ? s.port : 7008;
-        enabled.checked = s ? s.enabled : true;
+        serverEnabled.checked = s ? s.enabled : true;
         connectOnStartup.checked = s ? s.connectOnStartup !== false : true;
         acceptControl.checked = s ? s.acceptControlCommands : false;
         serverEventTopics.text = s && s.eventTopics ? s.eventTopics.join(", ") : "";
@@ -54,7 +56,7 @@ SettingsBasePage {
     function saveServer() {
         var previousId = serverId;
         var id = manager.saveServer({id: serverId, name: serverName.text, host: host.text,
-            port: port.value, enabled: enabled.checked,
+            port: port.value, enabled: serverEnabled.checked,
             connectOnStartup: connectOnStartup.checked, acceptControlCommands: acceptControl.checked,
             eventTopics: topics(serverEventTopics.text),
             autoReconnect: reconnect.checked, framing: framing.currentIndex,
@@ -145,7 +147,7 @@ SettingsBasePage {
                     TcpControlSettings.serverBindAddress = listenerAddress.text;
                     TcpControlSettings.serverPort = listenerPort.value;
                     TcpControlSettings.save();
-                    playerController.applyTcpControlSettings();
+                    CPlay.player.applyTcpControlSettings();
                 }
             }
         }
@@ -175,7 +177,7 @@ SettingsBasePage {
                 Layout.fillWidth: true
                 model: root.manager.incomingClients; textRole: "name"; valueRole: "id"
                 currentIndex: root.findIndex(root.manager.incomingClients, root.incomingId)
-                onActivated: root.editIncoming(root.manager.incomingClients[index])
+                onActivated: (index) => root.editIncoming(root.manager.incomingClients[index])
             }
             Button { text: qsTr("New client profile"); onClicked: root.editIncoming(null) }
         }
@@ -282,7 +284,7 @@ SettingsBasePage {
                 Layout.fillWidth: true
                 model: root.manager.servers; textRole: "name"; valueRole: "id"
                 currentIndex: root.findIndex(root.manager.servers, root.serverId)
-                onActivated: root.editServer(root.manager.servers[index])
+                onActivated: (index) => root.editServer(root.manager.servers[index])
             }
             Button { text: qsTr("New server"); onClicked: root.editServer(null) }
         }
@@ -295,10 +297,10 @@ SettingsBasePage {
             Label { text: qsTr("Port:") }
             DeferredSpinBox { id: port; from: 1; to: 65535; editable: true }
             Label { text: qsTr("Enabled:") }
-            CheckBox { id: enabled }
+            CheckBox { id: serverEnabled }
             Label { text: qsTr("Connect on startup:") }
             CheckBox {
-                id: connectOnStartup; enabled: enabled.checked
+                id: connectOnStartup; enabled: serverEnabled.checked
                 text: qsTr("Otherwise connect manually, via REST or via TCP control")
             }
             Label { text: qsTr("Receive C-Play control commands:") }
@@ -359,7 +361,7 @@ SettingsBasePage {
                 Layout.fillWidth: true
                 model: root.manager.commands; textRole: "name"; valueRole: "id"
                 currentIndex: root.findIndex(root.manager.commands, root.commandId)
-                onActivated: root.editCommand(root.manager.commands[index])
+                onActivated: (index) => root.editCommand(root.manager.commands[index])
             }
             Button { text: qsTr("New command"); onClicked: root.editCommand(null) }
         }
@@ -422,7 +424,7 @@ SettingsBasePage {
         }
         Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: root.triggerResult }
         Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: root.manager.lastError }
-        Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: playerController.tcpControlError }
+        Label { Layout.fillWidth: true; wrapMode: Text.WordWrap; text: CPlay.player.tcpControlError }
         Label {
             Layout.fillWidth: true; wrapMode: Text.WordWrap
             text: qsTr("Disconnected commands are rejected and are never replayed after reconnect. Deleting a command leaves any referencing layers with a missing-command error. Configuration: ") + root.manager.configurationPath

@@ -5,6 +5,8 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Window
 import QtQuick.Layouts
@@ -15,6 +17,8 @@ import org.ctoolbox.cplay
 
 Kirigami.ApplicationWindow {
     id: root
+
+    required property Main hostWindow
 
     color: Kirigami.Theme.alternateBackgroundColor
     height: 700
@@ -31,24 +35,24 @@ Kirigami.ApplicationWindow {
             // Center over the main application window. From this nested component "window" is
             // that outer window, not this one. The top edge is clamped so a dialog taller than
             // the main window never rises above its top corner.
-            x = window.x + (window.width - width) / 2;
-            y = Math.max(window.y, window.y + (window.height - height) / 2);
-            app.httpClientModel.updateCommandsList();
+            x = root.hostWindow.x + (root.hostWindow.width - width) / 2;
+            y = Math.max(root.hostWindow.y, root.hostWindow.y + (root.hostWindow.height - height) / 2);
+            CPlay.httpClientModel.updateCommandsList();
             selectedCommandIndex = -1;
             clearEditFields();
         }
     }
 
     Connections {
-        target: app.httpClientModel
+        target: CPlay.httpClientModel
         function onResponseChanged() {
-            var status = app.httpClientModel.lastStatusCode;
+            var status = CPlay.httpClientModel.lastStatusCode;
             if (status > 0) {
                 statusLabel.text = "Status: " + status;
                 statusLabel.color = (status >= 200 && status < 300) ? "green" : "orange";
-                responseArea.text = app.httpClientModel.lastResponseBody;
+                responseArea.text = CPlay.httpClientModel.lastResponseBody;
             } else {
-                statusLabel.text = "Error: " + app.httpClientModel.lastError;
+                statusLabel.text = "Error: " + CPlay.httpClientModel.lastError;
                 statusLabel.color = "red";
                 responseArea.text = "";
             }
@@ -56,15 +60,15 @@ Kirigami.ApplicationWindow {
     }
 
     Connections {
-        target: app.wwsClientModel
+        target: CPlay.wwsClientModel
         function onResponseChanged() {
-            var status = app.wwsClientModel.lastStatusCode;
+            var status = CPlay.wwsClientModel.lastStatusCode;
             if (status > 0) {
                 statusLabel.text = "Status: " + status;
                 statusLabel.color = (status >= 200 && status < 300) ? "green" : "orange";
-                responseArea.text = app.wwsClientModel.lastResponseBody;
+                responseArea.text = CPlay.wwsClientModel.lastResponseBody;
             } else {
-                statusLabel.text = "Error: " + app.wwsClientModel.lastError;
+                statusLabel.text = "Error: " + CPlay.wwsClientModel.lastError;
                 statusLabel.color = "red";
                 responseArea.text = "";
             }
@@ -72,14 +76,14 @@ Kirigami.ApplicationWindow {
     }
 
     function requestInProgress() {
-        return app.httpClientModel.requestInProgress || app.wwsClientModel.requestInProgress;
+        return CPlay.httpClientModel.requestInProgress || CPlay.wwsClientModel.requestInProgress;
     }
 
     function sendCommand(url, method, parameters, ignoreStatus) {
         if (method === 4 || method === 5 || url.indexOf("ws://") === 0 || url.indexOf("wss://") === 0) {
-            app.wwsClientModel.sendRequest(url, parameters, ignoreStatus);
+            CPlay.wwsClientModel.sendRequest(url, parameters, ignoreStatus);
         } else {
-            app.httpClientModel.sendRequest(url, method, parameters, ignoreStatus);
+            CPlay.httpClientModel.sendRequest(url, method, parameters, ignoreStatus);
         }
     }
 
@@ -98,9 +102,9 @@ Kirigami.ApplicationWindow {
     }
 
     function loadCommand(index) {
-        if (index < 0 || index >= app.httpClientModel.numberOfCommands)
+        if (index < 0 || index >= CPlay.httpClientModel.numberOfCommands)
             return;
-        var m = app.httpClientModel;
+        var m = CPlay.httpClientModel;
         editTitle.text = m.data(m.index(index, 0), Qt.UserRole);
         editUrl.text = m.data(m.index(index, 0), Qt.UserRole + 1);
         editMethod.currentIndex = Math.max(0, Math.min(m.data(m.index(index, 0), Qt.UserRole + 2), root.methodNames.length - 1));
@@ -120,17 +124,17 @@ Kirigami.ApplicationWindow {
         if (!jsonStr || jsonStr === "")
             return;
         try {
-            var arr = JSON.parse(jsonStr);
+            let arr = JSON.parse(jsonStr);
             if (Array.isArray(arr)) {
-                for (var i = 0; i < arr.length; i++) {
-                    var name = arr[i].name || "";
-                    var value = arr[i].value || "";
+                for (let i = 0; i < arr.length; i++) {
+                    let name = arr[i].name || "";
+                    let value = arr[i].value || "";
                     if (name === "requestType") {
                         obsConnectCheckBox.checked = true;
                         obsCustomRequestType.text = value;
                         setObsHelperFromRequestType(value);
                     } else if (name.indexOf("requestData.") === 0) {
-                        var dataName = name.substring(12);
+                        let dataName = name.substring(12);
                         paramsModel.append({"paramName": dataName, "paramValue": value});
                         if (dataName === obsOptionParameterName()) {
                             obsOptionComboBox.editText = value;
@@ -142,9 +146,9 @@ Kirigami.ApplicationWindow {
             }
         } catch(e) {
             // Backward compatibility: try old format
-            var pairs = jsonStr.split("&");
-            for (var j = 0; j < pairs.length; j++) {
-                var eqIdx = pairs[j].indexOf("=");
+            let pairs = jsonStr.split("&");
+            for (let j = 0; j < pairs.length; j++) {
+                let eqIdx = pairs[j].indexOf("=");
                 if (eqIdx >= 0) {
                     paramsModel.append({"paramName": pairs[j].substring(0, eqIdx), "paramValue": pairs[j].substring(eqIdx + 1)});
                 } else if (pairs[j] !== "") {
@@ -157,15 +161,15 @@ Kirigami.ApplicationWindow {
     function getParametersAsJson() {
         var arr = [];
         if (isObsCommand()) {
-            var requestType = obsCustomRequestType.text;
+            let requestType = obsCustomRequestType.text;
             if (requestType !== "") {
                 arr.push({"name": "requestType", "value": requestType});
             }
         }
-        for (var i = 0; i < paramsModel.count; i++) {
-            var item = paramsModel.get(i);
+        for (let i = 0; i < paramsModel.count; i++) {
+            let item = paramsModel.get(i);
             if (item.paramName !== "") {
-                var paramName = isObsCommand() && obsCustomRequestType.text !== "" ? "requestData." + item.paramName : item.paramName;
+                let paramName = isObsCommand() && obsCustomRequestType.text !== "" ? "requestData." + item.paramName : item.paramName;
                 arr.push({"name": paramName, "value": item.paramValue});
             }
         }
@@ -215,7 +219,7 @@ Kirigami.ApplicationWindow {
     function setOrAppendParameter(paramName, paramValue) {
         if (paramName === "")
             return;
-        for (var i = 0; i < paramsModel.count; i++) {
+        for (let i = 0; i < paramsModel.count; i++) {
             if (paramsModel.get(i).paramName === paramName) {
                 paramsModel.setProperty(i, "paramValue", paramValue);
                 return;
@@ -225,8 +229,8 @@ Kirigami.ApplicationWindow {
     }
 
     function removeObsHelperParametersExcept(paramNameToKeep) {
-        for (var i = paramsModel.count - 1; i >= 0; i--) {
-            var paramName = paramsModel.get(i).paramName;
+        for (let i = paramsModel.count - 1; i >= 0; i--) {
+            let paramName = paramsModel.get(i).paramName;
             if (paramName !== paramNameToKeep && (paramName === "profileName" || paramName === "sceneName" || paramName === "sceneCollectionName")) {
                 paramsModel.remove(i);
             }
@@ -264,7 +268,7 @@ Kirigami.ApplicationWindow {
     function updateObsOptions() {
         if (!isObsCommand() || obsActionComboBox.currentIndex < 0 || editUrl.text === "")
             return;
-        app.wwsClientModel.updateObsOptions(editUrl.text, obsActionComboBox.currentIndex);
+        CPlay.wwsClientModel.updateObsOptions(editUrl.text, obsActionComboBox.currentIndex);
     }
 
     ListModel {
@@ -281,8 +285,8 @@ Kirigami.ApplicationWindow {
 
             Rectangle {
                 color: Kirigami.Theme.alternateBackgroundColor
-                height: 1
-                width: Kirigami.Units.gridUnit
+                Layout.preferredHeight: 1
+                Layout.preferredWidth: Kirigami.Units.gridUnit
             }
             Kirigami.Heading {
                 text: qsTr("Predefined REST Commands")
@@ -290,7 +294,7 @@ Kirigami.ApplicationWindow {
             Rectangle {
                 Layout.fillWidth: true
                 color: Kirigami.Theme.alternateBackgroundColor
-                height: 1
+                Layout.preferredHeight: 1
             }
         }
 
@@ -304,7 +308,7 @@ Kirigami.ApplicationWindow {
             ColumnLayout {
                 Layout.alignment: Qt.AlignTop
                 Layout.preferredWidth: moveUpButton.implicitWidth
-                Layout.preferredHeight: parent.height
+                Layout.fillHeight: true
                 Layout.maximumWidth: Layout.preferredWidth
                 spacing: 4
 
@@ -316,7 +320,7 @@ Kirigami.ApplicationWindow {
                     ToolTip.visible: hovered
                     ToolTip.text: qsTr("Move up")
                     onClicked: {
-                        app.httpClientModel.moveCommand(root.selectedCommandIndex, root.selectedCommandIndex - 1);
+                        CPlay.httpClientModel.moveCommand(root.selectedCommandIndex, root.selectedCommandIndex - 1);
                         root.selectedCommandIndex = root.selectedCommandIndex - 1;
                         commandsList.currentIndex = root.selectedCommandIndex;
                         root.loadCommand(root.selectedCommandIndex);
@@ -326,11 +330,11 @@ Kirigami.ApplicationWindow {
                     id: moveDownButton
                     icon.name: "go-down"
                     visible: true
-                    enabled: root.selectedCommandIndex >= 0 && root.selectedCommandIndex < app.httpClientModel.numberOfCommands - 1
+                    enabled: root.selectedCommandIndex >= 0 && root.selectedCommandIndex < CPlay.httpClientModel.numberOfCommands - 1
                     ToolTip.visible: hovered
                     ToolTip.text: qsTr("Move down")
                     onClicked: {
-                        app.httpClientModel.moveCommand(root.selectedCommandIndex, root.selectedCommandIndex + 1);
+                        CPlay.httpClientModel.moveCommand(root.selectedCommandIndex, root.selectedCommandIndex + 1);
                         root.selectedCommandIndex = root.selectedCommandIndex + 1;
                         commandsList.currentIndex = root.selectedCommandIndex;
                         root.loadCommand(root.selectedCommandIndex);
@@ -341,35 +345,38 @@ Kirigami.ApplicationWindow {
             ListView {
                 id: commandsList
                 Layout.fillWidth: true
-                Layout.preferredHeight: parent.height
+                Layout.fillHeight: true
                 clip: true
-                model: app.httpClientModel
+                model: CPlay.httpClientModel
                 currentIndex: root.selectedCommandIndex
 
                 delegate: ItemDelegate {
+                    id: commandRow
+                    required property var model
+                    required property int index
                     width: commandsList.width
-                    highlighted: index === root.selectedCommandIndex
+                    highlighted: commandRow.index === root.selectedCommandIndex
                     contentItem: RowLayout {
                         Label {
                             Layout.fillWidth: true
-                            text: model.title
+                            text: commandRow.model.title
                             elide: Text.ElideRight
                         }
                         Label {
-                            text: root.methodName(model.method) + " "
+                            text: root.methodName(commandRow.model.method) + " "
                             font.bold: true
                             color: Kirigami.Theme.disabledTextColor
                         }
                         Label {
-                            text: model.url
+                            text: commandRow.model.url
                             elide: Text.ElideMiddle
                             Layout.preferredWidth: 250
                             color: Kirigami.Theme.disabledTextColor
                         }
                     }
                     onClicked: {
-                        root.selectedCommandIndex = index;
-                        root.loadCommand(index);
+                        root.selectedCommandIndex = commandRow.index;
+                        root.loadCommand(commandRow.index);
                     }
                 }
 
@@ -383,8 +390,8 @@ Kirigami.ApplicationWindow {
 
             Rectangle {
                 color: Kirigami.Theme.alternateBackgroundColor
-                height: 1
-                width: Kirigami.Units.gridUnit
+                Layout.preferredHeight: 1
+                Layout.preferredWidth: Kirigami.Units.gridUnit
             }
             Kirigami.Heading {
                 level: 3
@@ -393,7 +400,7 @@ Kirigami.ApplicationWindow {
             Rectangle {
                 Layout.fillWidth: true
                 color: Kirigami.Theme.alternateBackgroundColor
-                height: 1
+                Layout.preferredHeight: 1
             }
         }
 
@@ -485,8 +492,8 @@ Kirigami.ApplicationWindow {
                     id: obsOptionComboBox
                     Layout.fillWidth: true
                     editable: true
-                    model: app.wwsClientModel.obsOptions
-                    enabled: !app.wwsClientModel.obsOptionsInProgress
+                    model: CPlay.wwsClientModel.obsOptions
+                    enabled: !CPlay.wwsClientModel.obsOptionsInProgress
                     onActivated: root.applyObsHelperTarget()
                     onAccepted: root.applyObsHelperTarget()
                     onEditTextChanged: root.applyObsHelperTarget()
@@ -494,7 +501,7 @@ Kirigami.ApplicationWindow {
                 ToolButton {
                     icon.name: "view-refresh"
                     icon.height: 16
-                    enabled: editUrl.text !== "" && !app.wwsClientModel.obsOptionsInProgress
+                    enabled: editUrl.text !== "" && !CPlay.wwsClientModel.obsOptionsInProgress
                     onClicked: root.updateObsOptions()
                 }
             }
@@ -529,26 +536,30 @@ Kirigami.ApplicationWindow {
                 Repeater {
                     model: paramsModel
                     delegate: RowLayout {
+                        id: parameterRow
+                        required property int index
+                        required property string paramValue
+                        required property string paramName
                         Layout.fillWidth: true
                         spacing: 4
 
                         TextField {
                             Layout.preferredWidth: 150
                             placeholderText: root.isObsCommand() && root.obsRequestType() !== "" ? "Name" : "Name"
-                            text: paramName
-                            onTextChanged: paramsModel.setProperty(index, "paramName", text)
+                            text: parameterRow.paramName
+                            onTextChanged: paramsModel.setProperty(parameterRow.index, "paramName", text)
                         }
                         Label { text: "=" }
                         TextField {
                             Layout.fillWidth: true
                             placeholderText: "Value"
-                            text: paramValue
-                            onTextChanged: paramsModel.setProperty(index, "paramValue", text)
+                            text: parameterRow.paramValue
+                            onTextChanged: paramsModel.setProperty(parameterRow.index, "paramValue", text)
                         }
                         ToolButton {
                             icon.name: "list-remove"
                             icon.height: 16
-                            onClicked: paramsModel.remove(index)
+                            onClicked: paramsModel.remove(parameterRow.index)
                         }
                     }
                 }
@@ -571,10 +582,10 @@ Kirigami.ApplicationWindow {
                 icon.name: "list-add"
                 enabled: editTitle.text !== "" && editUrl.text !== ""
                 onClicked: {
-                    app.httpClientModel.addCommand(editTitle.text, editUrl.text,
-                        editMethod.currentIndex, getParametersAsJson(),
+                    CPlay.httpClientModel.addCommand(editTitle.text, editUrl.text,
+                        editMethod.currentIndex, root.getParametersAsJson(),
                         editIgnoreStatus.checked);
-                    root.selectedCommandIndex = app.httpClientModel.numberOfCommands - 1;
+                    root.selectedCommandIndex = CPlay.httpClientModel.numberOfCommands - 1;
                 }
             }
             Button {
@@ -582,9 +593,9 @@ Kirigami.ApplicationWindow {
                 icon.name: "document-save"
                 enabled: root.selectedCommandIndex >= 0 && editTitle.text !== "" && editUrl.text !== ""
                 onClicked: {
-                    app.httpClientModel.updateCommand(root.selectedCommandIndex,
+                    CPlay.httpClientModel.updateCommand(root.selectedCommandIndex,
                         editTitle.text, editUrl.text,
-                        editMethod.currentIndex, getParametersAsJson(),
+                        editMethod.currentIndex, root.getParametersAsJson(),
                         editIgnoreStatus.checked);
                 }
             }
@@ -593,9 +604,9 @@ Kirigami.ApplicationWindow {
                 icon.name: "list-remove"
                 enabled: root.selectedCommandIndex >= 0
                 onClicked: {
-                    app.httpClientModel.removeCommand(root.selectedCommandIndex);
+                    CPlay.httpClientModel.removeCommand(root.selectedCommandIndex);
                     root.selectedCommandIndex = -1;
-                    clearEditFields();
+                    root.clearEditFields();
                 }
             }
             Item { Layout.fillWidth: true }
@@ -608,7 +619,7 @@ Kirigami.ApplicationWindow {
                     statusLabel.color = Kirigami.Theme.disabledTextColor;
                     responseArea.text = "";
                     root.sendCommand(editUrl.text, editMethod.currentIndex,
-                        getParametersAsJson(), editIgnoreStatus.checked);
+                        root.getParametersAsJson(), editIgnoreStatus.checked);
                 }
             }
         }
@@ -619,8 +630,8 @@ Kirigami.ApplicationWindow {
 
             Rectangle {
                 color: Kirigami.Theme.alternateBackgroundColor
-                height: 1
-                width: Kirigami.Units.gridUnit
+                Layout.preferredHeight: 1
+                Layout.preferredWidth: Kirigami.Units.gridUnit
             }
             Kirigami.Heading {
                 level: 3
@@ -634,7 +645,7 @@ Kirigami.ApplicationWindow {
             Rectangle {
                 Layout.fillWidth: true
                 color: Kirigami.Theme.alternateBackgroundColor
-                height: 1
+                Layout.preferredHeight: 1
             }
         }
 

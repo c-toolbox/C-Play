@@ -5,6 +5,8 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Window
 import QtQuick.Layouts
@@ -20,6 +22,8 @@ import "Components/WindowHelpers.js" as WindowHelpers
 // placed on the master, on every node, or on one single node.
 Kirigami.ApplicationWindow {
     id: root
+
+    required property Main hostWindow
 
     color: Kirigami.Theme.alternateBackgroundColor
     height: 780
@@ -107,12 +111,12 @@ Kirigami.ApplicationWindow {
             if (id !== "" && ids.indexOf(id) < 0)
                 ids.push(id);
         };
-        for (var i = 0; i < root.comp.videos.length; ++i) {
-            var nodes = root.comp.videos[i].nodes;
-            for (var j = 0; j < nodes.length; ++j)
+        for (let i = 0; i < root.comp.videos.length; ++i) {
+            let nodes = root.comp.videos[i].nodes;
+            for (let j = 0; j < nodes.length; ++j)
                 add(nodes[j].id);
         }
-        for (var k = 0; k < root.extraNodeIds.length; ++k)
+        for (let k = 0; k < root.extraNodeIds.length; ++k)
             add(root.extraNodeIds[k]);
         root.nodeIds = ids;
     }
@@ -138,7 +142,7 @@ Kirigami.ApplicationWindow {
     function nodeRec(e, id, create) {
         if (!e)
             return null;
-        for (var i = 0; i < e.nodes.length; ++i) {
+        for (let i = 0; i < e.nodes.length; ++i) {
             if (e.nodes[i].id === id)
                 return e.nodes[i];
         }
@@ -180,7 +184,7 @@ Kirigami.ApplicationWindow {
         var ids = root.nodeIds;
         var playing = [];
         var audio = [];
-        for (var i = 0; i < ids.length; ++i) {
+        for (let i = 0; i < ids.length; ++i) {
             if (root.resolvedFile(e, ids[i]) !== "")
                 playing.push(ids[i]);
             if (root.audioOnNode(e, ids[i]))
@@ -198,7 +202,7 @@ Kirigami.ApplicationWindow {
 
     function uniqueName(base) {
         var names = root.comp.videos.map(function (v) { return v.name; });
-        for (var n = 1; ; ++n) {
+        for (let n = 1; ; ++n) {
             if (names.indexOf(base + n) < 0)
                 return base + n;
         }
@@ -245,7 +249,7 @@ Kirigami.ApplicationWindow {
         if (!e)
             return;
         e.audio = (mode === "all");
-        for (var i = 0; i < e.nodes.length; ++i) {
+        for (let i = 0; i < e.nodes.length; ++i) {
             e.nodes[i].audio = "default";
         }
         if (mode === "only")
@@ -298,7 +302,7 @@ Kirigami.ApplicationWindow {
         if (path.toLowerCase().indexOf(".cplaymulti") < 0 && path.toLowerCase().indexOf(".json") < 0)
             path += ".cplaymulti";
         // Write node paths in the order of the node list.
-        for (var i = 0; i < root.comp.videos.length; ++i) {
+        for (let i = 0; i < root.comp.videos.length; ++i) {
             root.comp.videos[i].nodes.sort(function (a, b) {
                 return root.nodeIds.indexOf(a.id) - root.nodeIds.indexOf(b.id);
             });
@@ -313,7 +317,7 @@ Kirigami.ApplicationWindow {
         root.lastFolder = path;
         statusLabel.show(qsTr("Saved %1").arg(path), false);
         if (thenPlay)
-            mpv.loadFile(path);
+            root.hostWindow.video.loadFile(path);
     }
 
     function save(thenPlay) {
@@ -339,7 +343,7 @@ Kirigami.ApplicationWindow {
         pickDialog.nameFilters = filters;
         var folder = backend.folderUrlOf(current !== "" ? current : root.lastFolder);
         if (folder.toString() === "" && LocationSettings.cPlayMediaLocation !== "")
-            folder = app.pathToUrl(LocationSettings.cPlayMediaLocation);
+            folder = CPlay.pathToUrl(LocationSettings.cPlayMediaLocation);
         if (folder.toString() !== "")
             pickDialog.currentFolder = folder;
         pickDialog.callback = callback;
@@ -504,7 +508,7 @@ Kirigami.ApplicationWindow {
                     if (folder.toString() !== "")
                         openDialog.currentFolder = folder;
                     else
-                        openDialog.currentFolder = app.pathToUrl("./data/multivideo");
+                        openDialog.currentFolder = CPlay.pathToUrl("./data/multivideo");
                     Qt.callLater(function () {
                         openDialog.open();
                     });
@@ -579,7 +583,7 @@ Kirigami.ApplicationWindow {
             Button {
                 icon.name: "network-workgroup"
                 text: qsTr("Node Configuration...")
-                onClicked: WindowHelpers.showWindow(nodeConfigurationWindow)
+                onClicked: WindowHelpers.showWindow(root.hostWindow.nodeSettings)
                 ToolTip.visible: hovered
                 ToolTip.text: qsTr("Edit nodes.json: the node ids and the IP address of each node.")
             }
@@ -621,19 +625,21 @@ Kirigami.ApplicationWindow {
                         currentIndex: root.selected + 1
 
                         delegate: ItemDelegate {
-                            readonly property bool isMaster: index === 0
-                            readonly property var e: isMaster ? null : root.comp.videos[index - 1]
+                            id: videoRow
+                            required property int index
+                            readonly property bool isMaster: videoRow.index === 0
+                            readonly property var e: isMaster ? null : root.comp.videos[videoRow.index - 1]
 
                             width: ListView.view.width
                             highlighted: ListView.isCurrentItem
-                            onClicked: root.selected = index - 1
+                            onClicked: root.selected = videoRow.index - 1
 
                             contentItem: RowLayout {
                                 spacing: Kirigami.Units.smallSpacing
                                 Kirigami.Icon {
                                     Layout.preferredWidth: Kirigami.Units.iconSizes.smallMedium
                                     Layout.preferredHeight: Kirigami.Units.iconSizes.smallMedium
-                                    source: isMaster ? "computer" : (e.type === "audio" ? "audio-x-generic" : "video-x-generic")
+                                    source: videoRow.isMaster ? "computer" : (videoRow.e.type === "audio" ? "audio-x-generic" : "video-x-generic")
                                 }
                                 ColumnLayout {
                                     Layout.fillWidth: true
@@ -641,8 +647,8 @@ Kirigami.ApplicationWindow {
                                     Label {
                                         Layout.fillWidth: true
                                         elide: Text.ElideRight
-                                        font.bold: isMaster
-                                        text: isMaster ? qsTr("Master reference") : (e.name !== "" ? e.name : qsTr("(unnamed)"))
+                                        font.bold: videoRow.isMaster
+                                        text: videoRow.isMaster ? qsTr("Master reference") : (videoRow.e.name !== "" ? videoRow.e.name : qsTr("(unnamed)"))
                                     }
                                     Label {
                                         Layout.fillWidth: true
@@ -650,12 +656,12 @@ Kirigami.ApplicationWindow {
                                         font: Kirigami.Theme.smallFont
                                         color: Kirigami.Theme.disabledTextColor
                                         text: {
-                                            root.issues; // re-evaluate after edits
-                                            if (isMaster) {
-                                                var m = root.comp.master;
+                                            void root.issues; // re-evaluate after edits
+                                            if (videoRow.isMaster) {
+                                                let m = root.comp.master;
                                                 return (m.file !== "" ? root.fileName(m.file) : qsTr("no file")) + (m.audio ? qsTr(" · audio") : qsTr(" · muted"));
                                             }
-                                            return root.entrySummary(e);
+                                            return root.entrySummary(videoRow.e);
                                         }
                                     }
                                 }
@@ -1098,6 +1104,7 @@ Kirigami.ApplicationWindow {
                         ListView {
                             model: root.routing
                             delegate: RowLayout {
+                                id: errorRow
                                 required property var modelData
                                 width: ListView.view.width
                                 spacing: Kirigami.Units.largeSpacing
@@ -1105,18 +1112,18 @@ Kirigami.ApplicationWindow {
                                 Kirigami.Icon {
                                     Layout.preferredWidth: Kirigami.Units.iconSizes.small
                                     Layout.preferredHeight: Kirigami.Units.iconSizes.small
-                                    source: modelData.sources.length === 0 ? "audio-volume-muted" : "audio-volume-high"
+                                    source: errorRow.modelData.sources.length === 0 ? "audio-volume-muted" : "audio-volume-high"
                                 }
                                 Label {
                                     Layout.preferredWidth: 120
-                                    font.bold: modelData.isMaster
-                                    text: modelData.target
+                                    font.bold: errorRow.modelData.isMaster
+                                    text: errorRow.modelData.target
                                 }
                                 Label {
                                     Layout.fillWidth: true
                                     elide: Text.ElideRight
-                                    text: modelData.sources.length === 0 ? qsTr("no audio") : modelData.sources.join(" + ")
-                                    color: modelData.sources.length === 0 ? Kirigami.Theme.disabledTextColor : (modelData.sources.length > 1 ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.textColor)
+                                    text: errorRow.modelData.sources.length === 0 ? qsTr("no audio") : errorRow.modelData.sources.join(" + ")
+                                    color: errorRow.modelData.sources.length === 0 ? Kirigami.Theme.disabledTextColor : (errorRow.modelData.sources.length > 1 ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.textColor)
                                 }
                             }
                         }
@@ -1128,19 +1135,20 @@ Kirigami.ApplicationWindow {
                         ListView {
                             model: root.issues
                             delegate: RowLayout {
+                                id: warningRow
                                 required property var modelData
                                 width: ListView.view.width
 
                                 Kirigami.Icon {
                                     Layout.preferredWidth: Kirigami.Units.iconSizes.small
                                     Layout.preferredHeight: Kirigami.Units.iconSizes.small
-                                    source: modelData.level === "error" ? "dialog-error" : (modelData.level === "warning" ? "dialog-warning" : "dialog-information")
+                                    source: warningRow.modelData.level === "error" ? "dialog-error" : (warningRow.modelData.level === "warning" ? "dialog-warning" : "dialog-information")
                                 }
                                 Label {
                                     Layout.fillWidth: true
                                     wrapMode: Text.WordWrap
-                                    text: modelData.text
-                                    color: modelData.level === "error" ? Kirigami.Theme.negativeTextColor : (modelData.level === "warning" ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.textColor)
+                                    text: warningRow.modelData.text
+                                    color: warningRow.modelData.level === "error" ? Kirigami.Theme.negativeTextColor : (warningRow.modelData.level === "warning" ? Kirigami.Theme.neutralTextColor : Kirigami.Theme.textColor)
                                 }
                             }
                         }

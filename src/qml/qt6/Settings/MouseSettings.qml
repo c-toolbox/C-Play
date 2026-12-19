@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+pragma ComponentBehavior: Bound
+
 import QtQml
 import QtQuick
 import QtQuick.Layouts
@@ -71,10 +73,11 @@ SettingsBasePage {
 
             delegate: ItemDelegate {
                 id: delegate
+                required property var model
 
                 function openSelectActionPopup() {
-                    selectActionPopup.buttonIndex = model.index;
-                    selectActionPopup.title = model.label;
+                    selectActionPopup.buttonIndex = delegate.model.index;
+                    selectActionPopup.title = delegate.model.label;
                     selectActionPopup.open();
                 }
 
@@ -84,21 +87,21 @@ SettingsBasePage {
                 contentItem: RowLayout {
                     Kirigami.IconTitleSubtitle {
                         Layout.fillWidth: true
-                        icon.name: MouseSettings[model.key] ? "checkmark" : ""
+                        icon.name: MouseSettings[delegate.model.key] ? "checkmark" : ""
                         subtitle: {
-                            var actionName = MouseSettings[model.key];
-                            if (actionName && appActions[actionName])
-                                return appActions[actionName].text;
+                            var actionName = MouseSettings[delegate.model.key];
+                            if (actionName && root.hostWindow.appActions[actionName])
+                                return root.hostWindow.appActions[actionName].text;
                             return "No action set";
                         }
-                        title: model.label
+                        title: delegate.model.label
                     }
                     ToolButton {
                         icon.name: "edit-clear-all"
-                        visible: MouseSettings[model.key]
+                        visible: MouseSettings[delegate.model.key]
 
                         onClicked: {
-                            MouseSettings[model.key] = "";
+                            MouseSettings[delegate.model.key] = "";
                             MouseSettings.save();
                         }
 
@@ -113,8 +116,8 @@ SettingsBasePage {
 
                 Connections {
                     function onActionSelected(actionName) {
-                        if (selectActionPopup.buttonIndex === model.index) {
-                            MouseSettings[model.key] = actionName;
+                        if (selectActionPopup.buttonIndex === delegate.model.index) {
+                            MouseSettings[delegate.model.key] = actionName;
                             MouseSettings.save();
                         }
                     }
@@ -124,10 +127,11 @@ SettingsBasePage {
             }
         }
         Item {
-            height: Kirigami.Units.gridUnit
-            width: Kirigami.Units.gridUnit
+            Layout.preferredHeight: Kirigami.Units.gridUnit
+            Layout.preferredWidth: Kirigami.Units.gridUnit
         }
         SelectActionPopup {
+            appActions: root.hostWindow.appActions
             id: selectActionPopup
 
             subtitle: "Double click to set action"

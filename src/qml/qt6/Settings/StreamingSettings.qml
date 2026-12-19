@@ -23,7 +23,7 @@ SettingsBasePage {
         title: "Choose yt-dlp executable"
 
         onAccepted: {
-            ytdlpPathText.text = playerController.returnRelativeOrAbsolutePath(ytdlpPathDialog.selectedFile.toString());
+            ytdlpPathText.text = CPlay.player.returnRelativeOrAbsolutePath(ytdlpPathDialog.selectedFile.toString());
             StreamSettings.ytdlpPath = ytdlpPathText.text;
             StreamSettings.save();
         }
@@ -106,9 +106,9 @@ SettingsBasePage {
                 color: Kirigami.Theme.neutralTextColor
                 text: qsTr("YouTube URLs in Stream layers are resolved by mpv via the external yt-dlp tool. "
                          + "Every cluster node playing such a layer needs yt-dlp too. Status on this machine: ")
-                      + (app.resolveYtdlpPath() === ""
+                      + (CPlay.resolveYtdlpPath() === ""
                          ? qsTr("yt-dlp NOT found - download yt-dlp.exe and place it next to C-Play.exe (or into <working directory>/plugins/), on PATH, or set the path above.")
-                         : qsTr("found: %1").arg(app.resolveYtdlpPath()))
+                         : qsTr("found: %1").arg(CPlay.resolveYtdlpPath()))
             }
             Label {
                 Layout.alignment: Qt.AlignRight
@@ -143,7 +143,7 @@ SettingsBasePage {
                 Layout.fillWidth: true
             }
             CheckBox {
-                visible: NDI_SUPPORT
+                visible: CPlay.hasNdi
                 Layout.columnSpan: 2
                 text: qsTr("Convert NDI input on the GPU (recreate NDI layers to apply)")
                 checked: StreamSettings.ndiReceiveGpuConversion
@@ -157,7 +157,7 @@ SettingsBasePage {
                 Layout.fillWidth: true
             }
             CheckBox {
-                visible: NDI_SUPPORT
+                visible: CPlay.hasNdi
                 Layout.columnSpan: 2
                 text: qsTr("Convert NDI output on the GPU (restart outputs to apply; discards alpha)")
                 checked: StreamSettings.ndiOutputGpuConversion
@@ -171,7 +171,7 @@ SettingsBasePage {
                 Layout.fillWidth: true
             }
             Label {
-                visible: NDI_SUPPORT
+                visible: CPlay.hasNdi
                 Layout.columnSpan: 2
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
@@ -225,12 +225,12 @@ SettingsBasePage {
             }
 
             Item {
-                visible: NODE_STREAM_SUPPORT && NDI_SUPPORT
-                height: 1
-                width: 1
+                visible: CPlay.hasNodeStream && CPlay.hasNdi
+                Layout.preferredHeight: 1
+                Layout.preferredWidth: 1
             }
             CheckBox {
-                visible: NODE_STREAM_SUPPORT && NDI_SUPPORT
+                visible: CPlay.hasNodeStream && CPlay.hasNdi
                 checked: StreamSettings.nodeStreamPreferNdi
                 text: qsTr("Prefer NDI for streaming layers to the nodes, instead of UDP multicast.")
 
@@ -244,7 +244,7 @@ SettingsBasePage {
                 }
             }
             Item {
-                visible: NODE_STREAM_SUPPORT && NDI_SUPPORT
+                visible: CPlay.hasNodeStream && CPlay.hasNdi
                 Layout.fillWidth: true
             }
 
@@ -256,7 +256,7 @@ SettingsBasePage {
                 Layout.fillWidth: true
             }
             Label {
-                visible: NODE_STREAM_SUPPORT
+                visible: CPlay.hasNodeStream
                 Layout.columnSpan: 2
                 Layout.fillWidth: true
                 wrapMode: Text.WordWrap
@@ -267,7 +267,7 @@ SettingsBasePage {
                 Layout.fillWidth: true
             }
             RowLayout {
-                visible: NODE_STREAM_SUPPORT
+                visible: CPlay.hasNodeStream
                 Layout.columnSpan: 2
                 CheckBox {
                     text: qsTr("DirectShow")
@@ -304,12 +304,12 @@ SettingsBasePage {
             }
 
             Label {
-                visible: NODE_STREAM_SUPPORT
+                visible: CPlay.hasNodeStream
                 Layout.alignment: Qt.AlignRight
                 text: qsTr("Base multicast group:")
             }
             TextField {
-                visible: NODE_STREAM_SUPPORT
+                visible: CPlay.hasNodeStream
                 placeholderText: "239.192.77.1"
                 text: StreamSettings.nodeStreamBaseGroup
 
@@ -323,17 +323,17 @@ SettingsBasePage {
                 }
             }
             Item {
-                visible: NODE_STREAM_SUPPORT
+                visible: CPlay.hasNodeStream
                 Layout.fillWidth: true
             }
 
             Label {
-                visible: NODE_STREAM_SUPPORT
+                visible: CPlay.hasNodeStream
                 Layout.alignment: Qt.AlignRight
                 text: qsTr("Base port:")
             }
             DeferredSpinBox {
-                visible: NODE_STREAM_SUPPORT
+                visible: CPlay.hasNodeStream
                 editable: true
                 from: 1024
                 to: 65535
@@ -345,17 +345,17 @@ SettingsBasePage {
                 }
             }
             Item {
-                visible: NODE_STREAM_SUPPORT
+                visible: CPlay.hasNodeStream
                 Layout.fillWidth: true
             }
 
             Label {
-                visible: NODE_STREAM_SUPPORT
+                visible: CPlay.hasNodeStream
                 Layout.alignment: Qt.AlignRight
                 text: qsTr("Master interface address:")
             }
             TextField {
-                visible: NODE_STREAM_SUPPORT
+                visible: CPlay.hasNodeStream
                 placeholderText: qsTr("Cluster master address")
                 text: StreamSettings.nodeStreamInterface
 
@@ -369,17 +369,17 @@ SettingsBasePage {
                 }
             }
             Item {
-                visible: NODE_STREAM_SUPPORT
+                visible: CPlay.hasNodeStream
                 Layout.fillWidth: true
             }
 
             Label {
-                visible: NODE_STREAM_SUPPORT
+                visible: CPlay.hasNodeStream
                 Layout.alignment: Qt.AlignRight
                 text: qsTr("Max datagram size (bytes):")
             }
             RowLayout {
-                visible: NODE_STREAM_SUPPORT
+                visible: CPlay.hasNodeStream
                 DeferredSpinBox {
                     editable: true
                     from: 576
@@ -397,17 +397,17 @@ SettingsBasePage {
                 }
             }
             Item {
-                visible: NODE_STREAM_SUPPORT
+                visible: CPlay.hasNodeStream
                 Layout.fillWidth: true
             }
 
             Label {
-                visible: NODE_STREAM_SUPPORT
+                visible: CPlay.hasNodeStream
                 Layout.alignment: Qt.AlignRight
                 text: qsTr("Send rate limit (Mbit/s):")
             }
             RowLayout {
-                visible: NODE_STREAM_SUPPORT
+                visible: CPlay.hasNodeStream
                 DeferredSpinBox {
                     editable: true
                     from: 0
@@ -426,17 +426,17 @@ SettingsBasePage {
                 }
             }
             Item {
-                visible: NODE_STREAM_SUPPORT
+                visible: CPlay.hasNodeStream
                 Layout.fillWidth: true
             }
 
             Item {
-                visible: NODE_STREAM_SUPPORT
-                height: 1
-                width: 1
+                visible: CPlay.hasNodeStream
+                Layout.preferredHeight: 1
+                Layout.preferredWidth: 1
             }
             CheckBox {
-                visible: NODE_STREAM_SUPPORT
+                visible: CPlay.hasNodeStream
                 checked: StreamSettings.nodeStreamCompressLz4
                 text: qsTr("Compress streams with LZ4.")
 
@@ -450,17 +450,17 @@ SettingsBasePage {
                 }
             }
             Item {
-                visible: NODE_STREAM_SUPPORT
+                visible: CPlay.hasNodeStream
                 Layout.fillWidth: true
             }
 
             Item {
-                visible: NODE_STREAM_SUPPORT
-                height: 1
-                width: 1
+                visible: CPlay.hasNodeStream
+                Layout.preferredHeight: 1
+                Layout.preferredWidth: 1
             }
             CheckBox {
-                visible: NODE_STREAM_SUPPORT
+                visible: CPlay.hasNodeStream
                 checked: StreamSettings.nodeStreamDeltaFrames
                 text: qsTr("Send only changed regions (delta frames).")
 
@@ -474,17 +474,17 @@ SettingsBasePage {
                 }
             }
             Item {
-                visible: NODE_STREAM_SUPPORT
+                visible: CPlay.hasNodeStream
                 Layout.fillWidth: true
             }
 
             Label {
-                visible: NODE_STREAM_SUPPORT
+                visible: CPlay.hasNodeStream
                 Layout.alignment: Qt.AlignRight
                 text: qsTr("Keyframe interval (msec):")
             }
             RowLayout {
-                visible: NODE_STREAM_SUPPORT
+                visible: CPlay.hasNodeStream
                 DeferredSpinBox {
                     editable: true
                     from: 50
@@ -503,17 +503,17 @@ SettingsBasePage {
                 }
             }
             Item {
-                visible: NODE_STREAM_SUPPORT
+                visible: CPlay.hasNodeStream
                 Layout.fillWidth: true
             }
 
             Label {
-                visible: NODE_STREAM_SUPPORT
+                visible: CPlay.hasNodeStream
                 Layout.alignment: Qt.AlignRight
                 text: qsTr("Frame-locked wait (msec):")
             }
             RowLayout {
-                visible: NODE_STREAM_SUPPORT
+                visible: CPlay.hasNodeStream
                 DeferredSpinBox {
                     editable: true
                     from: 0
@@ -531,17 +531,17 @@ SettingsBasePage {
                 }
             }
             Item {
-                visible: NODE_STREAM_SUPPORT
+                visible: CPlay.hasNodeStream
                 Layout.fillWidth: true
             }
 
             Label {
-                visible: NODE_STREAM_SUPPORT
+                visible: CPlay.hasNodeStream
                 Layout.alignment: Qt.AlignRight
                 text: qsTr("Frame-locked latency guard (msec):")
             }
             RowLayout {
-                visible: NODE_STREAM_SUPPORT
+                visible: CPlay.hasNodeStream
                 DeferredSpinBox {
                     editable: true
                     from: 0
@@ -559,17 +559,17 @@ SettingsBasePage {
                 }
             }
             Item {
-                visible: NODE_STREAM_SUPPORT
+                visible: CPlay.hasNodeStream
                 Layout.fillWidth: true
             }
 
             Label {
-                visible: NODE_STREAM_SUPPORT
+                visible: CPlay.hasNodeStream
                 Layout.alignment: Qt.AlignRight
                 text: qsTr("Multicast TTL:")
             }
             DeferredSpinBox {
-                visible: NODE_STREAM_SUPPORT
+                visible: CPlay.hasNodeStream
                 editable: true
                 from: 1
                 to: 32
@@ -581,17 +581,17 @@ SettingsBasePage {
                 }
             }
             Item {
-                visible: NODE_STREAM_SUPPORT
+                visible: CPlay.hasNodeStream
                 Layout.fillWidth: true
             }
 
             Item {
-                visible: NODE_STREAM_SUPPORT
-                height: 1
-                width: 1
+                visible: CPlay.hasNodeStream
+                Layout.preferredHeight: 1
+                Layout.preferredWidth: 1
             }
             CheckBox {
-                visible: NODE_STREAM_SUPPORT
+                visible: CPlay.hasNodeStream
                 checked: StreamSettings.nodeStreamLoopback
                 text: qsTr("Deliver streams to nodes running on the master computer.")
 
@@ -601,17 +601,17 @@ SettingsBasePage {
                 }
             }
             Item {
-                visible: NODE_STREAM_SUPPORT
+                visible: CPlay.hasNodeStream
                 Layout.fillWidth: true
             }
 
             Item {
-                visible: NODE_STREAM_SUPPORT
-                height: 1
-                width: 1
+                visible: CPlay.hasNodeStream
+                Layout.preferredHeight: 1
+                Layout.preferredWidth: 1
             }
             CheckBox {
-                visible: NODE_STREAM_SUPPORT
+                visible: CPlay.hasNodeStream
                 checked: StreamSettings.nodeStreamAllowPartialFrames
                 text: qsTr("Show frames with lost packets on the nodes (may mix two frames).")
 
@@ -625,7 +625,7 @@ SettingsBasePage {
                 }
             }
             Item {
-                visible: NODE_STREAM_SUPPORT
+                visible: CPlay.hasNodeStream
                 Layout.fillWidth: true
             }
         }

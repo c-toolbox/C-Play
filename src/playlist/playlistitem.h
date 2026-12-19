@@ -127,6 +127,7 @@ public:
 class PlayListItem : public QObject {
     Q_OBJECT
     QML_ELEMENT
+    QML_UNCREATABLE("Owned by PlayListModel")
 
 public:
     explicit PlayListItem(const QString &path, int i = 0, QObject *parent = nullptr);

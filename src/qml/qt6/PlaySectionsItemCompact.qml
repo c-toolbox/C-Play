@@ -5,9 +5,10 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Layouts
 
 import org.kde.kirigami as Kirigami
 import org.ctoolbox.cplay
@@ -15,7 +16,11 @@ import org.ctoolbox.cplay
 ItemDelegate {
     id: root
 
-    property string rowNumber: (index + 1).toString()
+    required property PlaySections panel
+    required property int index
+    required property var model
+
+    property string rowNumber: String(root.index + 1)
 
     // Drag state for visual feedback
     property bool dragging: false
@@ -25,11 +30,11 @@ ItemDelegate {
     property var insertionIndicator: null
 
     function mainText() {
-        const rowNumber = pad(root.rowNumber, sectionsView.count.toString().length) + ". ";
+        const rowNumber = pad(root.rowNumber, root.panel.sectionsView.count.toString().length) + ". ";
         if (PlaylistSettings.showRowNumber) {
-            return rowNumber + (model.title);
+            return rowNumber + (root.model.title);
         }
-        return (model.title);
+        return (root.model.title);
     }
     function pad(number, length) {
         while (number.length < length)
@@ -37,23 +42,23 @@ ItemDelegate {
         return number;
     }
     function subText() {
-        return model.startTime + " - " + model.endTime + " (" + model.duration + ")" + "\nAt end: " + model.eosMode;
+        return root.model.startTime + " - " + root.model.endTime + " (" + root.model.duration + ")" + "\nAt end: " + root.model.eosMode;
     }
 
-    down: model.isPlaying
+    down: root.model.isPlaying
     implicitWidth: ListView.view.width
     padding: 0
 
     background: Rectangle {
         anchors.fill: parent
         color: {
-            if (highlighted) {
+            if (root.highlighted) {
                 return Qt.alpha(Kirigami.Theme.highlightColor, 0.6);
             }
-            if (hovered) {
+            if (root.hovered) {
                 return Qt.alpha(Kirigami.Theme.hoverColor, 0.4);
             }
-            if (down) {
+            if (root.down) {
                 return Qt.alpha(Kirigami.Theme.positiveBackgroundColor, 0.8);
             }
             return Kirigami.Theme.backgroundColor;
@@ -63,9 +68,9 @@ ItemDelegate {
         color: root.hovered || root.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
         icon.color: color
         icon.name: "drive-partition-symbolic"
-        icon.width: model.isPlaying ? root.height * 0.8 : 0
-        subtitle: subText()
-        title: mainText()
+        icon.width: root.model.isPlaying ? root.height * 0.8 : 0
+        subtitle: root.subText()
+        title: root.mainText()
     }
 
     // Fade to here for the section: shown while the mouse is over the row.
@@ -82,7 +87,7 @@ ItemDelegate {
         visible: (root.hovered || hovered) && !root.dragging
 
         // The row is selected when the section loads (at the seek).
-        onClicked: mpv.fadeToSection(index)
+        onClicked: root.panel.video.fadeToSection(root.index)
 
         ToolTip.delay: Kirigami.Units.toolTipDelay
         ToolTip.text: qsTr("Fade to this section: fades to black, loads the section and fades up, playing or paused as before (Settings > Playback)")
@@ -113,7 +118,7 @@ ItemDelegate {
             Rectangle {
                 color: Kirigami.Theme.highlightColor
                 height: 4
-                width: parent ? parent.width : sectionsView.width
+                width: parent ? parent.width : root.panel.sectionsView.width
                 radius: 2
                 opacity: 0.95
                 z: 10000
@@ -136,40 +141,40 @@ ItemDelegate {
                 root.z = 9999; // bring to front while dragging
                 root.opacity = 0.85;
                 // ensure current index follows selection while dragging
-                sectionsView.currentIndex = index;
+                root.panel.sectionsView.currentIndex = root.index;
 
                 // Constrain the drag to the visible content area
                 drag.minimumY = 0;
-                drag.maximumY = Math.max(0, sectionsView.contentHeight);
+                drag.maximumY = Math.max(0, root.panel.sectionsView.contentHeight);
 
                 // create insertion indicator (shared transient visual between rows)
-                if (sectionsView && sectionsView.contentItem && !root.insertionIndicator) {
+                if (root.panel.sectionsView && root.panel.sectionsView.contentItem && !root.insertionIndicator) {
                     // create indicator initially at current center position
-                    root.insertionIndicator = insertionLineComp.createObject(sectionsView.contentItem, { x: 0, y: root.y + root.height/2 - 2, width: sectionsView.width });
+                    root.insertionIndicator = insertionLineComp.createObject(root.panel.sectionsView.contentItem, { x: 0, y: root.y + root.height/2 - 2, width: root.panel.sectionsView.width });
                 }
             }
             onPositionChanged: {
                 // Optional: auto-scroll the list when dragging near edges
                 var edgeThreshold = 20;
                 var localY = root.y;
-                if (localY < sectionsView.contentY + edgeThreshold && sectionsView.contentY > 0) {
-                    sectionsView.contentY = Math.max(0, sectionsView.contentY - 8);
+                if (localY < root.panel.sectionsView.contentY + edgeThreshold && root.panel.sectionsView.contentY > 0) {
+                    root.panel.sectionsView.contentY = Math.max(0, root.panel.sectionsView.contentY - 8);
                 }
-                var bottomEdge = sectionsView.contentHeight - edgeThreshold - root.height;
-                if (localY > bottomEdge && (sectionsView.contentY < sectionsView.contentHeight - sectionsView.height)) {
-                    sectionsView.contentY = Math.min(sectionsView.contentHeight - sectionsView.height, sectionsView.contentY + 8);
+                var bottomEdge = root.panel.sectionsView.contentHeight - edgeThreshold - root.height;
+                if (localY > bottomEdge && (root.panel.sectionsView.contentY < root.panel.sectionsView.contentHeight - root.panel.sectionsView.height)) {
+                    root.panel.sectionsView.contentY = Math.min(root.panel.sectionsView.contentHeight - root.panel.sectionsView.height, root.panel.sectionsView.contentY + 8);
                 }
 
                 // update insertion indicator position to show where the item will land
                 if (root.insertionIndicator) {
                     // compute index based on delegate center
-                    var centerY = root.y + root.height / 2;
-                    var destIndex = Math.floor(centerY / root.height);
+                    let centerY = root.y + root.height / 2;
+                    let destIndex = Math.floor(centerY / root.height);
                     if (destIndex < 0) destIndex = 0;
-                    if (destIndex > sectionsView.count - 1) destIndex = sectionsView.count - 1;
+                    if (destIndex > root.panel.sectionsView.count - 1) destIndex = root.panel.sectionsView.count - 1;
 
-                    var halfIndicator = root.insertionIndicator.height / 2;
-                    var indicatorY;
+                    let halfIndicator = root.insertionIndicator.height / 2;
+                    let indicatorY;
 
                     // When dragging down, show the indicator at the BOTTOM of the target item
                     // (i.e. after that item). When dragging up, show it at the TOP of the target item.
@@ -183,12 +188,12 @@ ItemDelegate {
 
                     // clamp indicator to content area
                     if (indicatorY < 0) indicatorY = 0;
-                    var maxIndicatorY = sectionsView.contentHeight - root.insertionIndicator.height;
+                    let maxIndicatorY = root.panel.sectionsView.contentHeight - root.insertionIndicator.height;
                     if (indicatorY > maxIndicatorY) indicatorY = maxIndicatorY;
 
                     root.insertionIndicator.y = indicatorY;
                     // ensure width follows view width (in case of resize while dragging)
-                    root.insertionIndicator.width = sectionsView.width;
+                    root.insertionIndicator.width = root.panel.sectionsView.width;
                 }
             }
             onCanceled: {
@@ -212,16 +217,16 @@ ItemDelegate {
                 var centerY = root.y + root.height / 2;
                 var destIndex = Math.floor(centerY / root.height);
                 if (destIndex < 0) destIndex = 0;
-                if (destIndex > sectionsView.count - 1) destIndex = sectionsView.count - 1;
+                if (destIndex > root.panel.sectionsView.count - 1) destIndex = root.panel.sectionsView.count - 1;
 
                 // If dragged down, insert AFTER destIndex; if up, insert BEFORE destIndex.
                 var finalDest = (root.y > root.originalY) ? (destIndex) : destIndex;
 
                 // clamp finalDest to valid range (last valid index is count-1)
                 if (finalDest < 0) finalDest = 0;
-                if (finalDest > sectionsView.count - 1) finalDest = sectionsView.count - 1;
+                if (finalDest > root.panel.sectionsView.count - 1) finalDest = root.panel.sectionsView.count - 1;
 
-                mpv.playSectionsModel.moveSection(index, finalDest);
+                root.panel.video.playSectionsModel.moveSection(root.index, finalDest);
 
                 // remove transient indicator after move
                 if (root.insertionIndicator) {
@@ -233,8 +238,8 @@ ItemDelegate {
     }
 
     onDoubleClicked: {
-        mpv.pause = true;
-        mpv.loadSection(index);
+        root.panel.video.pause = true;
+        root.panel.video.loadSection(root.index);
     }
 
     Timer {
@@ -243,7 +248,7 @@ ItemDelegate {
         interval: 2000
 
         onTriggered: {
-            mpv.pause = false;
+            root.panel.video.pause = false;
         }
     }
 }

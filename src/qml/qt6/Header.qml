@@ -6,6 +6,8 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -19,11 +21,13 @@ import "Components/WindowHelpers.js" as WindowHelpers
 
 ToolBar {
     id: root
+    required property Main hostWindow
+    readonly property MpvVideo video: hostWindow.video
 
     property var audioTracks
 
     position: ToolBar.Header
-    visible: UserInterfaceSettings.showHeader && !window.hideUI
+    visible: UserInterfaceSettings.showHeader && !root.hostWindow.hideUI
 
     RowLayout {
         id: headerRow
@@ -31,7 +35,7 @@ ToolBar {
         width: parent.width
 
         ToolButton {
-            action: actions.openAction
+            action: root.hostWindow.playerActions.openAction
             focusPolicy: Qt.NoFocus
             display: Window.width < 1600 ? AbstractButton.IconOnly : AbstractButton.TextBesideIcon
 
@@ -42,7 +46,7 @@ ToolBar {
         ToolButton {
             id: saveAsCPlayFileActionButton
 
-            action: actions.saveAsCPlayFileAction
+            action: root.hostWindow.playerActions.saveAsCPlayFileAction
             enabled: false
             focusPolicy: Qt.NoFocus
             display: Window.width < 1600 ? AbstractButton.IconOnly : AbstractButton.TextBesideIcon
@@ -53,22 +57,22 @@ ToolBar {
         }
         Connections {
             function onCurrentEditItemChanged() {
-                saveAsCPlayFileActionButton.enabled = !mpv.playSectionsModel.isEmpty();
-                actions.saveAsCPlayFileAction.enabled = !mpv.playSectionsModel.isEmpty();
+                saveAsCPlayFileActionButton.enabled = !root.video.playSectionsModel.isEmpty();
+                root.hostWindow.playerActions.saveAsCPlayFileAction.enabled = !root.video.playSectionsModel.isEmpty();
             }
 
-            target: mpv.playSectionsModel
+            target: root.video.playSectionsModel
         }
         ToolButton {
             focusPolicy: Qt.NoFocus
-            icon.color: mpv.audioTracksModel.countTracks() > 0 ? "lime" : "crimson"
+            icon.color: root.video.audioTracksModel.countTracks() > 0 ? "lime" : "crimson"
             icon.name: "new-audio-alarm"
             text: qsTr("Audio File")
             display: Window.width < 1600 ? AbstractButton.IconOnly : AbstractButton.TextBesideIcon
 
             onClicked: {
                 if (audioMenuInstantiator.model === 0) {
-                    audioMenuInstantiator.model = mpv.audioTracksModel;
+                    audioMenuInstantiator.model = root.video.audioTracksModel;
                 }
                 audioMenu.visible = !audioMenu.visible;
             }
@@ -88,12 +92,13 @@ ToolBar {
 
                     delegate: MenuItem {
                         id: audioMenuItem
+                        required property var model
 
                         checkable: true
-                        checked: model.id === mpv.audioId
-                        text: model.text
+                        checked: audioMenuItem.model.id === root.video.audioId
+                        text: audioMenuItem.model.text
 
-                        onTriggered: mpv.audioId = model.id
+                        onTriggered: root.video.audioId = audioMenuItem.model.id
                     }
 
                     onObjectAdded: function(index, object) { audioMenu.insertItem(index, object) }
@@ -104,12 +109,12 @@ ToolBar {
         ToolButton {
             id: mute
 
-            action: actions.muteAction
+            action: root.hostWindow.playerActions.muteAction
             focusPolicy: Qt.NoFocus
             text: ""
 
             ToolTip {
-                text: actions.muteAction.text
+                text: root.hostWindow.playerActions.muteAction.text
             }
         }
         PropertyAnimation {
@@ -123,16 +128,16 @@ ToolBar {
         ToolButton {
             id: fade_volume_down
 
-            enabled: mpv.volume !== 0
+            enabled: root.video.volume !== 0
             focusPolicy: Qt.NoFocus
             icon.name: "audio-volume-low"
 
             onClicked: {
-                mpv.cancelFadeToHere();
-                if (!volume_fade_down_animation.running && mpv.volume > 0) {
-                    volume_fade_up_animation.to = mpv.volume;
+                root.video.cancelFadeToHere();
+                if (!volume_fade_down_animation.running && root.video.volume > 0) {
+                    volume_fade_up_animation.to = root.video.volume;
                     volume_fade_down_animation.start();
-                    if (mpv.syncVolumeVisibilityFading && !visibility_fade_out_animation.running) {
+                    if (root.video.syncVolumeVisibilityFading && !visibility_fade_out_animation.running) {
                         visibility_fade_out_animation.start();
                     }
                 }
@@ -147,15 +152,15 @@ ToolBar {
 
             onPressedChanged: {
                 if (pressed)
-                    mpv.cancelFadeToHere();
+                    root.video.cancelFadeToHere();
             }
             onValueChanged: {
-                if (value.toFixed(0) !== mpv.volume) {
-                    mpv.volume = value.toFixed(0);
+                if (value.toFixed(0) !== root.video.volume) {
+                    root.video.volume = value.toFixed(0);
                 }
             }
             Component.onCompleted: {
-                volumeSlider.value = mpv.volume
+                volumeSlider.value = root.video.volume
             }
         }
         PropertyAnimation {
@@ -173,15 +178,15 @@ ToolBar {
         ToolButton {
             id: fade_volume_up
 
-            enabled: mpv.volume !== 100
+            enabled: root.video.volume !== 100
             focusPolicy: Qt.NoFocus
             icon.name: "audio-volume-high"
 
             onClicked: {
-                mpv.cancelFadeToHere();
-                if (!volume_fade_up_animation.running && mpv.volume < 100) {
+                root.video.cancelFadeToHere();
+                if (!volume_fade_up_animation.running && root.video.volume < 100) {
                     volume_fade_up_animation.start();
-                    if (mpv.syncVolumeVisibilityFading && !visibility_fade_in_animation.running) {
+                    if (root.video.syncVolumeVisibilityFading && !visibility_fade_in_animation.running) {
                         visibility_fade_in_animation.start();
                     }
                 }
@@ -222,15 +227,15 @@ ToolBar {
                     RadioButton {
                         id: fai_no_fade_sync
 
-                        Component.onCompleted: checked = !mpv.syncVolumeVisibilityFading
+                        Component.onCompleted: checked = !root.video.syncVolumeVisibilityFading
                         text: qsTr("Do not sync volume and visibility fading")
 
                         onCheckedChanged: {
                             if (checked) {
                                 faiMenuButton.icon.name = "media-repeat-none";
                                 faiToolTip.text = "Sync volume+visibility fading: No";
-                                if(mpv.syncVolumeVisibilityFading)
-                                    mpv.syncVolumeVisibilityFading = false;
+                                if(root.video.syncVolumeVisibilityFading)
+                                    root.video.syncVolumeVisibilityFading = false;
                             }
                         }
                         onClicked: {}
@@ -238,15 +243,15 @@ ToolBar {
                     RadioButton {
                         id: fai_fade_sync
 
-                        Component.onCompleted: checked = mpv.syncVolumeVisibilityFading
+                        Component.onCompleted: checked = root.video.syncVolumeVisibilityFading
                         text: qsTr("Sync volume+visibility fading")
 
                         onCheckedChanged: {
                             if (checked) {
                                 faiMenuButton.icon.name = "media-playlist-repeat";
                                 faiToolTip.text = "Sync audio+image fading: Yes";
-                                if(!mpv.syncVolumeVisibilityFading)
-                                    mpv.syncVolumeVisibilityFading = true;
+                                if(!root.video.syncVolumeVisibilityFading)
+                                    root.video.syncVolumeVisibilityFading = true;
                             }
                         }
                         onClicked: {}
@@ -265,16 +270,16 @@ ToolBar {
         ToolButton {
             id: fade_image_out
 
-            enabled: mpv.visibility !== 0
+            enabled: root.video.visibility !== 0
             focusPolicy: Qt.NoFocus
             icon.name: "view-hidden"
 
             onClicked: {
-                mpv.cancelFadeToHere();
+                root.video.cancelFadeToHere();
                 if (!visibility_fade_out_animation.running) {
                     visibility_fade_out_animation.start();
-                    if (mpv.syncVolumeVisibilityFading && !volume_fade_down_animation.running && mpv.volume > 0) {
-                        volume_fade_up_animation.to = mpv.volume;
+                    if (root.video.syncVolumeVisibilityFading && !volume_fade_down_animation.running && root.video.volume > 0) {
+                        volume_fade_up_animation.to = root.video.volume;
                         volume_fade_down_animation.start();
                     }
                 }
@@ -289,15 +294,15 @@ ToolBar {
 
             onPressedChanged: {
                 if (pressed)
-                    mpv.cancelFadeToHere();
+                    root.video.cancelFadeToHere();
             }
             onValueChanged: {
-                if (value.toFixed(0) !== mpv.visibility) {
-                    mpv.visibility = value.toFixed(0);
+                if (value.toFixed(0) !== root.video.visibility) {
+                    root.video.visibility = value.toFixed(0);
                 }
             }
             Component.onCompleted: {
-                visibilitySlider.value = mpv.visibility
+                visibilitySlider.value = root.video.visibility
             }
         }
         PropertyAnimation {
@@ -311,15 +316,15 @@ ToolBar {
         ToolButton {
             id: fade_image_in
 
-            enabled: mpv.visibility !== 100
+            enabled: root.video.visibility !== 100
             focusPolicy: Qt.NoFocus
             icon.name: "view-visible"
 
             onClicked: {
-                mpv.cancelFadeToHere();
+                root.video.cancelFadeToHere();
                 if (!visibility_fade_in_animation.running) {
                     visibility_fade_in_animation.start();
-                    if (mpv.syncVolumeVisibilityFading && !volume_fade_up_animation.running && mpv.volume < 100) {
+                    if (root.video.syncVolumeVisibilityFading && !volume_fade_up_animation.running && root.video.volume < 100) {
                         volume_fade_up_animation.start();
                     }
                 }
@@ -331,20 +336,20 @@ ToolBar {
         }
         Connections {
             function onVisibilityChanged() {
-                if (visibilitySlider.value.toFixed(0) !== mpv.visibility) {
-                    visibilitySlider.value = mpv.visibility;
+                if (visibilitySlider.value.toFixed(0) !== root.video.visibility) {
+                    visibilitySlider.value = root.video.visibility;
                 }
             }
             function onVolumeChanged() {
-                if (volumeSlider.value.toFixed(0) !== mpv.volume) {
-                    volumeSlider.value = mpv.volume;
+                if (volumeSlider.value.toFixed(0) !== root.video.volume) {
+                    volumeSlider.value = root.video.volume;
                 }
             }
             function onSyncVolumeVisibilityFadingChanged() {  
-                if (mpv.syncVolumeVisibilityFading && !fai_fade_sync.checked) {
+                if (root.video.syncVolumeVisibilityFading && !fai_fade_sync.checked) {
                     fai_fade_sync.checked = true;
                 } 
-                else if (!mpv.syncVolumeVisibilityFading && !fai_no_fade_sync.checked) {
+                else if (!root.video.syncVolumeVisibilityFading && !fai_no_fade_sync.checked) {
                     fai_no_fade_sync.checked = true;
                 }
             }
@@ -368,7 +373,7 @@ ToolBar {
                 fade_volume_up.clicked();
             }
 
-            target: mpv
+            target: root.hostWindow.video
         }
         ToolButton {
             id: imageMenuButton
@@ -394,8 +399,8 @@ ToolBar {
 
                 // Updates the menu button icon and tooltip from the foreground and background state
                 function updateImageButton() {
-                    const foregroundOn = playerController.foregroundVisibility() === 1;
-                    const backgroundOn = playerController.backgroundVisibility() === 1;
+                    const foregroundOn = CPlay.player.foregroundVisibility() === 1;
+                    const backgroundOn = CPlay.player.backgroundVisibility() === 1;
                     if (backgroundOn && foregroundOn)
                         imageMenuButton.icon.name = "layer-visible-on";
                     else if (backgroundOn)
@@ -405,7 +410,7 @@ ToolBar {
                     else
                         imageMenuButton.icon.name = "layer-visible-off";
                     const backgroundText = !backgroundOn ? "Background OFF"
-                                         : playerController.backgroundMode() === 1 ? "Background color ON"
+                                         : CPlay.player.backgroundMode() === 1 ? "Background color ON"
                                          : "Background image ON";
                     imageToolTip.text = backgroundText + " and Foreground image " + (foregroundOn ? "ON" : "OFF");
                 }
@@ -426,7 +431,7 @@ ToolBar {
 
                         onCheckedChanged: {
                             if (checked) {
-                                playerController.setForegroundVisibility(1);
+                                CPlay.player.setForegroundVisibility(1);
                                 imageMenu.updateImageButton();
                             }
                         }
@@ -434,10 +439,10 @@ ToolBar {
 
                         Connections {
                             function onForegroundVisibilityChanged() {
-                                foreground_visible.checked = (playerController.foregroundVisibility() === 1);
+                                foreground_visible.checked = (CPlay.player.foregroundVisibility() === 1);
                             }
 
-                            target: playerController
+                            target: CPlay.player
                         }
                     }
                     RadioButton {
@@ -448,7 +453,7 @@ ToolBar {
 
                         onCheckedChanged: {
                             if (checked) {
-                                playerController.setForegroundVisibility(0);
+                                CPlay.player.setForegroundVisibility(0);
                                 imageMenu.updateImageButton();
                             }
                         }
@@ -456,10 +461,10 @@ ToolBar {
 
                         Connections {
                             function onForegroundVisibilityChanged() {
-                                foreground_not_visible.checked = (playerController.foregroundVisibility() === 0);
+                                foreground_not_visible.checked = (CPlay.player.foregroundVisibility() === 0);
                             }
 
-                            target: playerController
+                            target: CPlay.player
                         }
                     }
                 }
@@ -479,9 +484,9 @@ ToolBar {
 
                         onCheckedChanged: {
                             if (checked) {
-                                if (playerController.backgroundMode() !== 0)
-                                    playerController.setBackgroundMode(0);
-                                playerController.setBackgroundVisibility(1);
+                                if (CPlay.player.backgroundMode() !== 0)
+                                    CPlay.player.setBackgroundMode(0);
+                                CPlay.player.setBackgroundVisibility(1);
                                 imageMenu.updateImageButton();
                             }
                         }
@@ -489,13 +494,13 @@ ToolBar {
 
                         Connections {
                             function onBackgroundVisibilityChanged() {
-                                background_image_visible.checked = (playerController.backgroundVisibility() === 1 && playerController.backgroundMode() === 0);
+                                background_image_visible.checked = (CPlay.player.backgroundVisibility() === 1 && CPlay.player.backgroundMode() === 0);
                             }
                             function onBackgroundModeChanged() {
-                                background_image_visible.checked = (playerController.backgroundVisibility() === 1 && playerController.backgroundMode() === 0);
+                                background_image_visible.checked = (CPlay.player.backgroundVisibility() === 1 && CPlay.player.backgroundMode() === 0);
                             }
 
-                            target: playerController
+                            target: CPlay.player
                         }
                     }
                     RadioButton {
@@ -506,9 +511,9 @@ ToolBar {
 
                         onCheckedChanged: {
                             if (checked) {
-                                if (playerController.backgroundMode() !== 1)
-                                    playerController.setBackgroundMode(1);
-                                playerController.setBackgroundVisibility(1);
+                                if (CPlay.player.backgroundMode() !== 1)
+                                    CPlay.player.setBackgroundMode(1);
+                                CPlay.player.setBackgroundVisibility(1);
                                 imageMenu.updateImageButton();
                             }
                         }
@@ -516,13 +521,13 @@ ToolBar {
 
                         Connections {
                             function onBackgroundVisibilityChanged() {
-                                background_color_visible.checked = (playerController.backgroundVisibility() === 1 && playerController.backgroundMode() === 1);
+                                background_color_visible.checked = (CPlay.player.backgroundVisibility() === 1 && CPlay.player.backgroundMode() === 1);
                             }
                             function onBackgroundModeChanged() {
-                                background_color_visible.checked = (playerController.backgroundVisibility() === 1 && playerController.backgroundMode() === 1);
+                                background_color_visible.checked = (CPlay.player.backgroundVisibility() === 1 && CPlay.player.backgroundMode() === 1);
                             }
 
-                            target: playerController
+                            target: CPlay.player
                         }
                     }
                     RadioButton {
@@ -533,7 +538,7 @@ ToolBar {
 
                         onCheckedChanged: {
                             if (checked) {
-                                playerController.setBackgroundVisibility(0);
+                                CPlay.player.setBackgroundVisibility(0);
                                 imageMenu.updateImageButton();
                             }
                         }
@@ -541,10 +546,10 @@ ToolBar {
 
                         Connections {
                             function onBackgroundVisibilityChanged() {
-                                background_not_visible.checked = (playerController.backgroundVisibility() === 0);
+                                background_not_visible.checked = (CPlay.player.backgroundVisibility() === 0);
                             }
 
-                            target: playerController
+                            target: CPlay.player
                         }
                     }
                 }
@@ -561,7 +566,7 @@ ToolBar {
 
                         onCheckedChanged: {
                             if (checked) {
-                                playerController.setViewModeOnMaster(0);
+                                CPlay.player.setViewModeOnMaster(0);
                             }
                         }
                         onClicked: {}
@@ -574,7 +579,7 @@ ToolBar {
 
                         onCheckedChanged: {
                             if (checked) {
-                                playerController.setViewModeOnMaster(1);
+                                CPlay.player.setViewModeOnMaster(1);
                             }
                         }
                         onClicked: {}
@@ -587,7 +592,7 @@ ToolBar {
 
                         onCheckedChanged: {
                             if (checked) {
-                                playerController.setViewModeOnMaster(2);
+                                CPlay.player.setViewModeOnMaster(2);
                             }
                         }
                         onClicked: {}
@@ -596,23 +601,24 @@ ToolBar {
             }
         }
         ToolSeparator {
+            id: playbackSeparator
             bottomPadding: vertical ? 2 : 10
             padding: vertical ? 10 : 2
             topPadding: vertical ? 2 : 10
 
             contentItem: Rectangle {
                 color: Kirigami.Theme.textColor
-                implicitHeight: parent.vertical ? 24 : 1
-                implicitWidth: parent.vertical ? 1 : 24
+                implicitHeight: playbackSeparator.vertical ? 24 : 1
+                implicitWidth: playbackSeparator.vertical ? 1 : 24
             }
         }
         ToolButton {
             id: eofMenuButton
 
             focusPolicy: Qt.NoFocus
-            icon.name: playerController.rewindMediaOnEOF() ? "media-playback-stop" : "media-playback-pause"
+            icon.name: CPlay.player.rewindMediaOnEOF() ? "media-playback-stop" : "media-playback-pause"
             implicitWidth: Window.width < 1600 ? 40 : 100
-            text: playerController.rewindMediaOnEOF() ? qsTr("EOF: Stop") : qsTr("EOF: Pause")
+            text: CPlay.player.rewindMediaOnEOF() ? qsTr("EOF: Stop") : qsTr("EOF: Pause")
             display: Window.width < 1600 ? AbstractButton.IconOnly : AbstractButton.TextBesideIcon
 
             onClicked: {
@@ -630,7 +636,7 @@ ToolBar {
                     } else if (mode === 2) {
                         eofMenuButton.text = qsTr("EOF: Loop ");
                         eofMenuButton.icon.name = "media-playlist-repeat";
-                    } else if (playerController.rewindMediaOnEOF()) {
+                    } else if (CPlay.player.rewindMediaOnEOF()) {
                         eofMenuButton.text = qsTr("EOF: Stop");
                         eofMenuButton.icon.name = "media-playback-stop";
                     } else {
@@ -640,26 +646,26 @@ ToolBar {
                 }
 
                 function onFileLoaded() {
-                    const eofMode = mpv.playlistModel.eofMode(mpv.playlistModel.getPlayingVideo());
+                    const eofMode = root.video.playlistModel.eofMode(root.video.playlistModel.getPlayingVideo());
                     if (eofMode === -1) {
                         // Default setting says "use current" — keep the active EOF mode, only refresh the button state
-                        updateEofButton(mpv.eofMode);
-                    } else if (eofMode === 1 && playList.playlistView.count > 1) {
+                        updateEofButton(root.video.eofMode);
+                    } else if (eofMode === 1 && root.hostWindow.playlistPanel.playlistView.count > 1) {
                         //Continue
-                        mpv.eofMode = 1;
+                        root.video.eofMode = 1;
                         updateEofButton(1);
                     } else if (eofMode === 2) {
                         //Loop
-                        mpv.eofMode = 2;
+                        root.video.eofMode = 2;
                         updateEofButton(2);
                     } else {
                         //Pause
-                        mpv.eofMode = 0;
+                        root.video.eofMode = 0;
                         updateEofButton(0);
                     }
                 }
 
-                target: mpv
+                target: root.hostWindow.video
             }
             Menu {
                 id: eofMenu
@@ -678,12 +684,12 @@ ToolBar {
                         id: eof_pause
 
                         // Bind to the live EOF mode so that programmatic changes (e.g. a new media file load) keep the menu in sync
-                        checked: mpv.eofMode === 0
+                        checked: root.video.eofMode === 0
                         text: qsTr("EOF: Pause (Or Stop, see below)")
 
                         onClicked: {
-                            mpv.eofMode = 0;
-                            if (playerController.rewindMediaOnEOF()) {
+                            root.video.eofMode = 0;
+                            if (CPlay.player.rewindMediaOnEOF()) {
                                 eofMenuButton.text = qsTr("EOF: Stop");
                                 eofMenuButton.icon.name = "media-playback-stop";
                             } else {
@@ -695,12 +701,12 @@ ToolBar {
                     RadioButton {
                         id: eof_next
 
-                        checked: mpv.eofMode === 1
-                        enabled: (playList.playlistView.count > 1)
+                        checked: root.video.eofMode === 1
+                        enabled: (root.hostWindow.playlistPanel.playlistView.count > 1)
                         text: qsTr("EOF: Next ")
 
                         onClicked: {
-                            mpv.eofMode = 1;
+                            root.video.eofMode = 1;
                             eofMenuButton.text = qsTr("EOF: Next");
                             eofMenuButton.icon.name = "go-next";
                         }
@@ -708,11 +714,11 @@ ToolBar {
                     RadioButton {
                         id: eof_loop
 
-                        checked: mpv.eofMode === 2
+                        checked: root.video.eofMode === 2
                         text: qsTr("EOF: Loop ")
 
                         onClicked: {
-                            mpv.eofMode = 2;
+                            root.video.eofMode = 2;
                             eofMenuButton.text = qsTr("EOF: Loop");
                             eofMenuButton.icon.name = "media-playlist-repeat";
                         }
@@ -726,13 +732,13 @@ ToolBar {
                     RadioButton {
                         id: do_not_rewind_on_eof
 
-                        checked: !playerController.rewindMediaOnEOF()
+                        checked: !CPlay.player.rewindMediaOnEOF()
                         text: qsTr("EOF-Pause: Only pause media.")
 
                         onClicked: {
                             if (checked) {
-                                playerController.setRewindMediaOnEOF(false);
-                                if (mpv.eofMode === 0) {
+                                CPlay.player.setRewindMediaOnEOF(false);
+                                if (root.video.eofMode === 0) {
                                     eofMenuButton.text = qsTr("EOF: Pause");
                                     eofMenuButton.icon.name = "media-playback-pause";
                                 }
@@ -741,22 +747,22 @@ ToolBar {
 
                         Connections {
                             function onRewindMediaOnEOFChanged() {
-                                do_not_rewind_on_eof.checked = !playerController.rewindMediaOnEOF();
+                                do_not_rewind_on_eof.checked = !CPlay.player.rewindMediaOnEOF();
                             }
 
-                            target: playerController
+                            target: CPlay.player
                         }
                     }
                     RadioButton {
                         id: do_rewind_on_eof
 
-                        checked: playerController.rewindMediaOnEOF()
+                        checked: CPlay.player.rewindMediaOnEOF()
                         text: qsTr("EOF-Pause: Stop/rewind instead of pause.")
 
                         onClicked: {
                             if (checked) {
-                                playerController.setRewindMediaOnEOF(true);
-                                if (mpv.eofMode === 0) {
+                                CPlay.player.setRewindMediaOnEOF(true);
+                                if (root.video.eofMode === 0) {
                                     eofMenuButton.text = qsTr("EOF: Stop");
                                     eofMenuButton.icon.name = "media-playback-stop";
                                 }
@@ -765,10 +771,10 @@ ToolBar {
 
                         Connections {
                             function onRewindMediaOnEOFChanged() {
-                                do_rewind_on_eof.checked = playerController.rewindMediaOnEOF();
+                                do_rewind_on_eof.checked = CPlay.player.rewindMediaOnEOF();
                             }
 
-                            target: playerController
+                            target: CPlay.player
                         }
                     }
                 }
@@ -780,16 +786,16 @@ ToolBar {
             focusPolicy: Qt.NoFocus
             implicitWidth: Window.width < 1600 ? 40 : 100 
             text: {
-                if (mpv.stereoscopicMode === 0) {
+                if (root.video.stereoscopicMode === 0) {
                     stereoscopicMenuButton.text = qsTr("2D (Mono)");
                     stereoscopicMenuButton.icon.name = "redeyes";
-                } else if (mpv.stereoscopicMode === 1) {
+                } else if (root.video.stereoscopicMode === 1) {
                     stereoscopicMenuButton.text = qsTr("3D (SBS)");
                     stereoscopicMenuButton.icon.name = "visibility";
-                } else if (mpv.stereoscopicMode === 2) {
+                } else if (root.video.stereoscopicMode === 2) {
                     stereoscopicMenuButton.text = qsTr("3D (TB)");
                     stereoscopicMenuButton.icon.name = "visibility";
-                } else if (mpv.stereoscopicMode === 3) {
+                } else if (root.video.stereoscopicMode === 3) {
                     stereoscopicMenuButton.text = qsTr("3D (TB+F)");
                     stereoscopicMenuButton.icon.name = "visibility";
                 }
@@ -805,28 +811,28 @@ ToolBar {
             }
             Connections {
                 function onStereoscopicModeChanged() {
-                    if (mpv.stereoscopicMode === 0) {
+                    if (root.video.stereoscopicMode === 0) {
                         stereoscopicMenuButton.text = qsTr("2D (Mono)");
                         stereoscopicMenuButton.icon.name = "redeyes";
-                    } else if (mpv.stereoscopicMode === 1) {
+                    } else if (root.video.stereoscopicMode === 1) {
                         stereoscopicMenuButton.text = qsTr("3D (SBS)");
                         stereoscopicMenuButton.icon.name = "visibility";
-                    } else if (mpv.stereoscopicMode === 2) {
+                    } else if (root.video.stereoscopicMode === 2) {
                         stereoscopicMenuButton.text = qsTr("3D (TB)");
                         stereoscopicMenuButton.icon.name = "visibility";
-                    } else if (mpv.stereoscopicMode === 3) {
+                    } else if (root.video.stereoscopicMode === 3) {
                         stereoscopicMenuButton.text = qsTr("3D (TB+F)");
                         stereoscopicMenuButton.icon.name = "visibility";
                     }
-                    if (mpv.stereoscopicMode > 0) {
-                        if (playerController.getViewModeOnClients() > 0) {
+                    if (root.video.stereoscopicMode > 0) {
+                        if (CPlay.player.getViewModeOnClients() > 0) {
                             stereoscopicMenuButton.text += qsTr("->2D");
                             stereoscopicMenuButton.icon.name = "redeyes";
                         }
                     }
                 }
 
-                target: mpv
+                target: root.hostWindow.video
             }
             Menu {
                 id: stereoscopicMenu
@@ -844,45 +850,45 @@ ToolBar {
                     RadioButton {
                         id: stereoscopic_2D
 
-                        checked: (mpv.stereoscopicMode === 0)
+                        checked: (root.video.stereoscopicMode === 0)
                         text: qsTr("2D Mono")
 
                         onClicked: {
-                            mpv.stereoscopicMode = 0;
-                            mpv.playSectionsModel.currentEditItemIsEdited = true;
+                            root.video.stereoscopicMode = 0;
+                            root.video.playSectionsModel.currentEditItemIsEdited = true;
                         }
                     }
                     RadioButton {
                         id: stereoscopic_3D_sbs
 
-                        checked: (mpv.stereoscopicMode === 1)
+                        checked: (root.video.stereoscopicMode === 1)
                         text: qsTr("3D Side-by-side")
 
                         onClicked: {
-                            mpv.stereoscopicMode = 1;
-                            mpv.playSectionsModel.currentEditItemIsEdited = true;
+                            root.video.stereoscopicMode = 1;
+                            root.video.playSectionsModel.currentEditItemIsEdited = true;
                         }
                     }
                     RadioButton {
                         id: stereoscopic_3D_tp
 
-                        checked: (mpv.stereoscopicMode === 2)
+                        checked: (root.video.stereoscopicMode === 2)
                         text: qsTr("3D Top/Bottom")
 
                         onClicked: {
-                            mpv.stereoscopicMode = 2;
-                            mpv.playSectionsModel.currentEditItemIsEdited = true;
+                            root.video.stereoscopicMode = 2;
+                            root.video.playSectionsModel.currentEditItemIsEdited = true;
                         }
                     }
                     RadioButton {
                         id: stereoscopic_3D_tbf
 
-                        checked: (mpv.stereoscopicMode === 3)
+                        checked: (root.video.stereoscopicMode === 3)
                         text: qsTr("3D Top/Bottom+Flip")
 
                         onClicked: {
-                            mpv.stereoscopicMode = 3;
-                            mpv.playSectionsModel.currentEditItemIsEdited = true;
+                            root.video.stereoscopicMode = 3;
+                            root.video.playSectionsModel.currentEditItemIsEdited = true;
                         }
                     }
                 }
@@ -902,19 +908,19 @@ ToolBar {
 
                         onCheckedChanged: {
                             if (checked) {
-                                playerController.setViewModeOnClients(0);
-                                mpv.stereoscopicModeChanged();
+                                CPlay.player.setViewModeOnClients(0);
+                                root.video.stereoscopicModeChanged();
                             }
                         }
                         onClicked: {}
 
                         Connections {
                             function onViewModeOnClientsChanged() {
-                                clients_auto_2D_3D_switch.checked = (playerController.getViewModeOnClients() === 0);
-                                mpv.stereoscopicModeChanged();
+                                clients_auto_2D_3D_switch.checked = (CPlay.player.getViewModeOnClients() === 0);
+                                root.video.stereoscopicModeChanged();
                             }
 
-                            target: playerController
+                            target: CPlay.player
                         }
                     }
                     RadioButton {
@@ -925,19 +931,19 @@ ToolBar {
 
                         onCheckedChanged: {
                             if (checked) {
-                                playerController.setViewModeOnClients(1);
-                                mpv.stereoscopicModeChanged();
+                                CPlay.player.setViewModeOnClients(1);
+                                root.video.stereoscopicModeChanged();
                             }
                         }
                         onClicked: {}
 
                         Connections {
                             function onViewModeOnClientsChanged() {
-                                clients_force_2D.checked = (playerController.getViewModeOnClients() === 1);
-                                mpv.stereoscopicModeChanged();
+                                clients_force_2D.checked = (CPlay.player.getViewModeOnClients() === 1);
+                                root.video.stereoscopicModeChanged();
                             }
 
-                            target: playerController
+                            target: CPlay.player
                         }
                     }
                 }
@@ -950,15 +956,15 @@ ToolBar {
             icon.name: "kstars_hgrid"
             implicitWidth: Window.width < 1600 ? 40 : 130
             text: {
-                if (mpv.gridToMapOn === 0)
+                if (root.video.gridToMapOn === 0)
                     gridMenuButton.text = qsTr("Grid (None)");
-                else if (mpv.gridToMapOn === 1)
+                else if (root.video.gridToMapOn === 1)
                     gridMenuButton.text = qsTr("Grid (Plane)");
-                else if (mpv.gridToMapOn === 2)
+                else if (root.video.gridToMapOn === 2)
                     gridMenuButton.text = qsTr("Grid (Dome)");
-                else if (mpv.gridToMapOn === 3)
+                else if (root.video.gridToMapOn === 3)
                     gridMenuButton.text = qsTr("Grid (Sphere EQR)");
-                else if (mpv.gridToMapOn === 4)
+                else if (root.video.gridToMapOn === 4)
                     gridMenuButton.text = qsTr("Grid (Sphere EAC)");
             }
             display: Window.width < 1600 ? AbstractButton.IconOnly : AbstractButton.TextBesideIcon
@@ -972,19 +978,19 @@ ToolBar {
             }
             Connections {
                 function onGridToMapOnChanged() {
-                    if (mpv.gridToMapOn === 0)
+                    if (root.video.gridToMapOn === 0)
                         gridMenuButton.text = qsTr("Grid (None)");
-                    else if (mpv.gridToMapOn === 1)
+                    else if (root.video.gridToMapOn === 1)
                         gridMenuButton.text = qsTr("Grid (Plane)");
-                    else if (mpv.gridToMapOn === 2)
+                    else if (root.video.gridToMapOn === 2)
                         gridMenuButton.text = qsTr("Grid (Dome)");
-                    else if (mpv.gridToMapOn === 3)
+                    else if (root.video.gridToMapOn === 3)
                         gridMenuButton.text = qsTr("Grid (Sphere EQR)");
-                    else if (mpv.gridToMapOn === 4)
+                    else if (root.video.gridToMapOn === 4)
                         gridMenuButton.text = qsTr("Grid (Sphere EAC)");
                 }
 
-                target: mpv
+                target: root.hostWindow.video
             }
             Menu {
                 id: gridMenu
@@ -1006,16 +1012,16 @@ ToolBar {
                         text: qsTr("None")
 
                         onClicked: {
-                            mpv.gridToMapOn = 0;
-                            mpv.playSectionsModel.currentEditItemIsEdited = true;
+                            root.video.gridToMapOn = 0;
+                            root.video.playSectionsModel.currentEditItemIsEdited = true;
                         }
 
                         Connections {
                             function onGridToMapOnChanged() {
-                                presplit_grid.checked = (mpv.gridToMapOn === 0);
+                                presplit_grid.checked = (root.video.gridToMapOn === 0);
                             }
 
-                            target: mpv
+                            target: root.hostWindow.video
                         }
                     }
                     RadioButton {
@@ -1025,16 +1031,16 @@ ToolBar {
                         text: qsTr("Plane/Flat")
 
                         onClicked: {
-                            mpv.gridToMapOn = 1;
-                            mpv.playSectionsModel.currentEditItemIsEdited = true;
+                            root.video.gridToMapOn = 1;
+                            root.video.playSectionsModel.currentEditItemIsEdited = true;
                         }
 
                         Connections {
                             function onGridToMapOnChanged() {
-                                plane_grid.checked = (mpv.gridToMapOn === 1);
+                                plane_grid.checked = (root.video.gridToMapOn === 1);
                             }
 
-                            target: mpv
+                            target: root.hostWindow.video
                         }
                     }
                     RadioButton {
@@ -1044,16 +1050,16 @@ ToolBar {
                         text: qsTr("Dome/Fisheye")
 
                         onClicked: {
-                            mpv.gridToMapOn = 2;
-                            mpv.playSectionsModel.currentEditItemIsEdited = true;
+                            root.video.gridToMapOn = 2;
+                            root.video.playSectionsModel.currentEditItemIsEdited = true;
                         }
 
                         Connections {
                             function onGridToMapOnChanged() {
-                                dome_grid.checked = (mpv.gridToMapOn === 2);
+                                dome_grid.checked = (root.video.gridToMapOn === 2);
                             }
 
-                            target: mpv
+                            target: root.hostWindow.video
                         }
                     }
                     RadioButton {
@@ -1063,16 +1069,16 @@ ToolBar {
                         text: qsTr("Sphere EQR")
 
                         onClicked: {
-                            mpv.gridToMapOn = 3;
-                            mpv.playSectionsModel.currentEditItemIsEdited = true;
+                            root.video.gridToMapOn = 3;
+                            root.video.playSectionsModel.currentEditItemIsEdited = true;
                         }
 
                         Connections {
                             function onGridToMapOnChanged() {
-                                sphere_eqr_grid.checked = (mpv.gridToMapOn === 3);
+                                sphere_eqr_grid.checked = (root.video.gridToMapOn === 3);
                             }
 
-                            target: mpv
+                            target: root.hostWindow.video
                         }
                     }
                     RadioButton {
@@ -1082,16 +1088,16 @@ ToolBar {
                         text: qsTr("Sphere EAC")
 
                         onClicked: {
-                            mpv.gridToMapOn = 4;
-                            mpv.playSectionsModel.currentEditItemIsEdited = true;
+                            root.video.gridToMapOn = 4;
+                            root.video.playSectionsModel.currentEditItemIsEdited = true;
                         }
 
                         Connections {
                             function onGridToMapOnChanged() {
-                                sphere_eac_grid.checked = (mpv.gridToMapOn === 4);
+                                sphere_eac_grid.checked = (root.video.gridToMapOn === 4);
                             }
 
-                            target: mpv
+                            target: root.hostWindow.video
                         }
                     }
                 }
@@ -1100,7 +1106,7 @@ ToolBar {
         ToolButton {
             id: spinMenuButton
 
-            enabled: mpv.gridToMapOn >= 2
+            enabled: root.video.gridToMapOn >= 2
             focusPolicy: Qt.NoFocus
             icon.color: (!spinPitchUp.checked & !spinPitchDown.checked & !spinYawLeft.checked & !spinYawRight.checked & !spinRollClockwise.checked & !spinRollCounterClockwise.checked) ? "crimson" : "lime"
             icon.name: "hand"
@@ -1138,7 +1144,7 @@ ToolBar {
 
                             checkable: true
                             checked: false
-                            enabled: mpv.gridToMapOn >= 3
+                            enabled: root.video.gridToMapOn >= 3
                             icon.color: spinPitchUp.checked ? "lime" : "crimson"
                             icon.name: "go-up"
 
@@ -1172,7 +1178,7 @@ ToolBar {
 
                             checkable: true
                             checked: false
-                            enabled: mpv.gridToMapOn >= 3
+                            enabled: root.video.gridToMapOn >= 3
                             icon.color: spinPitchDown.checked ? "lime" : "crimson"
                             icon.name: "go-down"
 
@@ -1209,7 +1215,7 @@ ToolBar {
 
                             checkable: true
                             checked: false
-                            enabled: mpv.gridToMapOn >= 2
+                            enabled: root.video.gridToMapOn >= 2
                             icon.color: spinYawLeft.checked ? "lime" : "crimson"
                             icon.name: "go-previous"
 
@@ -1243,7 +1249,7 @@ ToolBar {
 
                             checkable: true
                             checked: false
-                            enabled: mpv.gridToMapOn >= 2
+                            enabled: root.video.gridToMapOn >= 2
                             icon.color: spinYawRight.checked ? "lime" : "crimson"
                             icon.name: "go-next"
 
@@ -1280,7 +1286,7 @@ ToolBar {
 
                             checkable: true
                             checked: false
-                            enabled: mpv.gridToMapOn >= 3
+                            enabled: root.video.gridToMapOn >= 3
                             icon.color: spinRollCounterClockwise.checked ? "lime" : "crimson"
                             icon.name: "object-rotate-left"
 
@@ -1314,7 +1320,7 @@ ToolBar {
 
                             checkable: true
                             checked: false
-                            enabled: mpv.gridToMapOn >= 3
+                            enabled: root.video.gridToMapOn >= 3
                             icon.color: spinRollClockwise.checked ? "lime" : "crimson"
                             icon.name: "object-rotate-right"
 
@@ -1404,61 +1410,61 @@ ToolBar {
                     Label {
                         Layout.alignment: Qt.AlignRight
                         text: qsTr("Pitch (X):")
-                        enabled: mpv.gridToMapOn >= 3
+                        enabled: root.video.gridToMapOn >= 3
                     }
                     DecimalSpinBox {
                         id: rotateXValue
 
                         Layout.fillWidth: true
-                        enabled: mpv.gridToMapOn >= 3
+                        enabled: root.video.gridToMapOn >= 3
                         realFrom: -360
                         realStepSize: 0.1
                         realTo: 360
-                        realValue: mpv.rotate.x
+                        realValue: root.video.rotate.x
 
                         onRealValueModified: (newValue) => {
-                            mpv.rotate.x = newValue;
-                            mpv.playSectionsModel.currentEditItemIsEdited = true;
+                            root.video.rotate.x = newValue;
+                            root.video.playSectionsModel.currentEditItemIsEdited = true;
                         }
                     }
                     Label {
                         Layout.alignment: Qt.AlignRight
                         text: qsTr("Yaw (Y):")
-                        enabled: mpv.gridToMapOn >= 2
+                        enabled: root.video.gridToMapOn >= 2
                     }
                     DecimalSpinBox {
                         id: rotateYValue
 
                         Layout.fillWidth: true
-                        enabled: mpv.gridToMapOn >= 2
+                        enabled: root.video.gridToMapOn >= 2
                         realFrom: -360
                         realStepSize: 0.1
                         realTo: 360
-                        realValue: mpv.rotate.y
+                        realValue: root.video.rotate.y
 
                         onRealValueModified: (newValue) => {
-                            mpv.rotate.y = newValue;
-                            mpv.playSectionsModel.currentEditItemIsEdited = true;
+                            root.video.rotate.y = newValue;
+                            root.video.playSectionsModel.currentEditItemIsEdited = true;
                         }
                     }
                     Label {
                         Layout.alignment: Qt.AlignRight
                         text: qsTr("Roll (Z):")
-                        enabled: mpv.gridToMapOn >= 3
+                        enabled: root.video.gridToMapOn >= 3
                     }
                     DecimalSpinBox {
                         id: rotateZValue
 
                         Layout.fillWidth: true
-                        enabled: mpv.gridToMapOn >= 3
+                        enabled: root.video.gridToMapOn >= 3
                         realFrom: -360
                         realStepSize: 0.1
                         realTo: 360
-                        realValue: mpv.rotate.z
+                        realValue: root.video.rotate.z
 
                         onRealValueModified: (newValue) => {
-                            mpv.rotate.z = newValue;
-                            mpv.playSectionsModel.currentEditItemIsEdited = true;
+                            root.video.rotate.z = newValue;
+                            root.video.playSectionsModel.currentEditItemIsEdited = true;
                         }
                     }
                     Timer {
@@ -1470,9 +1476,9 @@ ToolBar {
 
                         onTriggered: {
                             if (spinPitchUp.checked)
-                                mpv.rotate.x += spinSpeed.realValue;
+                                root.video.rotate.x += spinSpeed.realValue;
                             else
-                                mpv.rotate.x -= spinSpeed.realValue;
+                                root.video.rotate.x -= spinSpeed.realValue;
                         }
                     }
                     Timer {
@@ -1484,9 +1490,9 @@ ToolBar {
 
                         onTriggered: {
                             if (spinYawLeft.checked)
-                                mpv.rotate.y += spinSpeed.realValue;
+                                root.video.rotate.y += spinSpeed.realValue;
                             else
-                                mpv.rotate.y -= spinSpeed.realValue;
+                                root.video.rotate.y -= spinSpeed.realValue;
                         }
                     }
                     Timer {
@@ -1498,9 +1504,9 @@ ToolBar {
 
                         onTriggered: {
                             if (spinRollClockwise.checked)
-                                mpv.rotate.z += spinSpeed.realValue;
+                                root.video.rotate.z += spinSpeed.realValue;
                             else
-                                mpv.rotate.z -= spinSpeed.realValue;
+                                root.video.rotate.z -= spinSpeed.realValue;
                         }
                     }
                     ToolButton {
@@ -1508,7 +1514,7 @@ ToolBar {
 
                         Layout.alignment: Qt.AlignHCenter | Qt.AlignVCenter
                         Layout.columnSpan: 2
-                        enabled: !mpv.surfaceTransitionOnGoing
+                        enabled: !root.video.surfaceTransitionOnGoing
                         focusPolicy: Qt.NoFocus
                         text: {
                             qsTr("Move between scenarios");
@@ -1524,7 +1530,7 @@ ToolBar {
                             spinTimerPitch.stop();
                             spinTimerYaw.stop();
                             spinTimerRoll.stop();
-                            mpv.performSurfaceTransition();
+                            root.video.performSurfaceTransition();
                         }
                         onEnabledChanged: {
                             if (enabled) {
@@ -1554,21 +1560,21 @@ ToolBar {
                             spinTimerPitch.stop();
                             spinTimerYaw.stop();
                             spinTimerRoll.stop();
-                            mpv.resetOrientation();
+                            root.video.resetOrientation();
                         }
                     }
                     ToolButton {
                         Layout.alignment: Qt.AlignHCenter | Qt.AlignVCenter
                         Layout.columnSpan: 2
-                        enabled: mpv.gridToMapOn === 2
+                        enabled: root.video.gridToMapOn === 2
                         focusPolicy: Qt.NoFocus
-                        icon.color: mpv.fisheyeCrop.enabled ? "lime" : Kirigami.Theme.textColor
+                        icon.color: root.video.fisheyeCrop.enabled ? "lime" : Kirigami.Theme.textColor
                         icon.name: "transform-crop"
                         text: qsTr("Fisheye Crop...")
 
                         onClicked: {
                             spinMenu.close();
-                            WindowHelpers.showWindow(mainVideoFisheyeCrop);
+                            WindowHelpers.showWindow(root.hostWindow.videoCrop);
                         }
 
                         ToolTip {
@@ -1581,65 +1587,66 @@ ToolBar {
                         resetOrientation.clicked();
                     }
                     function onRunSurfaceTransition() {
-                        if (!mpv.surfaceTransitionOnGoing) {
+                        if (!root.video.surfaceTransitionOnGoing) {
                             transitionHeaderButton.clicked();
                         }
                     }
                     function onSpinPitchDown(run) {
-                        if (mpv.gridToMapOn >= 3) {
+                        if (root.video.gridToMapOn >= 3) {
                             spinPitchDown.checked = run;
                         }
                     }
                     function onSpinPitchUp(run) {
-                        if (mpv.gridToMapOn >= 3) {
+                        if (root.video.gridToMapOn >= 3) {
                             spinPitchUp.checked = run;
                         }
                     }
                     function onSpinRollCCW(run) {
-                        if (mpv.gridToMapOn >= 3) {
+                        if (root.video.gridToMapOn >= 3) {
                             spinRollCounterClockwise.checked = run;
                         }
                     }
                     function onSpinRollCW(run) {
-                        if (mpv.gridToMapOn >= 3) {
+                        if (root.video.gridToMapOn >= 3) {
                             spinRollClockwise.checked = run;
                         }
                     }
                     function onSpinYawLeft(run) {
-                        if (mpv.gridToMapOn >= 2) {
+                        if (root.video.gridToMapOn >= 2) {
                             spinYawLeft.checked = run;
                         }
                     }
                     function onSpinYawRight(run) {
-                        if (mpv.gridToMapOn >= 2) {
+                        if (root.video.gridToMapOn >= 2) {
                             spinYawRight.checked = run;
                         }
                     }
 
-                    target: playerController
+                    target: CPlay.player
                 }
             }
         }
         ToolSeparator {
+            id: viewSeparator
             bottomPadding: vertical ? 2 : 10
             padding: vertical ? 10 : 2
             topPadding: vertical ? 2 : 10
 
             contentItem: Rectangle {
                 color: Kirigami.Theme.textColor
-                implicitHeight: parent.vertical ? 24 : 1
-                implicitWidth: parent.vertical ? 1 : 24
+                implicitHeight: viewSeparator.vertical ? 24 : 1
+                implicitWidth: viewSeparator.vertical ? 1 : 24
             }
         }
         ToolButton {
             id: viewLayersIn3DRenderButton
 
-            icon.name: window.mainViewMode === 0 ? "map-flat" :
-                      window.mainViewMode === 1 ? "map-globe" :
-                      window.mainViewMode === 2 ? "draw-halfcircle3" : "draw-circle"
-            icon.color: window.mainViewMode === 0 ? "crimson" :
-                        window.mainViewMode === 1 ? "lime" :
-                        window.mainViewMode === 2 ? "lightblue" : "orange"
+            icon.name: root.hostWindow.mainViewMode === 0 ? "map-flat" :
+                      root.hostWindow.mainViewMode === 1 ? "map-globe" :
+                      root.hostWindow.mainViewMode === 2 ? "draw-halfcircle3" : "draw-circle"
+            icon.color: root.hostWindow.mainViewMode === 0 ? "crimson" :
+                        root.hostWindow.mainViewMode === 1 ? "lime" :
+                        root.hostWindow.mainViewMode === 2 ? "lightblue" : "orange"
             text: qsTr("Master view")
             focusPolicy: Qt.NoFocus
             display: AbstractButton.IconOnly
@@ -1649,13 +1656,14 @@ ToolBar {
             }
 
             ToolTip {
-                text: window.mainViewMode === 0 ? "Choose how the master view is rendered (currently: only the main video)." :
-                      window.mainViewMode === 1 ? "Choose how the master view is rendered (currently: 3D view with perspective camera)." :
-                      window.mainViewMode === 2 ? "Choose how the master view is rendered (currently: 3D view with fisheye camera)." :
+                text: root.hostWindow.mainViewMode === 0 ? "Choose how the master view is rendered (currently: only the main video)." :
+                      root.hostWindow.mainViewMode === 1 ? "Choose how the master view is rendered (currently: 3D view with perspective camera)." :
+                      root.hostWindow.mainViewMode === 2 ? "Choose how the master view is rendered (currently: 3D view with fisheye camera)." :
                                                   "Choose how the master view is rendered (currently: 3D view mapped on a sphere)."
             }
 
             MasterViewMenu {
+                hostWindow: root.hostWindow
                 id: mainViewMenu
 
                 y: parent.height
@@ -1664,7 +1672,7 @@ ToolBar {
         ToolButton {
             id: windowOpacity
 
-            action: actions.windowOpacityAction
+            action: root.hostWindow.playerActions.windowOpacityAction
             focusPolicy: Qt.NoFocus
             display: AbstractButton.IconOnly
             ToolTip {
@@ -1674,7 +1682,7 @@ ToolBar {
         ToolButton {
             id: windowOnTop
 
-            action: actions.windowOnTopAction
+            action: root.hostWindow.playerActions.windowOnTopAction
             focusPolicy: Qt.NoFocus
             display: AbstractButton.IconOnly
             ToolTip {
@@ -1684,7 +1692,7 @@ ToolBar {
         ToolButton {
             id: floatingWindow
 
-            action: actions.floatingWindowAction
+            action: root.hostWindow.playerActions.floatingWindowAction
             focusPolicy: Qt.NoFocus
             display: AbstractButton.IconOnly
             ToolTip {
@@ -1694,12 +1702,12 @@ ToolBar {
         ToolButton {
             id: ndiSenderButton
 
-            action: actions.ndiSenderAction
+            action: root.hostWindow.playerActions.ndiSenderAction
             focusPolicy: Qt.NoFocus
             display: AbstractButton.IconOnly
-            visible: ndiSender.available
+            visible: CPlay.ndiSender.available
             ToolTip {
-                text: ndiSender.sending ? "NDI output \"" + ndiSender.senderName + "\" is sending at " + ndiSender.width + "x" + ndiSender.height + "." : "ON/OFF to send the player as an NDI source."
+                text: CPlay.ndiSender.sending ? "NDI output \"" + CPlay.ndiSender.senderName + "\" is sending at " + CPlay.ndiSender.width + "x" + CPlay.ndiSender.height + "." : "ON/OFF to send the player as an NDI source."
             }
         }
         Item {

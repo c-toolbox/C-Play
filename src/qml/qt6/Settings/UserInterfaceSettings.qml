@@ -6,6 +6,8 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
@@ -34,8 +36,8 @@ SettingsBasePage {
             }
 
             Item {
-                height: 1
-                width: 1
+                Layout.preferredHeight: 1
+                Layout.preferredWidth: 1
             }
             CheckBox {
                 checked: UserInterfaceSettings.mappingModeOnOpenFile
@@ -51,8 +53,8 @@ SettingsBasePage {
             }
 
             Item {
-                height: 1
-                width: 1
+                Layout.preferredHeight: 1
+                Layout.preferredWidth: 1
             }
             CheckBox {
                 checked: UserInterfaceSettings.showLoadNotice
@@ -71,8 +73,8 @@ SettingsBasePage {
             }
 
             Item {
-                height: 1
-                width: 1
+                Layout.preferredHeight: 1
+                Layout.preferredWidth: 1
             }
             CheckBox {
                 checked: UserInterfaceSettings.showNavigationHint
@@ -91,8 +93,8 @@ SettingsBasePage {
             }
 
             Item {
-                height: 1
-                width: 1
+                Layout.preferredHeight: 1
+                Layout.preferredWidth: 1
             }
             CheckBox {
                 checked: UserInterfaceSettings.dragMovesMainVideo
@@ -111,8 +113,8 @@ SettingsBasePage {
             }
 
             Item {
-                height: 1
-                width: 1
+                Layout.preferredHeight: 1
+                Layout.preferredWidth: 1
             }
             CheckBox {
                 checked: UserInterfaceSettings.showSeekPreview
@@ -131,8 +133,8 @@ SettingsBasePage {
             }
 
             Item {
-                height: 1
-                width: 1
+                Layout.preferredHeight: 1
+                Layout.preferredWidth: 1
             }
             CheckBox {
                 checked: UserInterfaceSettings.useNativeFileDialogs
@@ -185,14 +187,14 @@ SettingsBasePage {
                 CheckBox {
                     id: nodeWindowOpacityContentBasedCheckBox
 
-                    checked: playerController.nodeWindowOpacityContentBased
+                    checked: CPlay.player.nodeWindowOpacityContentBased
                     text: qsTr("Content-based (alpha channel)")
                     enabled: ConfigModel.nodeWindowTransparencySupported
 
                     onCheckedChanged: {
                         // Connected nodes persist the synced choice for their next startup.
                         // Framebuffer transparency cannot change on an existing window.
-                        playerController.nodeWindowOpacityContentBased = checked;
+                        CPlay.player.nodeWindowOpacityContentBased = checked;
                         UserInterfaceSettings.windowOpacityContentBased = checked;
                         UserInterfaceSettings.save();
                     }
@@ -210,18 +212,18 @@ SettingsBasePage {
             }
 
             Item {
-                height: 1
-                width: 1
+                Layout.preferredHeight: 1
+                Layout.preferredWidth: 1
             }
             RowLayout {
                 CheckBox {
-                    checked: playerController.nodeWindowsHideInsteadOfFade
+                    checked: CPlay.player.nodeWindowsHideInsteadOfFade
                     text: qsTr("Hide node windows instead of fading their transparency")
                     enabled: ConfigModel.nodeWindowTransparencySupported
 
                     onCheckedChanged: {
                         // Synced to the nodes and applied at once; no restart needed.
-                        playerController.nodeWindowsHideInsteadOfFade = checked;
+                        CPlay.player.nodeWindowsHideInsteadOfFade = checked;
                         UserInterfaceSettings.windowHideInsteadOfFade = checked;
                         UserInterfaceSettings.save();
                     }
@@ -237,8 +239,8 @@ SettingsBasePage {
             }
 
             Item {
-                height: 1
-                width: 1
+                Layout.preferredHeight: 1
+                Layout.preferredWidth: 1
             }
             CheckBox {
                 checked: UserInterfaceSettings.windowOnTopAtStartup
@@ -259,8 +261,8 @@ SettingsBasePage {
             }
 
             Item {
-                height: 1
-                width: 1
+                Layout.preferredHeight: 1
+                Layout.preferredWidth: 1
             }
             CheckBox {
                 checked: UserInterfaceSettings.fullScreenAtStartup
@@ -276,8 +278,8 @@ SettingsBasePage {
             }
 
             Item {
-                height: 1
-                width: 1
+                Layout.preferredHeight: 1
+                Layout.preferredWidth: 1
             }
             CheckBox {
                 checked: UserInterfaceSettings.showHeader
@@ -293,8 +295,8 @@ SettingsBasePage {
             }
 
             Item {
-                height: 1
-                width: 1
+                Layout.preferredHeight: 1
+                Layout.preferredWidth: 1
             }
             CheckBox {
                 checked: UserInterfaceSettings.showFooter
@@ -310,8 +312,8 @@ SettingsBasePage {
             }
 
             Item {
-                height: 1
-                width: 1
+                Layout.preferredHeight: 1
+                Layout.preferredWidth: 1
             }
             CheckBox {
                 id: idleModeCheckBox
@@ -362,32 +364,34 @@ SettingsBasePage {
             ComboBox {
                 id: colorThemeSwitcher
 
-                model: app.colorSchemesModel
+                model: CPlay.colorSchemesModel
                 textRole: "display"
 
                 delegate: ItemDelegate {
+                    id: rowDelegate
+                    required property var model
                     Kirigami.Theme.colorSet: Kirigami.Theme.View
-                    highlighted: model.display === UserInterfaceSettings.colorScheme
+                    highlighted: rowDelegate.model.display === UserInterfaceSettings.colorScheme
                     width: colorThemeSwitcher.width
 
                     contentItem: RowLayout {
                         Kirigami.Icon {
                             Layout.preferredHeight: Kirigami.Units.iconSizes.small
                             Layout.preferredWidth: Kirigami.Units.iconSizes.small
-                            source: model.decoration
+                            source: rowDelegate.model.decoration
                         }
                         Label {
-                            color: highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
-                            text: model.display
+                            color: rowDelegate.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+                            text: rowDelegate.model.display
                         }
                     }
                 }
 
                 Component.onCompleted: currentIndex = find(UserInterfaceSettings.colorScheme)
-                onActivated: {
+                onActivated: function(index) {
                     UserInterfaceSettings.colorScheme = colorThemeSwitcher.textAt(index);
                     UserInterfaceSettings.save();
-                    app.activateColorScheme(UserInterfaceSettings.colorScheme);
+                    CPlay.activateColorScheme(UserInterfaceSettings.colorScheme);
                 }
             }
             Item {
@@ -413,9 +417,9 @@ SettingsBasePage {
 
                 Component.onCompleted: {
                     // populate the model with the available styles
-                    for (let i = 0; i < app.availableGuiStyles().length; ++i) {
+                    for (let i = 0; i < CPlay.availableGuiStyles().length; ++i) {
                         stylesModel.append({
-                            key: app.availableGuiStyles()[i]
+                            key: CPlay.availableGuiStyles()[i]
                         });
                     }
 
@@ -427,9 +431,9 @@ SettingsBasePage {
                         }
                     }
                 }
-                onActivated: {
+                onActivated: function(index) {
                     UserInterfaceSettings.guiStyle = model.get(index).key;
-                    app.setGuiStyle(UserInterfaceSettings.guiStyle);
+                    CPlay.setGuiStyle(UserInterfaceSettings.guiStyle);
                     // some themes can cause a crash
                     // the timer prevents saving the crashing theme,
                     // which would cause the app to crash on startup
@@ -451,8 +455,8 @@ SettingsBasePage {
             }
 
             Item {
-                height: 1
-                width: 1
+                Layout.preferredHeight: 1
+                Layout.preferredWidth: 1
             }
             CheckBox {
                 checked: UserInterfaceSettings.useBreezeIconTheme
@@ -477,7 +481,7 @@ SettingsBasePage {
                 text: qsTr("Osd font size")
             }
             Item {
-                height: osdFontSize.height
+                Layout.preferredHeight: osdFontSize.height
 
                 DeferredSpinBox {
                     id: osdFontSize
@@ -493,8 +497,8 @@ SettingsBasePage {
                     Component.onCompleted: completed = true
                     onValueChanged: {
                         if (completed) {
-                            osd.label.font.pointSize = osdFontSize.value;
-                            osd.message("Test osd font size");
+                            root.hostWindow.displayOverlay.label.font.pointSize = osdFontSize.value;
+                            root.hostWindow.displayOverlay.message("Test osd font size");
                             UserInterfaceSettings.osdFontSize = osdFontSize.value;
                             UserInterfaceSettings.save();
                         }
@@ -703,8 +707,8 @@ SettingsBasePage {
                         // Capture the live 3D view camera pose; the spin boxes' onValueChanged
                         // handlers persist it to the settings (loaded at next startup). The
                         // spin boxes are integer-based, so round to the nearest value.
-                        var pos = app.layersCameraPosition();
-                        var rot = app.layersCameraRotation();
+                        var pos = CPlay.layersCameraPosition();
+                        var rot = CPlay.layersCameraRotation();
                         camPosSpinX.value = Math.round(pos.x);
                         camPosSpinY.value = Math.round(pos.y);
                         camPosSpinZ.value = Math.round(pos.z);
@@ -724,8 +728,8 @@ SettingsBasePage {
             }
 
             Item {
-                height: 1
-                width: 1
+                Layout.preferredHeight: 1
+                Layout.preferredWidth: 1
             }
             CheckBox {
                 id: hideMasterOnlyLayersCheckBox
@@ -742,8 +746,8 @@ SettingsBasePage {
             }
 
             Item {
-                height: 1
-                width: 1
+                Layout.preferredHeight: 1
+                Layout.preferredWidth: 1
             }
             CheckBox {
                 id: hideDomeOverflowCheckBox
@@ -812,7 +816,7 @@ SettingsBasePage {
                 Button {
                     icon.name: "layer-new"
                     text: qsTr("Update changes and save values.")
-                    icon.color: floatingWindowValuesNeedsSave ? "orange" : "lime"
+                    icon.color: root.floatingWindowValuesNeedsSave ? "orange" : "lime"
 
                     onClicked: {
                         if (layerCoreProps.typeComboBox.currentIndex >= 0) {
@@ -856,23 +860,23 @@ SettingsBasePage {
                         UserInterfaceSettings.floatingWindowShows3DView = floatingWindowContentComboBox.currentIndex === 2;
                         UserInterfaceSettings.floatingWindowShowOnlyMainVideoInLayer = showFloatingWindowShowOnlyMainVideoInLayer.checked;
                         UserInterfaceSettings.save();
-                        floatingWindowValuesNeedsSave = false;
+                        root.floatingWindowValuesNeedsSave = false;
 
                         if(UserInterfaceSettings.floatingWindowLayerType >= 0 && UserInterfaceSettings.floatingWindowLayerPath !== ""){
-                            floatingLayerViewItem.createLayer(UserInterfaceSettings.floatingWindowLayerType, UserInterfaceSettings.floatingWindowLayerPath);
-                            floatingLayerViewItem.layerVolume = UserInterfaceSettings.floatingWindowVolume;
+                            root.hostWindow.floatingLayer.createLayer(UserInterfaceSettings.floatingWindowLayerType, UserInterfaceSettings.floatingWindowLayerPath);
+                            root.hostWindow.floatingLayer.layerVolume = UserInterfaceSettings.floatingWindowVolume;
                         }
                     }
 
                     Component.onCompleted: {
-                        floatingWindowValuesNeedsSave = false;
+                        root.floatingWindowValuesNeedsSave = false;
                     }
                 }
             }
             
             Item {
-                height: 1
-                width: 1
+                Layout.preferredHeight: 1
+                Layout.preferredWidth: 1
             }
             CheckBox {
                 id: showFloatingWindowAtStartupCheckBox
@@ -882,7 +886,7 @@ SettingsBasePage {
                 text: qsTr("Show floating window at startup")
 
                 onCheckedChanged: {
-                    floatingWindowValuesNeedsSave = true;
+                    root.floatingWindowValuesNeedsSave = true;
                 }
 
                 Component.onCompleted: {
@@ -895,8 +899,8 @@ SettingsBasePage {
             }
 
             Item {
-                height: 1
-                width: 1
+                Layout.preferredHeight: 1
+                Layout.preferredWidth: 1
             }
             RowLayout {
                 CheckBox {
@@ -914,21 +918,21 @@ SettingsBasePage {
                     id: screensComboBox
 
                     enabled: defineWindowParametersFromScreenCheckBox.checked
-                    model: app.screensModel
+                    model: CPlay.screensModel
                     currentIndex: 0
                     textRole: "name"
                     valueRole: "geometry"
 
                     Component.onCompleted: {
-                        app.screensModel.updateScreensList();
+                        CPlay.screensModel.updateScreensList();
 
-                        var floatingWindowScreenNameIdx = find(UserInterfaceSettings.floatingWindowScreenName)
+                        var floatingWindowScreenNameIdx = screensComboBox.find(UserInterfaceSettings.floatingWindowScreenName)
                         if(floatingWindowScreenNameIdx >= 0){
                             screensComboBox.currentIndex = floatingWindowScreenNameIdx;
                         }
                     }
                     onActivated: {
-                        floatingWindowValuesNeedsSave = true;
+                        root.floatingWindowValuesNeedsSave = true;
                         floatingWindowWidth.value = screensComboBox.currentValue.width;
                         floatingWindowHeight.value = screensComboBox.currentValue.height;
                         floatingWindowPosX.value = screensComboBox.currentValue.x;
@@ -944,9 +948,9 @@ SettingsBasePage {
                     text: ""
 
                     onClicked: {
-                        app.screensModel.updateScreensList();
+                        CPlay.screensModel.updateScreensList();
 
-                        var floatingWindowScreenNameIdx = find(UserInterfaceSettings.floatingWindowScreenName)
+                        var floatingWindowScreenNameIdx = screensComboBox.find(UserInterfaceSettings.floatingWindowScreenName)
                         if(floatingWindowScreenNameIdx >= 0){
                             screensComboBox.currentIndex = floatingWindowScreenNameIdx;
                         }
@@ -971,7 +975,7 @@ SettingsBasePage {
                     to: 8192
 
                     onValueChanged: {
-                        floatingWindowValuesNeedsSave = true;
+                        root.floatingWindowValuesNeedsSave = true;
                     }
 
                     Component.onCompleted: {
@@ -989,7 +993,7 @@ SettingsBasePage {
                     to: 8192
 
                     onValueChanged: {
-                        floatingWindowValuesNeedsSave = true;
+                        root.floatingWindowValuesNeedsSave = true;
                     }
 
                     Component.onCompleted: {
@@ -1015,7 +1019,7 @@ SettingsBasePage {
                     to: 8192
 
                     onValueChanged: {
-                        floatingWindowValuesNeedsSave = true;
+                        root.floatingWindowValuesNeedsSave = true;
                     }
 
                     Component.onCompleted: {
@@ -1033,7 +1037,7 @@ SettingsBasePage {
                     to: 8192
 
                     onValueChanged: {
-                        floatingWindowValuesNeedsSave = true;
+                        root.floatingWindowValuesNeedsSave = true;
                     }
 
                     Component.onCompleted: {
@@ -1057,7 +1061,7 @@ SettingsBasePage {
                 model: [qsTr("Main video layer"), qsTr("Custom layer"), qsTr("3D master view")]
 
                 onActivated: {
-                    floatingWindowValuesNeedsSave = true;
+                    root.floatingWindowValuesNeedsSave = true;
                 }
 
                 Component.onCompleted: {
@@ -1071,8 +1075,8 @@ SettingsBasePage {
             }
 
             Item {
-                height: 1
-                width: 1
+                Layout.preferredHeight: 1
+                Layout.preferredWidth: 1
             }
             CheckBox {
                 id: showFloatingWindowShowOnlyMainVideoInLayer
@@ -1082,7 +1086,7 @@ SettingsBasePage {
                 text: qsTr("Show only main video layer in floating window.")
 
                 onCheckedChanged: {
-                    floatingWindowValuesNeedsSave = true;
+                    root.floatingWindowValuesNeedsSave = true;
                 }
 
                 Component.onCompleted: {
@@ -1107,13 +1111,13 @@ SettingsBasePage {
                 value: UserInterfaceSettings.floatingWindowVolume
 
                 onValueChanged: {
-                    floatingWindowValuesNeedsSave = true;
+                    root.floatingWindowValuesNeedsSave = true;
                     UserInterfaceSettings.floatingWindowVolume = value.toFixed(0);
-                    floatingLayerViewItem.layerVolume = UserInterfaceSettings.floatingWindowVolume;
+                    root.hostWindow.floatingLayer.layerVolume = UserInterfaceSettings.floatingWindowVolume;
                 }
 
                 Component.onCompleted: {
-                    floatingLayerViewItem.layerVolume = UserInterfaceSettings.floatingWindowVolume;
+                    root.hostWindow.floatingLayer.layerVolume = UserInterfaceSettings.floatingWindowVolume;
                 }
             }
             Item {

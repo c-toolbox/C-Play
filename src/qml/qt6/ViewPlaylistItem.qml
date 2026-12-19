@@ -9,7 +9,6 @@ import QtQuick
 import QtQuick.Window
 import QtQuick.Layouts
 import QtQuick.Controls
-import QtQuick.Dialogs
 
 import org.kde.kirigami as Kirigami
 import org.ctoolbox.cplay
@@ -22,22 +21,22 @@ Kirigami.ApplicationWindow {
         viewPlaylistItemWindow.selectedIndex = idx;
         if (idx < 0) return;
 
-        hasDescFile = mpv.playlistModel.hasDescriptionFile(idx);
+        hasDescFile = viewPlaylistItemWindow.video.playlistModel.hasDescriptionFile(idx);
 
-        fileTextField.text = mpv.playlistModel.filePath(idx);
-        mediaFileTextField.text = mpv.playlistModel.mediaFile(idx);
-        mediaTitleLabel.text = hasDescFile ? mpv.playlistModel.mediaTitle(idx) : qsTr("N/A");
-        durationLabel.text = hasDescFile ? mpv.playlistModel.duration(idx) : qsTr("N/A");
-        sectionsLabel.text = hasDescFile ? qsTr("%1").arg(Number(mpv.playlistModel.numberOfSections(idx))) : qsTr("N/A");
+        fileTextField.text = viewPlaylistItemWindow.video.playlistModel.filePath(idx);
+        mediaFileTextField.text = viewPlaylistItemWindow.video.playlistModel.mediaFile(idx);
+        mediaTitleLabel.text = hasDescFile ? viewPlaylistItemWindow.video.playlistModel.mediaTitle(idx) : qsTr("N/A");
+        durationLabel.text = hasDescFile ? viewPlaylistItemWindow.video.playlistModel.duration(idx) : qsTr("N/A");
+        sectionsLabel.text = hasDescFile ? qsTr("%1").arg(Number(viewPlaylistItemWindow.video.playlistModel.numberOfSections(idx))) : qsTr("N/A");
 
         if (hasDescFile) {
-            if (mpv.playlistModel.stereoVideo(idx) === 0) {
+            if (viewPlaylistItemWindow.video.playlistModel.stereoVideo(idx) === 0) {
                 stereoscopicModeLabel.text = qsTr("2D (Mono)");
-            } else if (mpv.playlistModel.stereoVideo(idx) === 1) {
+            } else if (viewPlaylistItemWindow.video.playlistModel.stereoVideo(idx) === 1) {
                 stereoscopicModeLabel.text = qsTr("3D (Side-by-side)");
-            } else if (mpv.playlistModel.stereoVideo(idx) === 2) {
+            } else if (viewPlaylistItemWindow.video.playlistModel.stereoVideo(idx) === 2) {
                 stereoscopicModeLabel.text = qsTr("3D (Top-Bottom)");
-            } else if (mpv.playlistModel.stereoVideo(idx) === 3) {
+            } else if (viewPlaylistItemWindow.video.playlistModel.stereoVideo(idx) === 3) {
                 stereoscopicModeLabel.text = qsTr("3D (Top-Bottom+Flip)");
             }
         } else {
@@ -45,47 +44,49 @@ Kirigami.ApplicationWindow {
         }
 
         if (hasDescFile) {
-            if (mpv.playlistModel.gridToMapOn(idx) === 0) {
+            if (viewPlaylistItemWindow.video.playlistModel.gridToMapOn(idx) === 0) {
                 gridModeLabel.text = qsTr("None (normal for pre-splitting)");
-            } else if (mpv.playlistModel.gridToMapOn(idx) === 1) {
+            } else if (viewPlaylistItemWindow.video.playlistModel.gridToMapOn(idx) === 1) {
                 gridModeLabel.text = qsTr("Flat content mapped on a plane in space");
-            } else if (mpv.playlistModel.gridToMapOn(idx) === 2) {
+            } else if (viewPlaylistItemWindow.video.playlistModel.gridToMapOn(idx) === 2) {
                 gridModeLabel.text = qsTr("Dome with Fulldome / Fisheye projection");
-            } else if (mpv.playlistModel.gridToMapOn(idx) === 3) {
+            } else if (viewPlaylistItemWindow.video.playlistModel.gridToMapOn(idx) === 3) {
                 gridModeLabel.text = qsTr("360 sphere with equirectangular content");
-            } else if (mpv.playlistModel.gridToMapOn(idx) === 4) {
+            } else if (viewPlaylistItemWindow.video.playlistModel.gridToMapOn(idx) === 4) {
                 gridModeLabel.text = qsTr("360 sphere with equi-angular cubemap content");
             }
         } else {
             gridModeLabel.text = qsTr("N/A");
         }
 
-        separateAudioFileTextField.text = hasDescFile ? mpv.playlistModel.separateAudioFile(idx) : "";
-        separateOverlayFileTextField.text = hasDescFile ? mpv.playlistModel.separateOverlayFile(idx) : "";
+        separateAudioFileTextField.text = hasDescFile ? viewPlaylistItemWindow.video.playlistModel.separateAudioFile(idx) : "";
+        separateOverlayFileTextField.text = hasDescFile ? viewPlaylistItemWindow.video.playlistModel.separateOverlayFile(idx) : "";
 
-        var eofMode = mpv.playlistModel.eofMode(idx);
+        var eofMode = viewPlaylistItemWindow.video.playlistModel.eofMode(idx);
         eofComboBox.currentIndex = eofMode;
 
-        listTitleCheckBox.checked = mpv.playlistModel.useListTitle(idx);
-        listTitleTextField.text = mpv.playlistModel.listTitle(idx);
+        listTitleCheckBox.checked = viewPlaylistItemWindow.video.playlistModel.useListTitle(idx);
+        listTitleTextField.text = viewPlaylistItemWindow.video.playlistModel.listTitle(idx);
 
-        listAudioCheckBox.checked = mpv.playlistModel.useListAudioFile(idx);
-        listAudioTextField.text = mpv.playlistModel.listAudioFile(idx);
+        listAudioCheckBox.checked = viewPlaylistItemWindow.video.playlistModel.useListAudioFile(idx);
+        listAudioTextField.text = viewPlaylistItemWindow.video.playlistModel.listAudioFile(idx);
 
-        listFileStartCheckBox.checked = mpv.playlistModel.useListFileStartTime(idx);
-        listFileStartTimeTextField.text = mpv.playlistModel.listFileStartTimeFormatted(idx);
+        listFileStartCheckBox.checked = viewPlaylistItemWindow.video.playlistModel.useListFileStartTime(idx);
+        listFileStartTimeTextField.text = viewPlaylistItemWindow.video.playlistModel.listFileStartTimeFormatted(idx);
 
-        listFileEndCheckBox.checked = mpv.playlistModel.useListFileEndTime(idx);
-        listFileEndTimeTextField.text = mpv.playlistModel.listFileEndTimeFormatted(idx);
+        listFileEndCheckBox.checked = viewPlaylistItemWindow.video.playlistModel.useListFileEndTime(idx);
+        listFileEndTimeTextField.text = viewPlaylistItemWindow.video.playlistModel.listFileEndTimeFormatted(idx);
 
-        listStereoCheckBox.checked = mpv.playlistModel.useListStereoMode(idx);
-        listStereoComboBox.currentIndex = mpv.playlistModel.listStereoMode(idx);
+        listStereoCheckBox.checked = viewPlaylistItemWindow.video.playlistModel.useListStereoMode(idx);
+        listStereoComboBox.currentIndex = viewPlaylistItemWindow.video.playlistModel.listStereoMode(idx);
 
-        listGridCheckBox.checked = mpv.playlistModel.useListGridMode(idx);
-        listGridComboBox.currentIndex = mpv.playlistModel.listGridMode(idx);
+        listGridCheckBox.checked = viewPlaylistItemWindow.video.playlistModel.useListGridMode(idx);
+        listGridComboBox.currentIndex = viewPlaylistItemWindow.video.playlistModel.listGridMode(idx);
     }
 
     id: viewPlaylistItemWindow
+
+    required property MpvVideo video
     height: 660
     title: qsTr("View Playlist Item")
     visible: false
@@ -93,9 +94,9 @@ Kirigami.ApplicationWindow {
 
     onVisibleChanged: {
         if (visible && selectedIndex < 0) {
-            var idx = mpv.playlistModel.getPlayingVideo();
+            let idx = viewPlaylistItemWindow.video.playlistModel.getPlayingVideo();
             if (idx < 0) idx = 0;
-            if (idx >= 0 && idx < mpv.playlistModel.getPlayListSize()) {
+            if (idx >= 0 && idx < viewPlaylistItemWindow.video.playlistModel.getPlayListSize()) {
                 updateValues(idx);
             }
         }
@@ -115,8 +116,8 @@ Kirigami.ApplicationWindow {
 
             Rectangle {
                 color: Kirigami.Theme.alternateBackgroundColor
-                height: 1
-                width: Kirigami.Units.gridUnit
+                Layout.preferredHeight: 1
+                Layout.preferredWidth: Kirigami.Units.gridUnit
             }
             Label {
                 text: qsTr("Properties from cplayfile (read-only)")
@@ -124,7 +125,7 @@ Kirigami.ApplicationWindow {
             Rectangle {
                 Layout.fillWidth: true
                 color: Kirigami.Theme.alternateBackgroundColor
-                height: 1
+                Layout.preferredHeight: 1
             }
         }
         Label {
@@ -143,15 +144,15 @@ Kirigami.ApplicationWindow {
         }
         Label {
             text: qsTr("Media file:")
-            font.strikeout: !hasDescFile
+            font.strikeout: !viewPlaylistItemWindow.hasDescFile
         }
         TextField {
             id: mediaFileTextField
 
             Layout.fillWidth: true
             readOnly: true
-            opacity: hasDescFile ? 0.7 : 0.35
-            font.strikeout: !hasDescFile
+            opacity: viewPlaylistItemWindow.hasDescFile ? 0.7 : 0.35
+            font.strikeout: !viewPlaylistItemWindow.hasDescFile
 
             ToolTip {
                 text: qsTr("Path to the actual media file to be played.")
@@ -159,14 +160,14 @@ Kirigami.ApplicationWindow {
         }
         Label {
             text: qsTr("Media title:")
-            font.strikeout: !hasDescFile
+            font.strikeout: !viewPlaylistItemWindow.hasDescFile
         }
         Label {
             id: mediaTitleLabel
 
             Layout.fillWidth: true
-            opacity: hasDescFile ? 0.7 : 0.35
-            font.strikeout: !hasDescFile
+            opacity: viewPlaylistItemWindow.hasDescFile ? 0.7 : 0.35
+            font.strikeout: !viewPlaylistItemWindow.hasDescFile
 
             ToolTip {
                 text: qsTr("Title from the media description file (read-only)")
@@ -174,14 +175,14 @@ Kirigami.ApplicationWindow {
         }
         Label {
             text: qsTr("Duration:")
-            font.strikeout: !hasDescFile
+            font.strikeout: !viewPlaylistItemWindow.hasDescFile
         }
         Label {
             id: durationLabel
 
             Layout.fillWidth: true
-            opacity: hasDescFile ? 0.7 : 0.35
-            font.strikeout: !hasDescFile
+            opacity: viewPlaylistItemWindow.hasDescFile ? 0.7 : 0.35
+            font.strikeout: !viewPlaylistItemWindow.hasDescFile
 
             ToolTip {
                 text: qsTr("Duration of the clip")
@@ -189,14 +190,14 @@ Kirigami.ApplicationWindow {
         }
         Label {
             text: qsTr("Sections:")
-            font.strikeout: !hasDescFile
+            font.strikeout: !viewPlaylistItemWindow.hasDescFile
         }
         Label {
             id: sectionsLabel
 
             Layout.fillWidth: true
-            opacity: hasDescFile ? 0.7 : 0.35
-            font.strikeout: !hasDescFile
+            opacity: viewPlaylistItemWindow.hasDescFile ? 0.7 : 0.35
+            font.strikeout: !viewPlaylistItemWindow.hasDescFile
 
             ToolTip {
                 text: qsTr("Number of sections in the clip")
@@ -204,14 +205,14 @@ Kirigami.ApplicationWindow {
         }
         Label {
             text: qsTr("Stereoscopic mode:")
-            font.strikeout: !hasDescFile
+            font.strikeout: !viewPlaylistItemWindow.hasDescFile
         }
         Label {
             id: stereoscopicModeLabel
 
             Layout.fillWidth: true
-            opacity: hasDescFile ? 0.7 : 0.35
-            font.strikeout: !hasDescFile
+            opacity: viewPlaylistItemWindow.hasDescFile ? 0.7 : 0.35
+            font.strikeout: !viewPlaylistItemWindow.hasDescFile
 
             ToolTip {
                 text: qsTr("Stereoscopic mode of the clip.")
@@ -219,14 +220,14 @@ Kirigami.ApplicationWindow {
         }
         Label {
             text: qsTr("Grid mode:")
-            font.strikeout: !hasDescFile
+            font.strikeout: !viewPlaylistItemWindow.hasDescFile
         }
         Label {
             id: gridModeLabel
 
             Layout.fillWidth: true
-            opacity: hasDescFile ? 0.7 : 0.35
-            font.strikeout: !hasDescFile
+            opacity: viewPlaylistItemWindow.hasDescFile ? 0.7 : 0.35
+            font.strikeout: !viewPlaylistItemWindow.hasDescFile
 
             ToolTip {
                 text: qsTr("Mapping mode of the clip.")
@@ -234,27 +235,27 @@ Kirigami.ApplicationWindow {
         }
         Label {
             text: qsTr("Separate Audio File:")
-            font.strikeout: !hasDescFile
+            font.strikeout: !viewPlaylistItemWindow.hasDescFile
         }
         TextField {
             id: separateAudioFileTextField
 
             Layout.fillWidth: true
             readOnly: true
-            opacity: hasDescFile ? 0.7 : 0.35
-            font.strikeout: !hasDescFile
+            opacity: viewPlaylistItemWindow.hasDescFile ? 0.7 : 0.35
+            font.strikeout: !viewPlaylistItemWindow.hasDescFile
         }
         Label {
             text: qsTr("Separate Overlay File:")
-            font.strikeout: !hasDescFile
+            font.strikeout: !viewPlaylistItemWindow.hasDescFile
         }
         TextField {
             id: separateOverlayFileTextField
 
             Layout.fillWidth: true
             readOnly: true
-            opacity: hasDescFile ? 0.7 : 0.35
-            font.strikeout: !hasDescFile
+            opacity: viewPlaylistItemWindow.hasDescFile ? 0.7 : 0.35
+            font.strikeout: !viewPlaylistItemWindow.hasDescFile
         }
 
         // ?? cplaylist header ??
@@ -265,8 +266,8 @@ Kirigami.ApplicationWindow {
 
             Rectangle {
                 color: Kirigami.Theme.alternateBackgroundColor
-                height: 1
-                width: Kirigami.Units.gridUnit
+                Layout.preferredHeight: 1
+                Layout.preferredWidth: Kirigami.Units.gridUnit
             }
             Label {
                 font.bold: true
@@ -275,7 +276,7 @@ Kirigami.ApplicationWindow {
             Rectangle {
                 Layout.fillWidth: true
                 color: Kirigami.Theme.alternateBackgroundColor
-                height: 1
+                Layout.preferredHeight: 1
             }
         }
         Label {
@@ -289,8 +290,8 @@ Kirigami.ApplicationWindow {
 
             onActivated: {
                 if (viewPlaylistItemWindow.selectedIndex >= 0) {
-                    mpv.playlistModel.setEofMode(viewPlaylistItemWindow.selectedIndex, currentIndex);
-                    mpv.playlistModel.updateItem(viewPlaylistItemWindow.selectedIndex);
+                    viewPlaylistItemWindow.video.playlistModel.setEofMode(viewPlaylistItemWindow.selectedIndex, currentIndex);
+                    viewPlaylistItemWindow.video.playlistModel.updateItem(viewPlaylistItemWindow.selectedIndex);
                 }
             }
 
@@ -305,8 +306,8 @@ Kirigami.ApplicationWindow {
 
             onToggled: {
                 if (viewPlaylistItemWindow.selectedIndex >= 0) {
-                    mpv.playlistModel.setUseListTitle(viewPlaylistItemWindow.selectedIndex, checked);
-                    mpv.playlistModel.updateItem(viewPlaylistItemWindow.selectedIndex);
+                    viewPlaylistItemWindow.video.playlistModel.setUseListTitle(viewPlaylistItemWindow.selectedIndex, checked);
+                    viewPlaylistItemWindow.video.playlistModel.updateItem(viewPlaylistItemWindow.selectedIndex);
                 }
             }
 
@@ -323,12 +324,12 @@ Kirigami.ApplicationWindow {
 
             onEditingFinished: {
                 if (viewPlaylistItemWindow.selectedIndex >= 0) {
-                    mpv.playlistModel.setListTitle(viewPlaylistItemWindow.selectedIndex, text);
+                    viewPlaylistItemWindow.video.playlistModel.setListTitle(viewPlaylistItemWindow.selectedIndex, text);
                     if (text.length > 0 && !listTitleCheckBox.checked) {
                         listTitleCheckBox.checked = true;
-                        mpv.playlistModel.setUseListTitle(viewPlaylistItemWindow.selectedIndex, true);
+                        viewPlaylistItemWindow.video.playlistModel.setUseListTitle(viewPlaylistItemWindow.selectedIndex, true);
                     }
-                    mpv.playlistModel.updateItem(viewPlaylistItemWindow.selectedIndex);
+                    viewPlaylistItemWindow.video.playlistModel.updateItem(viewPlaylistItemWindow.selectedIndex);
                 }
             }
 
@@ -343,8 +344,8 @@ Kirigami.ApplicationWindow {
 
             onToggled: {
                 if (viewPlaylistItemWindow.selectedIndex >= 0) {
-                    mpv.playlistModel.setUseListStereoMode(viewPlaylistItemWindow.selectedIndex, checked);
-                    mpv.playlistModel.updateItem(viewPlaylistItemWindow.selectedIndex);
+                    viewPlaylistItemWindow.video.playlistModel.setUseListStereoMode(viewPlaylistItemWindow.selectedIndex, checked);
+                    viewPlaylistItemWindow.video.playlistModel.updateItem(viewPlaylistItemWindow.selectedIndex);
                 }
             }
 
@@ -361,8 +362,8 @@ Kirigami.ApplicationWindow {
 
             onActivated: {
                 if (viewPlaylistItemWindow.selectedIndex >= 0) {
-                    mpv.playlistModel.setListStereoMode(viewPlaylistItemWindow.selectedIndex, currentIndex);
-                    mpv.playlistModel.updateItem(viewPlaylistItemWindow.selectedIndex);
+                    viewPlaylistItemWindow.video.playlistModel.setListStereoMode(viewPlaylistItemWindow.selectedIndex, currentIndex);
+                    viewPlaylistItemWindow.video.playlistModel.updateItem(viewPlaylistItemWindow.selectedIndex);
                 }
             }
 
@@ -377,8 +378,8 @@ Kirigami.ApplicationWindow {
 
             onToggled: {
                 if (viewPlaylistItemWindow.selectedIndex >= 0) {
-                    mpv.playlistModel.setUseListGridMode(viewPlaylistItemWindow.selectedIndex, checked);
-                    mpv.playlistModel.updateItem(viewPlaylistItemWindow.selectedIndex);
+                    viewPlaylistItemWindow.video.playlistModel.setUseListGridMode(viewPlaylistItemWindow.selectedIndex, checked);
+                    viewPlaylistItemWindow.video.playlistModel.updateItem(viewPlaylistItemWindow.selectedIndex);
                 }
             }
 
@@ -395,8 +396,8 @@ Kirigami.ApplicationWindow {
 
             onActivated: {
                 if (viewPlaylistItemWindow.selectedIndex >= 0) {
-                    mpv.playlistModel.setListGridMode(viewPlaylistItemWindow.selectedIndex, currentIndex);
-                    mpv.playlistModel.updateItem(viewPlaylistItemWindow.selectedIndex);
+                    viewPlaylistItemWindow.video.playlistModel.setListGridMode(viewPlaylistItemWindow.selectedIndex, currentIndex);
+                    viewPlaylistItemWindow.video.playlistModel.updateItem(viewPlaylistItemWindow.selectedIndex);
                 }
             }
 
@@ -411,8 +412,8 @@ Kirigami.ApplicationWindow {
 
             onToggled: {
                 if (viewPlaylistItemWindow.selectedIndex >= 0) {
-                    mpv.playlistModel.setUseListAudioFile(viewPlaylistItemWindow.selectedIndex, checked);
-                    mpv.playlistModel.updateItem(viewPlaylistItemWindow.selectedIndex);
+                    viewPlaylistItemWindow.video.playlistModel.setUseListAudioFile(viewPlaylistItemWindow.selectedIndex, checked);
+                    viewPlaylistItemWindow.video.playlistModel.updateItem(viewPlaylistItemWindow.selectedIndex);
                 }
             }
 
@@ -442,7 +443,7 @@ Kirigami.ApplicationWindow {
                 icon.height: 16
 
                 onClicked: {
-                    listAudioFileDialog.startFolder = mpv.playlistModel.mediaFileFolderPath(viewPlaylistItemWindow.selectedIndex);
+                    listAudioFileDialog.startFolder = viewPlaylistItemWindow.video.playlistModel.mediaFileFolderPath(viewPlaylistItemWindow.selectedIndex);
                     Qt.callLater(function() {
                         listAudioFileDialog.open();
                     });
@@ -461,19 +462,19 @@ Kirigami.ApplicationWindow {
                 parentWindow: viewPlaylistItemWindow
                 title: qsTr("Select Audio File")
                 fileMode: CPlayFileDialog.OpenFile
-                currentFolder: startFolder.length > 0 ? app.pathToUrl(startFolder) : ""
+                currentFolder: startFolder.length > 0 ? CPlay.pathToUrl(startFolder) : ""
                 nameFilters: [qsTr("Audio files") + " (*.wav *.mp3 *.flac *.ogg *.aac *.wma *.m4a *.opus *.aiff *.ac3 *.dts *.pcm)"]
 
                 onAccepted: {
-                    var filePath = app.urlToPath(selectedFile);
+                    var filePath = CPlay.urlToPath(selectedFile);
                     listAudioTextField.text = filePath;
                     if (viewPlaylistItemWindow.selectedIndex >= 0) {
-                        mpv.playlistModel.setListAudioFile(viewPlaylistItemWindow.selectedIndex, filePath);
+                        viewPlaylistItemWindow.video.playlistModel.setListAudioFile(viewPlaylistItemWindow.selectedIndex, filePath);
                         if (!listAudioCheckBox.checked) {
                             listAudioCheckBox.checked = true;
-                            mpv.playlistModel.setUseListAudioFile(viewPlaylistItemWindow.selectedIndex, true);
+                            viewPlaylistItemWindow.video.playlistModel.setUseListAudioFile(viewPlaylistItemWindow.selectedIndex, true);
                         }
-                        mpv.playlistModel.updateItem(viewPlaylistItemWindow.selectedIndex);
+                        viewPlaylistItemWindow.video.playlistModel.updateItem(viewPlaylistItemWindow.selectedIndex);
                     }
                 }
             }
@@ -485,8 +486,8 @@ Kirigami.ApplicationWindow {
 
             onToggled: {
                 if (viewPlaylistItemWindow.selectedIndex >= 0) {
-                    mpv.playlistModel.setUseListFileStartTime(viewPlaylistItemWindow.selectedIndex, checked);
-                    mpv.playlistModel.updateItem(viewPlaylistItemWindow.selectedIndex);
+                    viewPlaylistItemWindow.video.playlistModel.setUseListFileStartTime(viewPlaylistItemWindow.selectedIndex, checked);
+                    viewPlaylistItemWindow.video.playlistModel.updateItem(viewPlaylistItemWindow.selectedIndex);
                 }
             }
 
@@ -507,7 +508,7 @@ Kirigami.ApplicationWindow {
 
                 onEditingFinished: {
                     if (viewPlaylistItemWindow.selectedIndex >= 0) {
-                        mpv.playlistModel.setListFileStartTimeFromString(viewPlaylistItemWindow.selectedIndex, text);
+                        viewPlaylistItemWindow.video.playlistModel.setListFileStartTimeFromString(viewPlaylistItemWindow.selectedIndex, text);
                     }
                 }
 
@@ -522,9 +523,9 @@ Kirigami.ApplicationWindow {
                 icon.height: 16
 
                 onClicked: {
-                    listFileStartTimeTextField.text = app.formatTime(mpv.position);
+                    listFileStartTimeTextField.text = CPlay.formatTime(viewPlaylistItemWindow.video.position);
                     if (viewPlaylistItemWindow.selectedIndex >= 0) {
-                        mpv.playlistModel.setListFileStartTimeFromString(viewPlaylistItemWindow.selectedIndex, listFileStartTimeTextField.text);
+                        viewPlaylistItemWindow.video.playlistModel.setListFileStartTimeFromString(viewPlaylistItemWindow.selectedIndex, listFileStartTimeTextField.text);
                     }
                 }
 
@@ -539,11 +540,11 @@ Kirigami.ApplicationWindow {
                 icon.height: 16
 
                 onClicked: {
-                    var sectionIdx = mpv.playSectionsModel.getPlayingSection();
+                    var sectionIdx = viewPlaylistItemWindow.video.playSectionsModel.getPlayingSection();
                     if (sectionIdx >= 0) {
-                        listFileStartTimeTextField.text = app.formatTime(mpv.playSectionsModel.sectionStartTime(sectionIdx));
+                        listFileStartTimeTextField.text = CPlay.formatTime(viewPlaylistItemWindow.video.playSectionsModel.sectionStartTime(sectionIdx));
                         if (viewPlaylistItemWindow.selectedIndex >= 0) {
-                            mpv.playlistModel.setListFileStartTimeFromString(viewPlaylistItemWindow.selectedIndex, listFileStartTimeTextField.text);
+                            viewPlaylistItemWindow.video.playlistModel.setListFileStartTimeFromString(viewPlaylistItemWindow.selectedIndex, listFileStartTimeTextField.text);
                         }
                     }
                 }
@@ -560,8 +561,8 @@ Kirigami.ApplicationWindow {
 
             onToggled: {
                 if (viewPlaylistItemWindow.selectedIndex >= 0) {
-                    mpv.playlistModel.setUseListFileEndTime(viewPlaylistItemWindow.selectedIndex, checked);
-                    mpv.playlistModel.updateItem(viewPlaylistItemWindow.selectedIndex);
+                    viewPlaylistItemWindow.video.playlistModel.setUseListFileEndTime(viewPlaylistItemWindow.selectedIndex, checked);
+                    viewPlaylistItemWindow.video.playlistModel.updateItem(viewPlaylistItemWindow.selectedIndex);
                 }
             }
 
@@ -582,7 +583,7 @@ Kirigami.ApplicationWindow {
 
                 onEditingFinished: {
                     if (viewPlaylistItemWindow.selectedIndex >= 0) {
-                        mpv.playlistModel.setListFileEndTimeFromString(viewPlaylistItemWindow.selectedIndex, text);
+                        viewPlaylistItemWindow.video.playlistModel.setListFileEndTimeFromString(viewPlaylistItemWindow.selectedIndex, text);
                     }
                 }
 
@@ -597,9 +598,9 @@ Kirigami.ApplicationWindow {
                 icon.height: 16
 
                 onClicked: {
-                    listFileEndTimeTextField.text = app.formatTime(mpv.position);
+                    listFileEndTimeTextField.text = CPlay.formatTime(viewPlaylistItemWindow.video.position);
                     if (viewPlaylistItemWindow.selectedIndex >= 0) {
-                        mpv.playlistModel.setListFileEndTimeFromString(viewPlaylistItemWindow.selectedIndex, listFileEndTimeTextField.text);
+                        viewPlaylistItemWindow.video.playlistModel.setListFileEndTimeFromString(viewPlaylistItemWindow.selectedIndex, listFileEndTimeTextField.text);
                     }
                 }
 
@@ -614,11 +615,11 @@ Kirigami.ApplicationWindow {
                 icon.height: 16
 
                 onClicked: {
-                    var sectionIdx = mpv.playSectionsModel.getPlayingSection();
+                    var sectionIdx = viewPlaylistItemWindow.video.playSectionsModel.getPlayingSection();
                     if (sectionIdx >= 0) {
-                        listFileEndTimeTextField.text = app.formatTime(mpv.playSectionsModel.sectionEndTime(sectionIdx));
+                        listFileEndTimeTextField.text = CPlay.formatTime(viewPlaylistItemWindow.video.playSectionsModel.sectionEndTime(sectionIdx));
                         if (viewPlaylistItemWindow.selectedIndex >= 0) {
-                            mpv.playlistModel.setListFileEndTimeFromString(viewPlaylistItemWindow.selectedIndex, listFileEndTimeTextField.text);
+                            viewPlaylistItemWindow.video.playlistModel.setListFileEndTimeFromString(viewPlaylistItemWindow.selectedIndex, listFileEndTimeTextField.text);
                         }
                     }
                 }

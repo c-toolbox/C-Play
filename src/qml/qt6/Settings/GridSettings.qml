@@ -50,23 +50,23 @@ SettingsBasePage {
                         GridSettings.circularSeamDegrees = root.circularStartupState.seam;
                         GridSettings.circularClockwise = root.circularStartupState.clockwise;
                     }
-                    mpv.planeWidth = GridSettings.plane_Width_CM;
-                    mpv.planeHeight = GridSettings.plane_Height_CM;
-                    mpv.planeElevation = GridSettings.plane_Elevation_Degrees;
-                    mpv.planeDistance = GridSettings.plane_Distance_CM;
-                    mpv.planeAzimuth = GridSettings.plane_Azimuth_Degrees;
-                    mpv.planeHorizontal = GridSettings.plane_Horizontal_CM;
-                    mpv.planeVertical = GridSettings.plane_Vertical_CM;
+                    root.video.planeWidth = GridSettings.plane_Width_CM;
+                    root.video.planeHeight = GridSettings.plane_Height_CM;
+                    root.video.planeElevation = GridSettings.plane_Elevation_Degrees;
+                    root.video.planeDistance = GridSettings.plane_Distance_CM;
+                    root.video.planeAzimuth = GridSettings.plane_Azimuth_Degrees;
+                    root.video.planeHorizontal = GridSettings.plane_Horizontal_CM;
+                    root.video.planeVertical = GridSettings.plane_Vertical_CM;
                     planeHorizontalRangeBox.value = GridSettings.plane_Horizontal_Range_CM;
                     planeVerticalRangeBox.value = GridSettings.plane_Vertical_Range_CM;
-                    mpv.planeConsiderAspectRatio = GridSettings.plane_Calculate_Size_Based_on_Video;
-                    mpv.rotationSpeed = GridSettings.surfaceRotationSpeed;
-                    mpv.radius = GridSettings.surfaceRadius;
-                    mpv.fov = GridSettings.surfaceFov;
-                    mpv.angle = GridSettings.surfaceAngle;
-                    mpv.rotate = Qt.vector3d(GridSettings.surfaceRotateX, GridSettings.surfaceRotateY, GridSettings.surfaceRotateZ);
-                    mpv.translate = Qt.vector3d(GridSettings.surfaceTranslateX, GridSettings.surfaceTranslateY, GridSettings.surfaceTranslateZ);
-                    mpv.surfaceTransitionTime = GridSettings.surfaceTransitionTime;
+                    root.video.planeConsiderAspectRatio = GridSettings.plane_Calculate_Size_Based_on_Video;
+                    root.video.rotationSpeed = GridSettings.surfaceRotationSpeed;
+                    root.video.radius = GridSettings.surfaceRadius;
+                    root.video.fov = GridSettings.surfaceFov;
+                    root.video.angle = GridSettings.surfaceAngle;
+                    root.video.rotate = Qt.vector3d(GridSettings.surfaceRotateX, GridSettings.surfaceRotateY, GridSettings.surfaceRotateZ);
+                    root.video.translate = Qt.vector3d(GridSettings.surfaceTranslateX, GridSettings.surfaceTranslateY, GridSettings.surfaceTranslateZ);
+                    root.video.surfaceTransitionTime = GridSettings.surfaceTransitionTime;
                     surfaceRadiusScenario.value = GridSettings.surfaceRadius_2ndState;
                     surfaceFovScenario.value = GridSettings.surfaceFov_2ndState;
                     surfaceAngleScenario.value = GridSettings.surfaceAngle_2ndState;
@@ -79,27 +79,27 @@ SettingsBasePage {
                 text: "Save values for startup"
 
                 onClicked: {
-                    GridSettings.plane_Width_CM = mpv.planeWidth;
-                    GridSettings.plane_Height_CM = mpv.planeHeight;
-                    GridSettings.plane_Elevation_Degrees = mpv.planeElevation;
-                    GridSettings.plane_Distance_CM = mpv.planeDistance;
-                    GridSettings.plane_Azimuth_Degrees = mpv.planeAzimuth;
-                    GridSettings.plane_Horizontal_CM = mpv.planeHorizontal;
-                    GridSettings.plane_Vertical_CM = mpv.planeVertical;
+                    GridSettings.plane_Width_CM = root.video.planeWidth;
+                    GridSettings.plane_Height_CM = root.video.planeHeight;
+                    GridSettings.plane_Elevation_Degrees = root.video.planeElevation;
+                    GridSettings.plane_Distance_CM = root.video.planeDistance;
+                    GridSettings.plane_Azimuth_Degrees = root.video.planeAzimuth;
+                    GridSettings.plane_Horizontal_CM = root.video.planeHorizontal;
+                    GridSettings.plane_Vertical_CM = root.video.planeVertical;
                     GridSettings.plane_Horizontal_Range_CM = planeHorizontalRangeBox.value;
                     GridSettings.plane_Vertical_Range_CM = planeVerticalRangeBox.value;
-                    GridSettings.plane_Calculate_Size_Based_on_Video = mpv.planeConsiderAspectRatio;
-                    GridSettings.surfaceRotationSpeed = mpv.rotationSpeed;
-                    GridSettings.surfaceRadius = mpv.radius;
-                    GridSettings.surfaceFov = mpv.fov;
-                    GridSettings.surfaceAngle = mpv.angle;
-                    GridSettings.surfaceRotateX = mpv.rotate.x;
-                    GridSettings.surfaceRotateY = mpv.rotate.y;
-                    GridSettings.surfaceRotateZ = mpv.rotate.z;
-                    GridSettings.surfaceTranslateX = mpv.translate.x;
-                    GridSettings.surfaceTranslateY = mpv.translate.y;
-                    GridSettings.surfaceTranslateZ = mpv.translate.z;
-                    GridSettings.surfaceTransitionTime = mpv.surfaceTransitionTime;
+                    GridSettings.plane_Calculate_Size_Based_on_Video = root.video.planeConsiderAspectRatio;
+                    GridSettings.surfaceRotationSpeed = root.video.rotationSpeed;
+                    GridSettings.surfaceRadius = root.video.radius;
+                    GridSettings.surfaceFov = root.video.fov;
+                    GridSettings.surfaceAngle = root.video.angle;
+                    GridSettings.surfaceRotateX = root.video.rotate.x;
+                    GridSettings.surfaceRotateY = root.video.rotate.y;
+                    GridSettings.surfaceRotateZ = root.video.rotate.z;
+                    GridSettings.surfaceTranslateX = root.video.translate.x;
+                    GridSettings.surfaceTranslateY = root.video.translate.y;
+                    GridSettings.surfaceTranslateZ = root.video.translate.z;
+                    GridSettings.surfaceTransitionTime = root.video.surfaceTransitionTime;
                     GridSettings.surfaceRadius_2ndState = surfaceRadiusScenario.value;
                     GridSettings.surfaceFov_2ndState = surfaceFovScenario.value;
                     GridSettings.surfaceAngle_2ndState = surfaceAngleScenario.value;
@@ -161,14 +161,14 @@ SettingsBasePage {
 
             Component.onCompleted: {
                 for (let i = 0; i < planeSizeBasedOnMode.count; ++i) {
-                    if (planeSizeBasedOnMode.get(i).value === mpv.planeConsiderAspectRatio) {
+                    if (planeSizeBasedOnMode.get(i).value === root.video.planeConsiderAspectRatio) {
                         currentIndex = i;
                         break;
                     }
                 }
             }
-            onActivated: {
-                mpv.planeConsiderAspectRatio = model.get(index).value;
+            onActivated: function(index) {
+                root.video.planeConsiderAspectRatio = model.get(index).value;
             }
         }
         Label {
@@ -179,14 +179,14 @@ SettingsBasePage {
             DecimalSpinBox {
                 id: planeWidthBox
 
-                enabled: mpv.planeConsiderAspectRatio !== 1
+                enabled: root.video.planeConsiderAspectRatio !== 1
                 decimals: 1
                 realFrom: 0
                 realStepSize: 1
                 realTo: 20000
-                realValue: mpv.planeWidth
+                realValue: root.video.planeWidth
 
-                onRealValueModified: (newValue) => mpv.planeWidth = newValue
+                onRealValueModified: (newValue) => root.video.planeWidth = newValue
             }
             LabelWithTooltip {
                 Layout.fillWidth: true
@@ -210,14 +210,14 @@ SettingsBasePage {
             DecimalSpinBox {
                 id: planeHeightBox
 
-                enabled: mpv.planeConsiderAspectRatio !== 2
+                enabled: root.video.planeConsiderAspectRatio !== 2
                 decimals: 1
                 realFrom: 0
                 realStepSize: 1
                 realTo: 20000
-                realValue: mpv.planeHeight
+                realValue: root.video.planeHeight
 
-                onRealValueModified: (newValue) => mpv.planeHeight = newValue
+                onRealValueModified: (newValue) => root.video.planeHeight = newValue
             }
             Label {
                 Layout.alignment: Qt.AlignLeft
@@ -253,9 +253,9 @@ SettingsBasePage {
                 realFrom: -360
                 realStepSize: 1
                 realTo: 360
-                realValue: mpv.planeElevation
+                realValue: root.video.planeElevation
 
-                onRealValueModified: (newValue) => mpv.planeElevation = newValue
+                onRealValueModified: (newValue) => root.video.planeElevation = newValue
             }
             Label {
                 Layout.alignment: Qt.AlignLeft
@@ -293,9 +293,9 @@ SettingsBasePage {
                 realFrom: 0
                 realStepSize: 1
                 realTo: 20000
-                realValue: mpv.planeDistance
+                realValue: root.video.planeDistance
 
-                onRealValueModified: (newValue) => mpv.planeDistance = newValue
+                onRealValueModified: (newValue) => root.video.planeDistance = newValue
             }
             LabelWithTooltip {
                 Layout.alignment: Qt.AlignLeft
@@ -319,9 +319,9 @@ SettingsBasePage {
                 realFrom: -180
                 realStepSize: 1
                 realTo: 180
-                realValue: mpv.planeAzimuth
+                realValue: root.video.planeAzimuth
 
-                onRealValueModified: (newValue) => mpv.planeAzimuth = newValue
+                onRealValueModified: (newValue) => root.video.planeAzimuth = newValue
             }
             Label {
                 Layout.alignment: Qt.AlignLeft
@@ -342,9 +342,9 @@ SettingsBasePage {
                 realFrom: -20000
                 realStepSize: 1
                 realTo: 20000
-                realValue: mpv.planeHorizontal
+                realValue: root.video.planeHorizontal
 
-                onRealValueModified: (newValue) => mpv.planeHorizontal = newValue
+                onRealValueModified: (newValue) => root.video.planeHorizontal = newValue
             }
             Label {
                 Layout.alignment: Qt.AlignLeft
@@ -365,9 +365,9 @@ SettingsBasePage {
                 realFrom: -20000
                 realStepSize: 1
                 realTo: 20000
-                realValue: mpv.planeVertical
+                realValue: root.video.planeVertical
 
-                onRealValueModified: (newValue) => mpv.planeVertical = newValue
+                onRealValueModified: (newValue) => root.video.planeVertical = newValue
             }
             Label {
                 Layout.alignment: Qt.AlignLeft
@@ -394,9 +394,9 @@ SettingsBasePage {
                 from: 0
                 stepSize: 1
                 to: 20000
-                value: mpv.radius
+                value: root.video.radius
 
-                onValueChanged: mpv.radius = value
+                onValueChanged: root.video.radius = value
             }
             LabelWithTooltip {
                 Layout.fillWidth: true
@@ -431,9 +431,9 @@ SettingsBasePage {
 
                 from: 0
                 to: 360
-                value: mpv.fov
+                value: root.video.fov
 
-                onValueChanged: mpv.fov = value
+                onValueChanged: root.video.fov = value
             }
             LabelWithTooltip {
                 Layout.fillWidth: true
@@ -467,9 +467,9 @@ SettingsBasePage {
 
                 from: 0
                 to: 360
-                value: mpv.angle
+                value: root.video.angle
 
-                onValueChanged: mpv.angle = value
+                onValueChanged: root.video.angle = value
             }
             LabelWithTooltip {
                 Layout.fillWidth: true
@@ -503,9 +503,9 @@ SettingsBasePage {
 
                 from: -5000
                 to: 5000
-                value: mpv.translate.x
+                value: root.video.translate.x
 
-                onValueChanged: mpv.translate.x = value
+                onValueChanged: root.video.translate.x = value
             }
             LabelWithTooltip {
                 Layout.fillWidth: true
@@ -539,9 +539,9 @@ SettingsBasePage {
 
                 from: -5000
                 to: 5000
-                value: mpv.translate.y
+                value: root.video.translate.y
 
-                onValueChanged: mpv.translate.y = value
+                onValueChanged: root.video.translate.y = value
             }
             LabelWithTooltip {
                 Layout.fillWidth: true
@@ -575,9 +575,9 @@ SettingsBasePage {
 
                 from: -5000
                 to: 5000
-                value: mpv.translate.z
+                value: root.video.translate.z
 
-                onValueChanged: mpv.translate.z = value
+                onValueChanged: root.video.translate.z = value
             }
             LabelWithTooltip {
                 Layout.fillWidth: true
@@ -610,23 +610,23 @@ SettingsBasePage {
                 id: rotateXSlider
 
                 Layout.topMargin: Kirigami.Units.largeSpacing
-                enabled: mpv.gridToMapOn < 3
+                enabled: root.video.gridToMapOn < 3
                 from: -18000
                 to: 18000
-                value: mpv.rotate.x * 100
+                value: root.video.rotate.x * 100
 
-                onMoved: mpv.rotate.x = value / 100
+                onMoved: root.video.rotate.x = value / 100
             }
             DecimalSpinBox {
                 id: rotateXSpinBox
 
-                enabled: mpv.gridToMapOn < 3
+                enabled: root.video.gridToMapOn < 3
                 realFrom: -180
                 realStepSize: 0.1
                 realTo: 180
-                realValue: mpv.rotate.x
+                realValue: root.video.rotate.x
 
-                onRealValueModified: (newValue) => mpv.rotate.x = newValue
+                onRealValueModified: (newValue) => root.video.rotate.x = newValue
             }
             Label {
                 Layout.alignment: Qt.AlignLeft
@@ -649,8 +649,8 @@ SettingsBasePage {
                 stepSize: 1
                 to: 20
 
-                Component.onCompleted: transitionTime.value = mpv.surfaceTransitionTime
-                onValueChanged: mpv.surfaceTransitionTime = value
+                Component.onCompleted: transitionTime.value = root.video.surfaceTransitionTime
+                onValueChanged: root.video.surfaceTransitionTime = value
             }
             LabelWithTooltip {
                 elide: Text.ElideRight
@@ -671,23 +671,23 @@ SettingsBasePage {
                 id: rotateYSlider
 
                 Layout.topMargin: Kirigami.Units.largeSpacing
-                enabled: mpv.gridToMapOn < 3
+                enabled: root.video.gridToMapOn < 3
                 from: -18000
                 to: 18000
-                value: mpv.rotate.y * 100
+                value: root.video.rotate.y * 100
 
-                onMoved: mpv.rotate.y = value / 100
+                onMoved: root.video.rotate.y = value / 100
             }
             DecimalSpinBox {
                 id: rotateYSpinBox
 
-                enabled: mpv.gridToMapOn < 3
+                enabled: root.video.gridToMapOn < 3
                 realFrom: -180
                 realStepSize: 0.1
                 realTo: 180
-                realValue: mpv.rotate.y
+                realValue: root.video.rotate.y
 
-                onRealValueModified: (newValue) => mpv.rotate.y = newValue
+                onRealValueModified: (newValue) => root.video.rotate.y = newValue
             }
             Label {
                 Layout.alignment: Qt.AlignLeft
@@ -703,7 +703,7 @@ SettingsBasePage {
             Button {
                 id: startTransitionButton
 
-                enabled: !mpv.surfaceTransitionOnGoing
+                enabled: !root.video.surfaceTransitionOnGoing
                 text: qsTr("Start transition")
 
                 onClicked: {
@@ -726,7 +726,7 @@ SettingsBasePage {
                     surfaceTranslateZAnimation.duration = transitionTime.value * 1000;
                     surfaceTranslateZScenario.value = surfaceTranslateZ.value;
                     gridAnimations.start();
-                    mpv.surfaceTransitionOnGoing = true;
+                    root.video.surfaceTransitionOnGoing = true;
                 }
                 onEnabledChanged: {
                     if (enabled) {
@@ -739,7 +739,7 @@ SettingsBasePage {
                 ParallelAnimation {
                     id: gridAnimations
 
-                    onFinished: mpv.surfaceTransitionOnGoing = false
+                    onFinished: root.video.surfaceTransitionOnGoing = false
 
                     NumberAnimation {
                         id: surfaceRadiusAnimation
@@ -796,7 +796,7 @@ SettingsBasePage {
                     startTransitionButton.clicked();
                 }
 
-                target: mpv
+                target: root.hostWindow.video
             }
         }
 
@@ -814,23 +814,23 @@ SettingsBasePage {
                 id: rotateZSlider
 
                 Layout.topMargin: Kirigami.Units.largeSpacing
-                enabled: mpv.gridToMapOn < 3
+                enabled: root.video.gridToMapOn < 3
                 from: -18000
                 to: 18000
-                value: mpv.rotate.z * 100
+                value: root.video.rotate.z * 100
 
-                onMoved: mpv.rotate.z = value / 100
+                onMoved: root.video.rotate.z = value / 100
             }
             DecimalSpinBox {
                 id: rotateZSpinBox
 
-                enabled: mpv.gridToMapOn < 3
+                enabled: root.video.gridToMapOn < 3
                 realFrom: -180
                 realStepSize: 0.1
                 realTo: 180
-                realValue: mpv.rotate.z
+                realValue: root.video.rotate.z
 
-                onRealValueModified: (newValue) => mpv.rotate.z = newValue
+                onRealValueModified: (newValue) => root.video.rotate.z = newValue
             }
             Label {
                 Layout.alignment: Qt.AlignLeft

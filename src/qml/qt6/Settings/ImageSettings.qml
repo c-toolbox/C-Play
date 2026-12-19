@@ -18,17 +18,17 @@ SettingsBasePage {
     id: root
 
     property string capturePlaceholderColor: ImageSettings.capturePlaceholderBackgroundColor
-    property string backgroundColor: playerController.backgroundColor()
+    property string backgroundColor: CPlay.player.backgroundColor()
 
     Connections {
         function onBackgroundColorChanged() {
-            root.backgroundColor = playerController.backgroundColor();
+            root.backgroundColor = CPlay.player.backgroundColor();
         }
         function onBackgroundModeChanged() {
-            backgroundModeComboBox.currentIndex = playerController.backgroundMode();
+            backgroundModeComboBox.currentIndex = CPlay.player.backgroundMode();
         }
 
-        target: playerController
+        target: CPlay.player
     }
 
     ColorDialog {
@@ -38,10 +38,10 @@ SettingsBasePage {
         title: qsTr("Background color")
 
         onAccepted: {
-            playerController.setBackgroundColor(selectedColor.toString());
-            mpv.focus = true;
+            CPlay.player.setBackgroundColor(selectedColor.toString());
+            root.video.focus = true;
         }
-        onRejected: mpv.focus = true
+        onRejected: root.video.focus = true
     }
 
     ColorDialog {
@@ -52,10 +52,10 @@ SettingsBasePage {
 
         onAccepted: {
             root.capturePlaceholderColor = selectedColor.toString();
-            playerController.setCapturePlaceholderBackground(capturePlaceholderBackgroundCheckBox.checked, root.capturePlaceholderColor);
-            mpv.focus = true;
+            CPlay.player.setCapturePlaceholderBackground(capturePlaceholderBackgroundCheckBox.checked, root.capturePlaceholderColor);
+            root.video.focus = true;
         }
-        onRejected: mpv.focus = true
+        onRejected: root.video.focus = true
     }
 
     CPlayFileDialog {
@@ -63,64 +63,64 @@ SettingsBasePage {
 
         parentWindow: root.Window.window
         fileMode: CPlayFileDialog.OpenFile
-        currentFolder: LocationSettings.cPlayMediaLocation !== "" ? app.pathToUrl(LocationSettings.cPlayMediaLocation) : app.pathToUrl(LocationSettings.fileDialogLastLocation)
-        nameFilters: [playerController.supportedImageNameFilters()]
+        currentFolder: LocationSettings.cPlayMediaLocation !== "" ? CPlay.pathToUrl(LocationSettings.cPlayMediaLocation) : CPlay.pathToUrl(LocationSettings.fileDialogLastLocation)
+        nameFilters: [CPlay.player.supportedImageNameFilters()]
         title: "Choose file to load on startup"
 
         onAccepted: {
-            playerController.setBackgroundImageFile(fileToLoadAsBackgroundDialog.selectedFile.toString());
-            fileForBackgroundImageText.text = playerController.backgroundImageFile();
-            mpv.focus = true;
+            CPlay.player.setBackgroundImageFile(fileToLoadAsBackgroundDialog.selectedFile.toString());
+            fileForBackgroundImageText.text = CPlay.player.backgroundImageFile();
+            root.video.focus = true;
         }
-        onRejected: mpv.focus = true
+        onRejected: root.video.focus = true
     }
     CPlayFileDialog {
         id: fileToLoadAsForegroundDialog
 
         parentWindow: root.Window.window
         fileMode: CPlayFileDialog.OpenFile
-        currentFolder: LocationSettings.cPlayMediaLocation !== "" ? app.pathToUrl(LocationSettings.cPlayMediaLocation) : app.pathToUrl(LocationSettings.fileDialogLastLocation)
-        nameFilters: [playerController.supportedImageNameFilters()]
+        currentFolder: LocationSettings.cPlayMediaLocation !== "" ? CPlay.pathToUrl(LocationSettings.cPlayMediaLocation) : CPlay.pathToUrl(LocationSettings.fileDialogLastLocation)
+        nameFilters: [CPlay.player.supportedImageNameFilters()]
         title: "Choose file to load on startup"
 
         onAccepted: {
-            playerController.setForegroundImageFile(fileToLoadAsForegroundDialog.selectedFile.toString());
-            fileForForegroundImageText.text = playerController.foregroundImageFile();
-            mpv.focus = true;
+            CPlay.player.setForegroundImageFile(fileToLoadAsForegroundDialog.selectedFile.toString());
+            fileForForegroundImageText.text = CPlay.player.foregroundImageFile();
+            root.video.focus = true;
         }
-        onRejected: mpv.focus = true
+        onRejected: root.video.focus = true
     }
     CPlayFileDialog {
         id: noSignalImageForCaptureDialog
 
         parentWindow: root.Window.window
         fileMode: CPlayFileDialog.OpenFile
-        currentFolder: LocationSettings.cPlayMediaLocation !== "" ? app.pathToUrl(LocationSettings.cPlayMediaLocation) : app.pathToUrl(LocationSettings.fileDialogLastLocation)
-        nameFilters: [playerController.supportedImageNameFilters()]
+        currentFolder: LocationSettings.cPlayMediaLocation !== "" ? CPlay.pathToUrl(LocationSettings.cPlayMediaLocation) : CPlay.pathToUrl(LocationSettings.fileDialogLastLocation)
+        nameFilters: [CPlay.player.supportedImageNameFilters()]
         title: "Choose image to show when a capture input has no signal"
 
         onAccepted: {
-            playerController.setNoSignalImageForCapture(noSignalImageForCaptureDialog.selectedFile.toString());
-            noSignalImageForCaptureText.text = playerController.noSignalImageForCapture();
-            mpv.focus = true;
+            CPlay.player.setNoSignalImageForCapture(noSignalImageForCaptureDialog.selectedFile.toString());
+            noSignalImageForCaptureText.text = CPlay.player.noSignalImageForCapture();
+            root.video.focus = true;
         }
-        onRejected: mpv.focus = true
+        onRejected: root.video.focus = true
     }
     CPlayFileDialog {
         id: noSignalImageForDirectShowDialog
 
         parentWindow: root.Window.window
         fileMode: CPlayFileDialog.OpenFile
-        currentFolder: LocationSettings.cPlayMediaLocation !== "" ? app.pathToUrl(LocationSettings.cPlayMediaLocation) : app.pathToUrl(LocationSettings.fileDialogLastLocation)
-        nameFilters: [playerController.supportedImageNameFilters()]
+        currentFolder: LocationSettings.cPlayMediaLocation !== "" ? CPlay.pathToUrl(LocationSettings.cPlayMediaLocation) : CPlay.pathToUrl(LocationSettings.fileDialogLastLocation)
+        nameFilters: [CPlay.player.supportedImageNameFilters()]
         title: "Choose image to show when a DirectShow capture input has no signal"
 
         onAccepted: {
-            playerController.setNoSignalImageForDirectShow(noSignalImageForDirectShowDialog.selectedFile.toString());
-            noSignalImageForDirectShowText.text = playerController.noSignalImageForDirectShow();
-            mpv.focus = true;
+            CPlay.player.setNoSignalImageForDirectShow(noSignalImageForDirectShowDialog.selectedFile.toString());
+            noSignalImageForDirectShowText.text = CPlay.player.noSignalImageForDirectShow();
+            root.video.focus = true;
         }
-        onRejected: mpv.focus = true
+        onRejected: root.video.focus = true
     }
     GridLayout {
         id: content
@@ -141,36 +141,36 @@ SettingsBasePage {
                 text: "Reset values"
 
                 onClicked: {
-                    playerController.setBackgroundImageFile(ImageSettings.imageToLoadAsBackground);
-                    playerController.setBackgroundColor(ImageSettings.backgroundColor);
-                    playerController.setBackgroundMode(ImageSettings.backgroundMode);
-                    playerController.setBackgroundStereoMode(ImageSettings.stereoModeForBackground);
-                    playerController.setBackgroundGridMode(ImageSettings.gridToMapOnForBackground);
-                    fileForBackgroundImageText.text = playerController.backgroundImageFile();
+                    CPlay.player.setBackgroundImageFile(ImageSettings.imageToLoadAsBackground);
+                    CPlay.player.setBackgroundColor(ImageSettings.backgroundColor);
+                    CPlay.player.setBackgroundMode(ImageSettings.backgroundMode);
+                    CPlay.player.setBackgroundStereoMode(ImageSettings.stereoModeForBackground);
+                    CPlay.player.setBackgroundGridMode(ImageSettings.gridToMapOnForBackground);
+                    fileForBackgroundImageText.text = CPlay.player.backgroundImageFile();
                     for (let i = 0; i < loadGridOnStartupModeBg.count; ++i) {
-                        if (loadGridOnStartupModeBg.get(i).value === playerController.backgroundGridMode()) {
+                        if (loadGridOnStartupModeBg.get(i).value === CPlay.player.backgroundGridMode()) {
                             loadGridOnStartupComboBoxBg.currentIndex = i;
                             break;
                         }
                     }
                     for (let j = 0; j < stereoscopicModeOnStartupModeBg.count; ++j) {
-                        if (stereoscopicModeOnStartupModeBg.get(j).value === playerController.backgroundStereoMode()) {
+                        if (stereoscopicModeOnStartupModeBg.get(j).value === CPlay.player.backgroundStereoMode()) {
                             stereoscopicModeOnStartupComboBoxBg.currentIndex = j;
                             break;
                         }
                     }
-                    playerController.setForegroundImageFile(ImageSettings.imageToLoadAsForeground);
-                    playerController.setForegroundStereoMode(ImageSettings.stereoModeForForeground);
-                    playerController.setForegroundGridMode(ImageSettings.gridToMapOnForForeground);
-                    fileForForegroundImageText.text = playerController.foregroundImageFile();
+                    CPlay.player.setForegroundImageFile(ImageSettings.imageToLoadAsForeground);
+                    CPlay.player.setForegroundStereoMode(ImageSettings.stereoModeForForeground);
+                    CPlay.player.setForegroundGridMode(ImageSettings.gridToMapOnForForeground);
+                    fileForForegroundImageText.text = CPlay.player.foregroundImageFile();
                     for (let i = 0; i < loadGridOnStartupModeFg.count; ++i) {
-                        if (loadGridOnStartupModeFg.get(i).value === playerController.foregroundGridMode()) {
+                        if (loadGridOnStartupModeFg.get(i).value === CPlay.player.foregroundGridMode()) {
                             loadGridOnStartupComboBoxFg.currentIndex = i;
                             break;
                         }
                     }
                     for (let j = 0; j < stereoscopicModeOnStartupModeFg.count; ++j) {
-                        if (stereoscopicModeOnStartupModeFg.get(j).value === playerController.foregroundStereoMode()) {
+                        if (stereoscopicModeOnStartupModeFg.get(j).value === CPlay.player.foregroundStereoMode()) {
                             stereoscopicModeOnStartupComboBoxFg.currentIndex = j;
                             break;
                         }
@@ -181,14 +181,14 @@ SettingsBasePage {
                 text: "Save values for startup"
 
                 onClicked: {
-                    ImageSettings.imageToLoadAsBackground = playerController.backgroundImageFile();
-                    ImageSettings.backgroundMode = playerController.backgroundMode();
-                    ImageSettings.backgroundColor = playerController.backgroundColor();
-                    ImageSettings.stereoModeForBackground = playerController.backgroundStereoMode();
-                    ImageSettings.gridToMapOnForBackground = playerController.backgroundGridMode();
-                    ImageSettings.imageToLoadAsForeground = playerController.foregroundImageFile();
-                    ImageSettings.stereoModeForForeground = playerController.foregroundStereoMode();
-                    ImageSettings.gridToMapOnForForeground = playerController.foregroundGridMode();
+                    ImageSettings.imageToLoadAsBackground = CPlay.player.backgroundImageFile();
+                    ImageSettings.backgroundMode = CPlay.player.backgroundMode();
+                    ImageSettings.backgroundColor = CPlay.player.backgroundColor();
+                    ImageSettings.stereoModeForBackground = CPlay.player.backgroundStereoMode();
+                    ImageSettings.gridToMapOnForBackground = CPlay.player.backgroundGridMode();
+                    ImageSettings.imageToLoadAsForeground = CPlay.player.foregroundImageFile();
+                    ImageSettings.stereoModeForForeground = CPlay.player.foregroundStereoMode();
+                    ImageSettings.gridToMapOnForForeground = CPlay.player.foregroundGridMode();
                     ImageSettings.save();
                 }
             }
@@ -202,11 +202,11 @@ SettingsBasePage {
             ComboBox {
                 id: backgroundModeComboBox
 
-                currentIndex: playerController.backgroundMode()
+                currentIndex: CPlay.player.backgroundMode()
                 focusPolicy: Qt.NoFocus
                 model: [qsTr("Image"), qsTr("Color")]
 
-                onActivated: playerController.setBackgroundMode(currentIndex)
+                onActivated: CPlay.player.setBackgroundMode(currentIndex)
 
                 ToolTip {
                     text: qsTr("Show the background image, or a solid background color instead of it.")
@@ -246,10 +246,10 @@ SettingsBasePage {
                 id: fileForBackgroundImageText
 
                 placeholderText: "Path to image file"
-                text: playerController.backgroundImageFile()
+                text: CPlay.player.backgroundImageFile()
 
                 onEditingFinished: {
-                    playerController.setBackgroundImageFile(text);
+                    CPlay.player.setBackgroundImageFile(text);
                 }
 
                 ToolTip {
@@ -307,14 +307,14 @@ SettingsBasePage {
 
                 Component.onCompleted: {
                     for (let i = 0; i < stereoscopicModeOnStartupModeBg.count; ++i) {
-                        if (stereoscopicModeOnStartupModeBg.get(i).value === playerController.backgroundStereoMode()) {
+                        if (stereoscopicModeOnStartupModeBg.get(i).value === CPlay.player.backgroundStereoMode()) {
                             currentIndex = i;
                             break;
                         }
                     }
                 }
-                onActivated: {
-                    playerController.setBackgroundStereoMode(model.get(index).value);
+                onActivated: function(index) {
+                    CPlay.player.setBackgroundStereoMode(model.get(index).value);
                 }
             }
             Label {
@@ -365,14 +365,14 @@ SettingsBasePage {
 
                 Component.onCompleted: {
                     for (let i = 0; i < loadGridOnStartupModeBg.count; ++i) {
-                        if (loadGridOnStartupModeBg.get(i).value === playerController.backgroundGridMode()) {
+                        if (loadGridOnStartupModeBg.get(i).value === CPlay.player.backgroundGridMode()) {
                             currentIndex = i;
                             break;
                         }
                     }
                 }
-                onActivated: {
-                    playerController.setBackgroundGridMode(model.get(index).value);
+                onActivated: function(index) {
+                    CPlay.player.setBackgroundGridMode(model.get(index).value);
                 }
             }
             Label {
@@ -394,10 +394,10 @@ SettingsBasePage {
                 id: fileForForegroundImageText
 
                 placeholderText: "Path to image file"
-                text: playerController.foregroundImageFile()
+                text: CPlay.player.foregroundImageFile()
 
                 onEditingFinished: {
-                    playerController.setForegroundImageFile(text);
+                    CPlay.player.setForegroundImageFile(text);
                 }
 
                 ToolTip {
@@ -454,14 +454,14 @@ SettingsBasePage {
 
             Component.onCompleted: {
                 for (let i = 0; i < stereoscopicModeOnStartupModeFg.count; ++i) {
-                    if (stereoscopicModeOnStartupModeFg.get(i).value === playerController.foregroundStereoMode()) {
+                    if (stereoscopicModeOnStartupModeFg.get(i).value === CPlay.player.foregroundStereoMode()) {
                         currentIndex = i;
                         break;
                     }
                 }
             }
-            onActivated: {
-                playerController.setForegroundStereoMode(model.get(index).value);
+            onActivated: function(index) {
+                CPlay.player.setForegroundStereoMode(model.get(index).value);
             }
         }
         Item {
@@ -505,14 +505,14 @@ SettingsBasePage {
 
             Component.onCompleted: {
                 for (let i = 0; i < loadGridOnStartupModeFg.count; ++i) {
-                    if (loadGridOnStartupModeFg.get(i).value === playerController.foregroundGridMode()) {
+                    if (loadGridOnStartupModeFg.get(i).value === CPlay.player.foregroundGridMode()) {
                         currentIndex = i;
                         break;
                     }
                 }
             }
-            onActivated: {
-                playerController.setForegroundGridMode(model.get(index).value);
+            onActivated: function(index) {
+                CPlay.player.setForegroundGridMode(model.get(index).value);
             }
         }
         Item {
@@ -538,11 +538,11 @@ SettingsBasePage {
                 id: noSignalImageForCaptureText
 
                 placeholderText: "Path to image file"
-                text: playerController.noSignalImageForCapture()
+                text: CPlay.player.noSignalImageForCapture()
 
                 onEditingFinished: {
-                    playerController.setNoSignalImageForCapture(text);
-                    text = playerController.noSignalImageForCapture();
+                    CPlay.player.setNoSignalImageForCapture(text);
+                    text = CPlay.player.noSignalImageForCapture();
                 }
 
                 ToolTip {
@@ -566,8 +566,8 @@ SettingsBasePage {
                 text: ""
 
                 onClicked: {
-                    playerController.setNoSignalImageForCapture("");
-                    noSignalImageForCaptureText.text = playerController.noSignalImageForCapture();
+                    CPlay.player.setNoSignalImageForCapture("");
+                    noSignalImageForCaptureText.text = CPlay.player.noSignalImageForCapture();
                 }
             }
         }
@@ -584,11 +584,11 @@ SettingsBasePage {
                 id: noSignalImageForDirectShowText
 
                 placeholderText: "Path to image file"
-                text: playerController.noSignalImageForDirectShow()
+                text: CPlay.player.noSignalImageForDirectShow()
 
                 onEditingFinished: {
-                    playerController.setNoSignalImageForDirectShow(text);
-                    text = playerController.noSignalImageForDirectShow();
+                    CPlay.player.setNoSignalImageForDirectShow(text);
+                    text = CPlay.player.noSignalImageForDirectShow();
                 }
 
                 ToolTip {
@@ -612,8 +612,8 @@ SettingsBasePage {
                 text: ""
 
                 onClicked: {
-                    playerController.setNoSignalImageForDirectShow("");
-                    noSignalImageForDirectShowText.text = playerController.noSignalImageForDirectShow();
+                    CPlay.player.setNoSignalImageForDirectShow("");
+                    noSignalImageForDirectShowText.text = CPlay.player.noSignalImageForDirectShow();
                 }
             }
         }
@@ -633,7 +633,7 @@ SettingsBasePage {
                 checked: ImageSettings.capturePlaceholderBackground
                 focusPolicy: Qt.NoFocus
 
-                onToggled: playerController.setCapturePlaceholderBackground(checked, root.capturePlaceholderColor)
+                onToggled: CPlay.player.setCapturePlaceholderBackground(checked, root.capturePlaceholderColor)
 
                 ToolTip {
                     text: qsTr("Opaque background behind the layer title shown by master text placeholders for Capture, DirectShow and Spout sources rendered on nodes.")
@@ -666,7 +666,7 @@ SettingsBasePage {
             Layout.columnSpan: 3
             Layout.fillWidth: true
             // spacer item
-            height: 20
+            Layout.preferredHeight: 20
         }
 
         // ------------------------------------
@@ -685,7 +685,7 @@ SettingsBasePage {
             ComboBox {
                 id: imageDecoderComboBox
 
-                model: playerController.supportedImageDecoderNames()
+                model: CPlay.player.supportedImageDecoderNames()
 
                 function decoderIndex(name) {
                     for (let i = 0; i < count; ++i) {
@@ -750,7 +750,7 @@ SettingsBasePage {
             Label {
                 Layout.alignment: Qt.AlignLeft
                 font.italic: true
-                text: qsTr("%1 available for buffering. Default: 10%.").arg(playerController.imageRingBufferGpuMemoryText(gpuMemorySpinBox.realValue))
+                text: qsTr("%1 available for buffering. Default: 10%.").arg(CPlay.player.imageRingBufferGpuMemoryText(gpuMemorySpinBox.realValue))
             }
         }
         Item {
@@ -762,7 +762,7 @@ SettingsBasePage {
             Layout.columnSpan: 3
             Layout.fillWidth: true
             // spacer item
-            height: 20
+            Layout.preferredHeight: 20
         }
 
         SettingsHeader {
@@ -792,9 +792,9 @@ SettingsBasePage {
             id: contrastSlider
 
             Layout.topMargin: Kirigami.Units.largeSpacing
-            value: mpv.contrast
+            value: root.video.contrast
 
-            onSliderValueChanged: mpv.contrast = value.toFixed(0)
+            onSliderValueChanged: root.video.contrast = value.toFixed(0)
         }
         Item {
             // spacer item
@@ -812,9 +812,9 @@ SettingsBasePage {
             id: brightnessSlider
 
             Layout.topMargin: Kirigami.Units.largeSpacing
-            value: mpv.brightness
+            value: root.video.brightness
 
-            onSliderValueChanged: mpv.brightness = value.toFixed(0)
+            onSliderValueChanged: root.video.brightness = value.toFixed(0)
         }
         Item {
             // spacer item
@@ -832,9 +832,9 @@ SettingsBasePage {
             id: gammaSlider
 
             Layout.topMargin: Kirigami.Units.largeSpacing
-            value: mpv.gamma
+            value: root.video.gamma
 
-            onSliderValueChanged: mpv.gamma = value.toFixed(0)
+            onSliderValueChanged: root.video.gamma = value.toFixed(0)
         }
         Item {
             // spacer item
@@ -852,17 +852,17 @@ SettingsBasePage {
             id: saturationSlider
 
             Layout.topMargin: Kirigami.Units.largeSpacing
-            value: mpv.saturation
+            value: root.video.saturation
 
-            onSliderValueChanged: mpv.saturation = value.toFixed(0)
+            onSliderValueChanged: root.video.saturation = value.toFixed(0)
         }
         Item {
             // spacer item
             Layout.fillWidth: true
         }
         Item {
-            height: 1
-            width: 1
+            Layout.preferredHeight: 1
+            Layout.preferredWidth: 1
         }
         Label {
             Layout.topMargin: Kirigami.Units.largeSpacing

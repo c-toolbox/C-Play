@@ -11,23 +11,25 @@ import org.ctoolbox.cplay
 Image {
     id: root
 
-    anchors.left: (window.hideUI ? parent.left : PlaylistSettings.position === "left" ? (playSections.visible ? playSections.right : playList.right) : (layers.visible ? layers.right : slides.right))
-    anchors.right: (window.hideUI ? parent.right : PlaylistSettings.position === "right" ? (playList.visible ? playList.left : playSections.left) : (slides.visible ? slides.left : layers.left))
+    required property Main hostWindow
+
+    anchors.left: (root.hostWindow.hideUI ? parent.left : PlaylistSettings.position === "left" ? (root.hostWindow.sectionsPanel.visible ? root.hostWindow.sectionsPanel.right : root.hostWindow.playlistPanel.right) : (root.hostWindow.layersPanel.visible ? root.hostWindow.layersPanel.right : root.hostWindow.slidesPanel.right))
+    anchors.right: (root.hostWindow.hideUI ? parent.right : PlaylistSettings.position === "right" ? (root.hostWindow.playlistPanel.visible ? root.hostWindow.playlistPanel.left : root.hostWindow.sectionsPanel.left) : (root.hostWindow.slidesPanel.visible ? root.hostWindow.slidesPanel.left : root.hostWindow.layersPanel.left))
     anchors.top: parent.top
     fillMode: Image.PreserveAspectFit
-    height: footer.visible ? parent.height - footer.height : parent.height
-    opacity: playerController.foregroundVisibility()
-    source: playerController.foregroundImageFileUrl()
+    height: root.hostWindow.playerFooter.visible ? parent.height - root.hostWindow.playerFooter.height : parent.height
+    opacity: CPlay.player.foregroundVisibility()
+    source: CPlay.player.foregroundImageFileUrl()
     width: parent.width
 
     Connections {
         function onForegroundImageChanged() {
-            root.source = playerController.foregroundImageFileUrl();
+            root.source = CPlay.player.foregroundImageFileUrl();
         }
         function onForegroundVisibilityChanged() {
-            root.opacity = playerController.foregroundVisibility();
+            root.opacity = CPlay.player.foregroundVisibility();
         }
 
-        target: playerController
+        target: CPlay.player
     }
 }

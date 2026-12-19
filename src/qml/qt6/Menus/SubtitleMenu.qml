@@ -4,12 +4,17 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+pragma ComponentBehavior: Bound
+
 import QtQml.Models
 import QtQuick
 import QtQuick.Controls
+import org.ctoolbox.cplay
 
 Menu {
     id: root
+
+    required property MpvVideo video
 
     title: qsTr("&Subtitle")
 
@@ -26,12 +31,13 @@ Menu {
 
             delegate: MenuItem {
                 id: subtitleMenuItem
+                required property var model
 
                 checkable: true
-                checked: model.id === mpv.subtitleId
-                text: model.text
+                checked: subtitleMenuItem.model.id === root.video.subtitleId
+                text: subtitleMenuItem.model.text
 
-                onTriggered: mpv.subtitleId = model.id
+                onTriggered: root.video.subtitleId = subtitleMenuItem.model.id
             }
 
             onObjectAdded: function(index, object) { subtitleMenu.insertItem(index, object) }
@@ -39,10 +45,10 @@ Menu {
         }
         Connections {
             function onFileLoaded() {
-                subtitleMenuInstantiator.model = mpv.subtitleTracksModel;
+                subtitleMenuInstantiator.model = root.video.subtitleTracksModel;
             }
 
-            target: mpv
+            target: root.video
         }
     }
 }

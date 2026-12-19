@@ -9,7 +9,6 @@
 import QtQuick
 import QtQuick.Layouts
 import QtQuick.Controls
-import QtQuick.Dialogs
 
 import org.kde.kirigami as Kirigami
 import org.ctoolbox.cplay
@@ -22,17 +21,17 @@ SettingsBasePage {
 
         parentWindow: root.Window.window
         fileMode: CPlayFileDialog.OpenFile
-        currentFolder: LocationSettings.cPlayFileLocation !== "" ? app.pathToUrl(LocationSettings.cPlayFileLocation) : app.pathToUrl(LocationSettings.fileDialogLastLocation)
+        currentFolder: LocationSettings.cPlayFileLocation !== "" ? CPlay.pathToUrl(LocationSettings.cPlayFileLocation) : CPlay.pathToUrl(LocationSettings.fileDialogLastLocation)
         nameFilters: ["C-Play playlist (*.cplaylist)", "C-Play file (*.cplayfile)", "Uniview playlist (*.playlist)"]
         title: "Choose playlist (or cplayfile) to load on startup"
 
         onAccepted: {
-            var filePath = playerController.returnRelativeOrAbsolutePath(playlistToLoadOnStartupDialog.selectedFile.toString());
+            var filePath = CPlay.player.returnRelativeOrAbsolutePath(playlistToLoadOnStartupDialog.selectedFile.toString());
             PlaylistSettings.playlistToLoadOnStartup = filePath;
             PlaylistSettings.save();
-            mpv.focus = true;
+            root.video.focus = true;
         }
-        onRejected: mpv.focus = true
+        onRejected: root.video.focus = true
     }
     GridLayout {
         id: content
@@ -97,8 +96,8 @@ SettingsBasePage {
             }
         }
         Item {
-            height: 1
-            width: 1
+            Layout.preferredHeight: 1
+            Layout.preferredWidth: 1
         }
         Label {
             font.italic: true
@@ -140,7 +139,7 @@ SettingsBasePage {
                     }
                 }
             }
-            onActivated: {
+            onActivated: function(index) {
                 PlaylistSettings.playlistViewVisibilityAtStartup = model.get(index).value;
                 PlaylistSettings.save();
             }
@@ -181,7 +180,7 @@ SettingsBasePage {
                     }
                 }
             }
-            onActivated: {
+            onActivated: function(index) {
                 PlaylistSettings.playSectionsViewVisibilityAtStartup = model.get(index).value;
                 PlaylistSettings.save();
             }
@@ -213,15 +212,15 @@ SettingsBasePage {
                     }
                 }
             }
-            onActivated: {
+            onActivated: function(index) {
                 PlaylistSettings.position = model.get(index).value;
                 PlaylistSettings.save();
-                playList.position = model.get(index).value;
+                root.hostWindow.playlistPanel.position = model.get(index).value;
             }
         }
         Item {
-            height: 1
-            width: 1
+            Layout.preferredHeight: 1
+            Layout.preferredWidth: 1
         }
         CheckBox {
             checked: PlaylistSettings.autoPlayOnLoad
@@ -233,16 +232,16 @@ SettingsBasePage {
             }
         }
         Item {
-            height: 1
-            width: 1
+            Layout.preferredHeight: 1
+            Layout.preferredWidth: 1
         }
         Label {
             font.italic: true
             text: qsTr("Runtime auto-play ON/OFF is available in the playlist widget")
         }
         Item {
-            height: 1
-            width: 1
+            Layout.preferredHeight: 1
+            Layout.preferredWidth: 1
         }
         CheckBox {
             checked: PlaylistSettings.autoPlayNext
@@ -279,8 +278,8 @@ SettingsBasePage {
             }
         }
         Item {
-            height: 1
-            width: 1
+            Layout.preferredHeight: 1
+            Layout.preferredWidth: 1
         }
         CheckBox {
             checked: PlaylistSettings.repeat
@@ -292,8 +291,8 @@ SettingsBasePage {
             }
         }
         Item {
-            height: 1
-            width: 1
+            Layout.preferredHeight: 1
+            Layout.preferredWidth: 1
         }
         CheckBox {
             checked: PlaylistSettings.loadSiblings
@@ -305,8 +304,8 @@ SettingsBasePage {
             }
         }
         Item {
-            height: 1
-            width: 1
+            Layout.preferredHeight: 1
+            Layout.preferredWidth: 1
         }
         CheckBox {
             checked: PlaylistSettings.showMediaTitle
@@ -318,8 +317,8 @@ SettingsBasePage {
             }
         }
         Item {
-            height: 1
-            width: 1
+            Layout.preferredHeight: 1
+            Layout.preferredWidth: 1
         }
         CheckBox {
             checked: PlaylistSettings.showRowNumber
@@ -331,8 +330,8 @@ SettingsBasePage {
             }
         }
         Item {
-            height: Kirigami.Units.gridUnit
-            width: Kirigami.Units.gridUnit
+            Layout.preferredHeight: Kirigami.Units.gridUnit
+            Layout.preferredWidth: Kirigami.Units.gridUnit
         }
     }
 }

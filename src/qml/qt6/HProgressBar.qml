@@ -4,11 +4,9 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
-import QtQml.Models
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import QtQuick.Shapes
 
 import org.kde.kirigami as Kirigami
 import org.ctoolbox.cplay
@@ -215,7 +213,7 @@ Slider {
                     }
                     Label {
                         Layout.alignment: Qt.AlignHCenter
-                        text: app.formatTime(progressBarToolTip.time)
+                        text: CPlay.formatTime(progressBarToolTip.time)
                     }
                     Button {
                         Layout.alignment: Qt.AlignHCenter

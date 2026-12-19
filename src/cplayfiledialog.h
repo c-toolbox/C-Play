@@ -10,6 +10,7 @@
 
 #include <QElapsedTimer>
 #include <QObject>
+#include <QtQml/qqmlregistration.h>
 #include <QStringList>
 #include <QUrl>
 
@@ -17,6 +18,7 @@ class QFileDialog;
 
 class CPlayFileDialog : public QObject {
     Q_OBJECT
+    QML_ELEMENT
     Q_PROPERTY(QObject* parentWindow READ parentWindow WRITE setParentWindow NOTIFY parentWindowChanged)
     Q_PROPERTY(FileMode fileMode READ fileMode WRITE setFileMode NOTIFY fileModeChanged)
     Q_PROPERTY(bool useFolder READ useFolder WRITE setUseFolder NOTIFY useFolderChanged)

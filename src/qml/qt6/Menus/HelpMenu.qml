@@ -6,9 +6,12 @@
 
 import QtQuick
 import QtQuick.Controls
+import org.ctoolbox.cplay
 
 Menu {
     id: root
+
+    required property Actions playerActions
 
     title: qsTr("&Help")
 
@@ -21,6 +24,6 @@ Menu {
     MenuSeparator {
     }
     MenuItem {
-        action: actions["aboutCPlayAction"]
+        action: root.playerActions["aboutCPlayAction"]
     }
 }

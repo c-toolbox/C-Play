@@ -21,6 +21,7 @@ endif()
 set(SOURCE_FILES
     application.cpp
     application.h
+    qmlsingletons.h
     configmodel.cpp
     configmodel.h
     cplayfiledialog.cpp
@@ -567,6 +568,20 @@ endif()
 if(BUILD_CPLAY_WITH_WEBVIEW)
     list(APPEND QML_SRC_FILES qml/qt6/PresenterWebView.qml)
 endif()
+# These pages are loaded by URL. Exporting them would shadow the KConfig singletons.
+set_source_files_properties(
+    qml/qt6/Settings/AudioSettings.qml
+    qml/qt6/Settings/GridSettings.qml
+    qml/qt6/Settings/ImageSettings.qml
+    qml/qt6/Settings/LocationSettings.qml
+    qml/qt6/Settings/MouseSettings.qml
+    qml/qt6/Settings/PlaybackSettings.qml
+    qml/qt6/Settings/PlaylistSettings.qml
+    qml/qt6/Settings/PresentationSettings.qml
+    qml/qt6/Settings/SubtitleSettings.qml
+    qml/qt6/Settings/UserInterfaceSettings.qml
+    PROPERTIES QT_QML_SKIP_QMLDIR_ENTRY TRUE
+)
 set_source_files_properties(qml/qt6/Components/WindowHelpers.js PROPERTIES QT_QML_SKIP_QMLDIR_ENTRY TRUE)
 set_source_files_properties(qml/qt6/Components/DecimalSpinBoxHelpers.js PROPERTIES QT_QML_SKIP_QMLDIR_ENTRY TRUE)
 

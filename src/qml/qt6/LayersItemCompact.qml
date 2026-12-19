@@ -6,6 +6,8 @@
  * SPDX-License-Identifier: GPL-3.0-or-later
  */
 
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
@@ -17,17 +19,23 @@ import org.ctoolbox.cplay
 ItemDelegate {
     id: root
 
+    required property Layers panel
+    required property int index
+    required property var model
+
+    readonly property LayerQtItem layerItem: panel.hostWindow.layerEditor.layerItem
+
     property string iconName: "edit-select-all-layers"
     property int iconWidth: 0
-    property string rowNumber: (index + 1).toString()
+    property string rowNumber: String(root.index + 1)
 
     // Read by the master Front/Back buttons in Layers.qml through layersView.currentItem.
-    readonly property int layerHierarchy: model.hierarchy
-    readonly property bool layerIsReference: model.isReference
+    readonly property int layerHierarchy: root.model.hierarchy
+    readonly property bool layerIsReference: root.model.isReference
     // For nested delegates, whose index is their own.
-    readonly property int layerRow: index
-    readonly property var duplicateVisibilities: model.duplicateVisibilities
-    readonly property var duplicateNames: model.duplicateNames
+    readonly property int layerRow: root.index
+    readonly property var duplicateVisibilities: root.model.duplicateVisibilities
+    readonly property var duplicateNames: root.model.duplicateNames
 
     // Drag state for visual feedback
     property bool dragging: false
@@ -42,9 +50,9 @@ ItemDelegate {
     // Slide row under the pointer (at x, y in item) in the shown slides list, -1 if none.
     // -2 over the list but not on a row the layer can go to.
     function slideRowUnderPointer(item, x, y) {
-        if (!slides.visible || slides.state === "hidden")
+        if (!root.panel.hostWindow.slidesPanel.visible || root.panel.hostWindow.slidesPanel.state === "hidden")
             return -1;
-        const view = slides.slidesView;
+        const view = root.panel.hostWindow.slidesPanel.slidesView;
         const p = item.mapToItem(view, x, y);
         if (p.x < 0 || p.y < 0 || p.x >= view.width || p.y >= view.height)
             return -1;
@@ -56,18 +64,18 @@ ItemDelegate {
             view.contentY = Math.max(view.originY, view.contentY - 8);
         else if (p.y > view.height - edge)
             view.contentY = Math.min(view.originY + Math.max(0, view.contentHeight - view.height), view.contentY + 8);
-        if (row < 0 || row === app.slides.selectedSlideIdx || app.slides.selectedSlideIdx < 0
-                || !app.slides.selected.layersEnabled)
+        if (row < 0 || row === CPlay.slides.selectedSlideIdx || CPlay.slides.selectedSlideIdx < 0
+                || !CPlay.slides.selected.layersEnabled)
             return -2;
         return row;
     }
     function endSlideDrop() {
         overSlides = false;
-        slides.layerDropTarget = -1;
+        root.panel.hostWindow.slidesPanel.layerDropTarget = -1;
     }
 
     function layersNumText() {
-        const rowNumber = pad(root.rowNumber, layersView.count.toString().length) + ". ";
+        const rowNumber = pad(root.rowNumber, root.panel.layersView.count.toString().length) + ". ";
         return rowNumber;
     }
     function pad(number, length) {
@@ -79,24 +87,24 @@ ItemDelegate {
         return baseSubText();
     }
     function baseSubText() {
-        if(model.type === "Audio")
-            return model.type;
-        else if(model.type === "Control")
-            return model.type + " - " + model.filepath;
-        else if(model.type === "TCP") {
-            var commands = app.tcpControlManager.commands;
-            var servers = app.tcpControlManager.servers;
-            return model.type + " - " + app.tcpControlManager.commandDescription(model.filepath);
+        if(root.model.type === "Audio")
+            return root.model.type;
+        else if(root.model.type === "Control")
+            return root.model.type + " - " + root.model.filepath;
+        else if(root.model.type === "TCP") {
+            let commands = CPlay.tcpControlManager.commands;
+            let servers = CPlay.tcpControlManager.servers;
+            return root.model.type + " - " + CPlay.tcpControlManager.commandDescription(root.model.filepath);
         }
-        else if(model.type === "REST")
-            return model.type + " - " + model.filepath;
-        else if(model.type === "MultiVideo")
-            return model.type + " - " + model.filepath.split(/[\\/]/).pop();
+        else if(root.model.type === "REST")
+            return root.model.type + " - " + root.model.filepath;
+        else if(root.model.type === "MultiVideo")
+            return root.model.type + " - " + root.model.filepath.split(/[\\/]/).pop();
         else
-            return model.type + model.page + " - " + model.stereoVideo + " " + model.gridToMapOn;
+            return root.model.type + root.model.page + " - " + root.model.stereoVideo + " " + root.model.gridToMapOn;
     }
     function statusToolTipText(status) {
-        if (model.type === "TCP") {
+        if (root.model.type === "TCP") {
             if (status === 2) return qsTr("TCP command accepted by transport; device execution is not acknowledged.");
             if (status === 1) return qsTr("TCP command is being dispatched.");
             if (status === 0) return qsTr("TCP command rejected: check the command and server connection.");
@@ -112,35 +120,35 @@ ItemDelegate {
     }
 
     font.pointSize: 9
-    highlighted: layersView.currentIndex === index
+    highlighted: root.panel.layersView.currentIndex === root.index
     implicitWidth: ListView.view.width
     padding: 0
 
     Menu {
         id: copyLayerMenu
         MenuItem { 
-            action: actions.layerCopyAction
-            visible: actions.layerCopyAction.enabled
+            action: root.panel.hostWindow.playerActions.layerCopyAction
+            visible: root.panel.hostWindow.playerActions.layerCopyAction.enabled
         }
         MenuItem { 
-            action: actions.layerPastePropertiesAction
-            visible: actions.layerPastePropertiesAction.enabled
+            action: root.panel.hostWindow.playerActions.layerPastePropertiesAction
+            visible: root.panel.hostWindow.playerActions.layerPastePropertiesAction.enabled
         }
     }
 
     background: Rectangle {
         anchors.fill: parent
         color: {
-            if (highlighted) {
+            if (root.highlighted) {
                 return Qt.alpha(Kirigami.Theme.highlightColor, 0.6);
             }
-            if (hovered) {
+            if (root.hovered) {
                 return Qt.alpha(Kirigami.Theme.hoverColor, 0.4);
             }
-            if (down) {
+            if (root.down) {
                 return Qt.alpha(Kirigami.Theme.positiveBackgroundColor, 0.8);
             }
-            if (model.isReference) {
+            if (root.model.isReference) {
                 return Kirigami.Theme.alternateBackgroundColor;
             }
             return Kirigami.Theme.backgroundColor;
@@ -153,7 +161,7 @@ ItemDelegate {
             anchors.bottom: parent.bottom
             width: 3
             color: Kirigami.Theme.linkColor
-            visible: model.isReference
+            visible: root.model.isReference
         }
     }
     contentItem: Rectangle {
@@ -169,8 +177,8 @@ ItemDelegate {
             acceptedButtons: Qt.RightButton
             onClicked: {
                 copyLayerMenu.popup();
-                if(app.slides.selected.layersEnabled){
-                    app.slides.selected.layerToCopy = index;
+                if(CPlay.slides.selected.layersEnabled){
+                    CPlay.slides.selected.layerToCopy = root.index;
                 }
             }
 
@@ -181,34 +189,34 @@ ItemDelegate {
                 anchors.fill: parent
                 color: root.hovered || root.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                 icon.color: color
-                icon.name: iconName
-                icon.width: iconWidth
+                icon.name: root.iconName
+                icon.width: root.iconWidth
                 implicitHeight: 50
                 selected: root.down
-                subtitle: subText()
-                opacity: model.isReference ? 0.85 : 1.0
-                title: (layersView.currentIndex === index ? layersNumText() : layersNumText() + model.title)
+                subtitle: root.subText()
+                opacity: root.model.isReference ? 0.85 : 1.0
+                title: (root.panel.layersView.currentIndex === root.index ? root.layersNumText() : root.layersNumText() + root.model.title)
             }
             TextInput {
                 id: slideTitleField
 
                 anchors.left: parent.left
-                anchors.leftMargin: layersView.count  > 9 ? 19 : 12
+                anchors.leftMargin: root.panel.layersView.count  > 9 ? 19 : 12
                 anchors.top: parent.top
                 anchors.topMargin: 3
                 color: Kirigami.Theme.textColor
                 font.pointSize: 9
                 maximumLength: 30
-                text: model.title
-                visible: layersView.currentIndex === index
+                text: root.model.title
+                visible: root.panel.layersView.currentIndex === root.index
 
                 onAccepted: {
-                    layerView.layerItem.layerTitle = slideTitleField.text;
+                    root.layerItem.layerTitle = slideTitleField.text;
                 }
             }
             Button  {
                 flat: true
-                visible: app.slides.selected.layersCanBeLocked && !model.isReference
+                visible: CPlay.slides.selected.layersCanBeLocked && !root.model.isReference
                 hoverEnabled: true
                 anchors.right: layerVisibilityToggle.left
                 anchors.rightMargin: 4
@@ -216,42 +224,42 @@ ItemDelegate {
                 padding: 0
                 implicitWidth: 18
                 implicitHeight: 18
-                icon.name: model.locked ? "object-locked" : "object-unlocked"
-                icon.color: model.locked ? "darkred" : "gray"
+                icon.name: root.model.locked ? "object-locked" : "object-unlocked"
+                icon.color: root.model.locked ? "darkred" : "gray"
                 icon.width: 14
                 icon.height: 14
 
                 onClicked: {
-                    if(app.slides.selected.layersEnabled){
-                        if(model.locked) {
-                            app.slides.selected.unlockLayer(index);
+                    if(CPlay.slides.selected.layersEnabled){
+                        if(root.model.locked) {
+                            CPlay.slides.selected.unlockLayer(root.index);
                         }
                         else {
-                            app.slides.selected.lockLayer(index)
+                            CPlay.slides.selected.lockLayer(root.index)
                         }
                     }
-                    if(layersView.currentIndex === index) {
-                        layersView.currentIndex = -1;
+                    if(root.panel.layersView.currentIndex === root.index) {
+                        root.panel.layersView.currentIndex = -1;
                     }
-                    layersView.currentIndex = index;
-                    app.slides.updateSelectedSlide();
+                    root.panel.layersView.currentIndex = root.index;
+                    CPlay.slides.updateSelectedSlide();
                 }
 
                 ToolTip {
-                    text: model.locked ? qsTr("Layer is protected from deletion. Click to allow deletion.") : qsTr("Layer can be deleted. Click to protect it from deletion.")
+                    text: root.model.locked ? qsTr("Layer is protected from deletion. Click to allow deletion.") : qsTr("Layer can be deleted. Click to protect it from deletion.")
                 }
             }
             Label {
                 // Master slide only: toggles whether the layer is rendered behind or above all slides.
-                visible: app.slides.selectedSlideIdx === -1 && !model.isReference
+                visible: CPlay.slides.selectedSlideIdx === -1 && !root.model.isReference
                 anchors.top: parent.top
                 anchors.right: parent.right
                 anchors.topMargin: 2
                 anchors.rightMargin: 16
                 font.pointSize: 7
-                color: model.hierarchy === 1 ? Kirigami.Theme.textColor : Kirigami.Theme.disabledTextColor
+                color: root.model.hierarchy === 1 ? Kirigami.Theme.textColor : Kirigami.Theme.disabledTextColor
                 opacity: hierarchyMarkMA.containsMouse ? 1.0 : 0.7
-                text: model.hierarchy === 1 ? qsTr("Front") : qsTr("Back")
+                text: root.model.hierarchy === 1 ? qsTr("Front") : qsTr("Back")
 
                 MouseArea {
                     id: hierarchyMarkMA
@@ -261,14 +269,14 @@ ItemDelegate {
                     cursorShape: Qt.PointingHandCursor
 
                     onClicked: {
-                        if (app.slides.selected.layersEnabled) {
-                            app.slides.selected.setLayerHierarchy(index, model.hierarchy === 1 ? 0 : 1);
+                        if (CPlay.slides.selected.layersEnabled) {
+                            CPlay.slides.selected.setLayerHierarchy(root.index, root.model.hierarchy === 1 ? 0 : 1);
                         }
                     }
                 }
 
                 ToolTip.visible: hierarchyMarkMA.containsMouse
-                ToolTip.text: model.hierarchy === 1
+                ToolTip.text: root.model.hierarchy === 1
                               ? qsTr("Front: rendered above the layers of all slides (below the foreground image). Click to make it a back layer.")
                               : qsTr("Back: rendered behind the main video and the layers of all slides. Click to make it a front layer.")
             }
@@ -279,8 +287,8 @@ ItemDelegate {
                 width: 10
                 height: 10
                 radius: 5
-                visible: model.type !== "Control"
-                color: (model.status === 2 ? "lime" : model.status === 1 ? "orange" : model.status === 0 ? "crimson" : "black")
+                visible: root.model.type !== "Control"
+                color: (root.model.status === 2 ? "lime" : root.model.status === 1 ? "orange" : root.model.status === 0 ? "crimson" : "black")
 
                 MouseArea {
                     id: layerStatusMA
@@ -289,7 +297,7 @@ ItemDelegate {
                 }
 
                 ToolTip.visible: layerStatusMA.containsMouse
-                ToolTip.text: statusToolTipText(model.status)
+                ToolTip.text: root.statusToolTipText(root.model.status)
             }
             Kirigami.Icon {
                 anchors.top: parent.top
@@ -298,7 +306,7 @@ ItemDelegate {
                 width: 14
                 height: 14
                 source: "media-playback-start"
-                visible: model.type === "Control"
+                visible: root.model.type === "Control"
                 color: Kirigami.Theme.textColor
             }
             VisibilityToggle {
@@ -306,15 +314,15 @@ ItemDelegate {
 
                 anchors.bottom: parent.bottom
                 anchors.right: its.right
-                value: visibilitySlider.visible ? visibilitySlider.value : model.visibility
-                canFadeIn: value < model.visibilityMaximum
+                value: visibilitySlider.visible ? visibilitySlider.value : visibilitySlider.modelVisibility
+                canFadeIn: value < root.model.visibilityMaximum
                 // Duplicates are faded one by one with the controls below the row instead.
-                visible: model.type !== "Control" && model.type !== "REST" && model.type !== "TCP"
+                visible: root.model.type !== "Control" && root.model.type !== "REST" && root.model.type !== "TCP"
                          && root.duplicateVisibilities.length === 0
 
                 onFadeInRequested: root.fadeLayer(true)
                 onFadeOutRequested: root.fadeLayer(false)
-                onToggleRequested: root.fadeLayer(model.visibility < model.visibilityMaximum)
+                onToggleRequested: root.fadeLayer(root.model.visibility < root.model.visibilityMaximum)
             }
             // Animation target driving the layer fades of the selected layer.
             Item {
@@ -324,7 +332,8 @@ ItemDelegate {
                 // Model refreshes must not write back while the selected layer changes.
                 property bool syncingValue: false
                 // Follows changes made elsewhere, e.g. fades driven by the media visibility.
-                property int modelVisibility: model.visibility
+                // The row can lose its roles while a slide is being removed.
+                readonly property int modelVisibility: root.model.visibility ?? 0
                 onModelVisibilityChanged: {
                     if (visible && Math.round(value) !== modelVisibility)
                         syncValue(modelVisibility);
@@ -335,26 +344,26 @@ ItemDelegate {
                     syncingValue = false;
                 }
 
-                visible: layersView.currentIndex === index && model.type !== "Control" && model.type !== "REST" && model.type !== "TCP"
+                visible: root.panel.layersView.currentIndex === root.index && root.model.type !== "Control" && root.model.type !== "REST" && root.model.type !== "TCP"
 
                 onVisibleChanged: {
                     if (visible) {
-                        visibilitySlider.syncValue(app.slides.selected.layerVisibility(index));
+                        visibilitySlider.syncValue(CPlay.slides.selected.layerVisibility(root.index));
                     }
                 }
                 onValueChanged: {
-                    if (!syncingValue && layerView.layerItem.layerIdx === index && !layersView.enabled) {
-                        if (visibilitySlider.visible && (value.toFixed(0) !== layerView.layerItem.layerVisibility)) {
+                    if (!syncingValue && root.layerItem.layerIdx === root.index && !root.panel.layersView.enabled) {
+                        if (visibilitySlider.visible && (value.toFixed(0) !== root.layerItem.layerVisibility)) {
                             // A layer with entrance/exit effects scrubs through them instead of fading.
-                            if (layerView.layerItem.layerVisibilityOfSubLayer
-                                    || !app.slides.selected.scrubLayerAnimation(index, Math.round(value)))
-                                layerView.layerItem.layerVisibility = value.toFixed(0);
-                            app.slides.needsSync = true;
+                            if (root.layerItem.layerVisibilityOfSubLayer
+                                    || !CPlay.slides.selected.scrubLayerAnimation(root.index, Math.round(value)))
+                                root.layerItem.layerVisibility = value.toFixed(0);
+                            CPlay.slides.needsSync = true;
                         }
                     }
                 }
                 Component.onCompleted: {
-                    visibilitySlider.syncValue(app.slides.selected.layerVisibility(index));
+                    visibilitySlider.syncValue(CPlay.slides.selected.layerVisibility(root.index));
                 }
             }
         }
@@ -363,14 +372,14 @@ ItemDelegate {
         RowLayout {
             id: volumeControl
 
-            readonly property bool active: layersView.currentIndex === index
-                                           && layerView.layerItem.layerIdx === index
-                                           && layerView.layerItem.layerHasAudio
+            readonly property bool active: root.panel.layersView.currentIndex === root.index
+                                           && root.layerItem.layerIdx === root.index
+                                           && root.layerItem.layerHasAudio
                                            && !root.dragging
 
             function syncValue() {
                 if (active && !compactVolumeSlider.pressed)
-                    compactVolumeSlider.value = layerView.layerItem.layerVolume;
+                    compactVolumeSlider.value = root.layerItem.layerVolume;
             }
 
             anchors.left: parent.left
@@ -395,8 +404,8 @@ ItemDelegate {
 
                 // Reads the visibility slider too, which also follows fades.
                 readonly property int currentVolume: {
-                    visibilitySlider.value;
-                    return layerView.layerItem.layerCurrentVolume;
+                    void visibilitySlider.value;
+                    return root.layerItem.layerCurrentVolume;
                 }
 
                 Layout.fillWidth: true
@@ -411,8 +420,8 @@ ItemDelegate {
                 ToolTip.visible: hovered
 
                 onMoved: {
-                    if (Math.round(value) !== layerView.layerItem.layerVolume)
-                        layerView.layerItem.layerVolume = Math.round(value);
+                    if (Math.round(value) !== root.layerItem.layerVolume)
+                        root.layerItem.layerVolume = Math.round(value);
                 }
 
                 background: Rectangle {
@@ -460,8 +469,8 @@ ItemDelegate {
             id: duplicateSelector
 
             readonly property bool active: root.duplicateVisibilities.length > 0 && !root.dragging
-            readonly property bool rowSelected: layersView.currentIndex === index
-                                                && layerView.layerItem.layerIdx === index
+            readonly property bool rowSelected: root.panel.layersView.currentIndex === root.index
+                                                && root.layerItem.layerIdx === root.index
 
             anchors.left: parent.left
             anchors.right: parent.right
@@ -488,22 +497,22 @@ ItemDelegate {
                                                    ? root.duplicateNames[index] : sub
 
                     function fade(show) {
-                        if (app.slides.selected.fadeDuplicate(root.layerRow, sub, show))
-                            app.slides.needsSync = true;
+                        if (CPlay.slides.selected.fadeDuplicate(root.layerRow, sub, show))
+                            CPlay.slides.needsSync = true;
                     }
                     function select() {
                         if (!duplicateSelector.rowSelected) {
-                            layersView.currentIndex = root.layerRow;
-                            layerView.layerItem.layerIdx = root.layerRow;
+                            root.panel.layersView.currentIndex = root.layerRow;
+                            root.layerItem.layerIdx = root.layerRow;
                         }
-                        layerView.layerItem.layerSelectedSubLayer = sub;
+                        root.layerItem.layerSelectedSubLayer = sub;
                     }
 
                     spacing: 2
 
                     Button {
                         highlighted: duplicateSelector.rowSelected
-                                     && layerView.layerItem.layerSelectedSubLayer === duplicateEntry.sub
+                                     && root.layerItem.layerSelectedSubLayer === duplicateEntry.sub
                         focusPolicy: Qt.NoFocus
                         font.pointSize: 8
                         implicitHeight: 20
@@ -559,7 +568,7 @@ ItemDelegate {
                     width: 12
                     height: 12
                     color: Kirigami.Theme.linkColor
-                    visible: model.isReference
+                    visible: root.model.isReference
 
                     MouseArea {
                         id: referenceIndicatorMA
@@ -568,7 +577,7 @@ ItemDelegate {
                     }
 
                     ToolTip.visible: referenceIndicatorMA.containsMouse
-                    ToolTip.text: qsTr("Reference to a layer of %1, kept visible in this slide by its slide visibility. Edits change the original layer; the position in this list and the animations are set per slide.").arg(model.referenceSource)
+                    ToolTip.text: qsTr("Reference to a layer of %1, kept visible in this slide by its slide visibility. Edits change the original layer; the position in this list and the animations are set per slide.").arg(root.model.referenceSource)
                 }
 
                 // Effects indicator: yellow entrance/exit, blue post process, purple both
@@ -579,11 +588,11 @@ ItemDelegate {
                     property int revision: 0
                     readonly property bool hasEntranceExit: {
                         var _r = revision;
-                        return app.slides.selected.layerHasEffects(index);
+                        return CPlay.slides.selected.layerHasEffects(root.index);
                     }
                     readonly property bool hasPostEffects: {
                         var _r = revision;
-                        return app.slides.selected.layerHasPostEffects(index);
+                        return CPlay.slides.selected.layerHasPostEffects(root.index);
                     }
 
                     source: "rating"
@@ -594,7 +603,7 @@ ItemDelegate {
                     visible: hasEntranceExit || hasPostEffects
 
                     Connections {
-                        target: app.slides.selected
+                        target: CPlay.slides.selected
                         function onTimelineChanged() { effectsIndicatorIcon.revision++; }
                         function onLayersModelChanged() { effectsIndicatorIcon.revision++; }
                         function onPostEffectsChanged() { effectsIndicatorIcon.revision++; }
@@ -621,7 +630,7 @@ ItemDelegate {
                     width: 12
                     height: 12
                     color: "lime"
-                    visible: model.ndiOutput
+                    visible: root.model.ndiOutput
 
                     MouseArea {
                         id: ndiIndicatorMA
@@ -630,7 +639,7 @@ ItemDelegate {
                     }
 
                     ToolTip.visible: ndiIndicatorMA.containsMouse
-                    ToolTip.text: model.ndiOutput && model.nodeStreamOutput
+                    ToolTip.text: root.model.ndiOutput && root.model.nodeStreamOutput
                         ? qsTr("The layer is streamed to the nodes as an NDI source on the master.")
                         : qsTr("NDI output is enabled for this layer on the master.")
                 }
@@ -641,7 +650,7 @@ ItemDelegate {
                     width: 12
                     height: 12
                     color: "lime"
-                    visible: model.nodeStreamOutput
+                    visible: root.model.nodeStreamOutput
 
                     MouseArea {
                         id: nodeStreamIndicatorMA
@@ -656,11 +665,11 @@ ItemDelegate {
                 // Sync indicator, shown when not in default state (not synced to the nodes)
                 Kirigami.Icon {
                     id: syncIndicatorIcon
-                    source: model.existOnMasterOnly ? "network-disconnect" : "network-connect"
+                    source: root.model.existOnMasterOnly ? "network-disconnect" : "network-connect"
                     width: 12
                     height: 12
                     color: "orange"
-                    visible: model.existOnMasterOnly
+                    visible: root.model.existOnMasterOnly
 
                     MouseArea {
                         id: syncIndicatorMA
@@ -679,7 +688,7 @@ ItemDelegate {
                 Rectangle {
                     color: Kirigami.Theme.highlightColor
                     height: 4
-                    width: parent ? parent.width : layersView.width
+                    width: parent ? parent.width : root.panel.layersView.width
                     radius: 2
                     opacity: 0.95
                     z: 10000
@@ -694,7 +703,7 @@ ItemDelegate {
                 drag.target: root
                 drag.axis: Drag.YAxis
                 cursorShape: !root.overSlides ? Qt.DragCopyCursor
-                           : slides.layerDropTarget >= 0 ? Qt.DragMoveCursor : Qt.ForbiddenCursor
+                           : root.panel.hostWindow.slidesPanel.layerDropTarget >= 0 ? Qt.DragMoveCursor : Qt.ForbiddenCursor
 
                 // Keep the item inside the view content while dragging
                 onPressed: {
@@ -703,16 +712,16 @@ ItemDelegate {
                     root.z = 9999; // bring to front while dragging
                     root.opacity = 0.85;
                     // ensure current index follows selection while dragging
-                    layersView.currentIndex = index;
+                    root.panel.layersView.currentIndex = root.index;
 
                     // Constrain the drag to the visible content area
                     drag.minimumY = 0;
-                    drag.maximumY = Math.max(0, layersView.contentHeight);
+                    drag.maximumY = Math.max(0, root.panel.layersView.contentHeight);
 
                     // create insertion indicator (shared transient visual between rows)
-                    if (layersView && layersView.contentItem && !root.insertionIndicator) {
+                    if (root.panel.layersView && root.panel.layersView.contentItem && !root.insertionIndicator) {
                         // create indicator initially at current center position
-                        root.insertionIndicator = insertionLineComp.createObject(layersView.contentItem, { x: 0, y: root.y + root.height/2 - 2, width: layersView.width });
+                        root.insertionIndicator = insertionLineComp.createObject(root.panel.layersView.contentItem, { x: 0, y: root.y + root.height/2 - 2, width: root.panel.layersView.width });
                     }
                 }
                 onPositionChanged: (mouse) => {
@@ -720,7 +729,7 @@ ItemDelegate {
                     const slideRow = root.dragging ? root.slideRowUnderPointer(dragHandleMA, mouse.x, mouse.y) : -1;
                     if (slideRow !== -1) {
                         root.overSlides = true;
-                        slides.layerDropTarget = slideRow >= 0 ? slideRow : -1;
+                        root.panel.hostWindow.slidesPanel.layerDropTarget = slideRow >= 0 ? slideRow : -1;
                         if (root.insertionIndicator)
                             root.insertionIndicator.visible = false;
                         return;
@@ -733,24 +742,24 @@ ItemDelegate {
                     // Optional: auto-scroll the list when dragging near edges
                     var edgeThreshold = 20;
                     var localY = root.y;
-                    if (localY < layersView.contentY + edgeThreshold && layersView.contentY > 0) {
-                        layersView.contentY = Math.max(0, layersView.contentY - 8);
+                    if (localY < root.panel.layersView.contentY + edgeThreshold && root.panel.layersView.contentY > 0) {
+                        root.panel.layersView.contentY = Math.max(0, root.panel.layersView.contentY - 8);
                     }
-                    var bottomEdge = layersView.contentHeight - edgeThreshold - root.height;
-                    if (localY > bottomEdge && (layersView.contentY < layersView.contentHeight - layersView.height)) {
-                        layersView.contentY = Math.min(layersView.contentHeight - layersView.height, layersView.contentY + 8);
+                    var bottomEdge = root.panel.layersView.contentHeight - edgeThreshold - root.height;
+                    if (localY > bottomEdge && (root.panel.layersView.contentY < root.panel.layersView.contentHeight - root.panel.layersView.height)) {
+                        root.panel.layersView.contentY = Math.min(root.panel.layersView.contentHeight - root.panel.layersView.height, root.panel.layersView.contentY + 8);
                     }
 
                     // update insertion indicator position to show where the item will land
                     if (root.insertionIndicator) {
                         // compute index based on delegate center
-                        var centerY = root.y + root.height / 2;
-                        var destIndex = Math.floor(centerY / root.height);
+                        let centerY = root.y + root.height / 2;
+                        let destIndex = Math.floor(centerY / root.height);
                         if (destIndex < 0) destIndex = 0;
-                        if (destIndex > layersView.count - 1) destIndex = layersView.count - 1;
+                        if (destIndex > root.panel.layersView.count - 1) destIndex = root.panel.layersView.count - 1;
 
-                        var halfIndicator = root.insertionIndicator.height / 2;
-                        var indicatorY;
+                        let halfIndicator = root.insertionIndicator.height / 2;
+                        let indicatorY;
 
                         // When dragging down, show the indicator at the BOTTOM of the target item
                         // (i.e. after that item). When dragging up, show it at the TOP of the target item.
@@ -764,12 +773,12 @@ ItemDelegate {
 
                         // clamp indicator to content area
                         if (indicatorY < 0) indicatorY = 0;
-                        var maxIndicatorY = layersView.contentHeight - root.insertionIndicator.height;
+                        let maxIndicatorY = root.panel.layersView.contentHeight - root.insertionIndicator.height;
                         if (indicatorY > maxIndicatorY) indicatorY = maxIndicatorY;
 
                         root.insertionIndicator.y = indicatorY;
                         // ensure width follows view width (in case of resize while dragging)
-                        root.insertionIndicator.width = layersView.width;
+                        root.insertionIndicator.width = root.panel.layersView.width;
                     }
                 }
                 onCanceled: {
@@ -793,7 +802,7 @@ ItemDelegate {
                     // Dropped on a slide in the slides list: the layer, or every marked layer
                     // when this one is marked, goes to that slide instead of moving in this list.
                     if (root.overSlides) {
-                        const targetSlide = slides.layerDropTarget;
+                        const targetSlide = root.panel.hostWindow.slidesPanel.layerDropTarget;
                         root.endSlideDrop();
                         if (root.insertionIndicator) {
                             root.insertionIndicator.destroy();
@@ -801,8 +810,8 @@ ItemDelegate {
                         }
                         root.y = root.originalY;
                         if (targetSlide >= 0) {
-                            const rows = layersRoot.isMarked(index) ? layersRoot.markedIndices.slice() : [index];
-                            layersRoot.moveLayersToSlide(rows, targetSlide);
+                            const rows = root.panel.isMarked(root.index) ? root.panel.markedIndices.slice() : [root.index];
+                            root.panel.moveLayersToSlide(rows, targetSlide);
                         }
                         return;
                     }
@@ -811,18 +820,18 @@ ItemDelegate {
                     var centerY = root.y + root.height / 2;
                     var destIndex = Math.floor(centerY / root.height);
                     if (destIndex < 0) destIndex = 0;
-                    if (destIndex > layersView.count - 1) destIndex = layersView.count - 1;
+                    if (destIndex > root.panel.layersView.count - 1) destIndex = root.panel.layersView.count - 1;
 
                     // If dragged down, insert AFTER destIndex; if up, insert BEFORE destIndex.
                     var finalDest = (root.y > root.originalY) ? (destIndex) : destIndex;
 
                     // clamp finalDest to valid range (last valid index is count-1)
                     if (finalDest < 0) finalDest = 0;
-                    if (finalDest > layersView.count - 1) finalDest = layersView.count - 1;
+                    if (finalDest > root.panel.layersView.count - 1) finalDest = root.panel.layersView.count - 1;
 
-                    if(app.slides.selected.layersEnabled){
-                        app.slides.selected.moveLayer(index, finalDest);
-                        layersView.currentIndex = finalDest;
+                    if(CPlay.slides.selected.layersEnabled){
+                        CPlay.slides.selected.moveLayer(root.index, finalDest);
+                        root.panel.layersView.currentIndex = finalDest;
                     }
 
                     // remove transient indicator after move
@@ -837,40 +846,40 @@ ItemDelegate {
 
     onHighlightedChanged: {
         if (highlighted) {
-            visibilitySlider.syncValue(model.visibility);
+            visibilitySlider.syncValue(visibilitySlider.modelVisibility);
         }
     }
 
     onClicked: {
-        window.removeShortcutTarget = "layer";
-        if (layersRoot.handleMarkClick(index))
+        root.panel.hostWindow.removeShortcutTarget = "layer";
+        if (root.panel.handleMarkClick(root.index))
             return;
-        layersView.currentIndex = index;
-        slideTitleField.text = model.title;
-        layerView.layerItem.layerIdx = index;
-        if(app.slides.selected.layersEnabled){
-            app.slides.selected.layerToCopy = index;
+        root.panel.layersView.currentIndex = root.index;
+        slideTitleField.text = root.model.title;
+        root.layerItem.layerIdx = root.index;
+        if(CPlay.slides.selected.layersEnabled){
+            CPlay.slides.selected.layerToCopy = root.index;
         }
     }
     onDoubleClicked: {
-        layerView.layerItem.layerIdx = index;
-        if (model.type === "Control" || model.type === "REST" || model.type === "TCP")
-            layerView.layerItem.start();
+        root.layerItem.layerIdx = root.index;
+        if (root.model.type === "Control" || root.model.type === "REST" || root.model.type === "TCP")
+            root.layerItem.start();
         else if (root.duplicateVisibilities.length === 0)
-            fadeLayer(layerView.layerItem.layerVisibility < layerView.layerItem.layerVisibilityMaximum);
+            fadeLayer(root.layerItem.layerVisibility < root.layerItem.layerVisibilityMaximum);
     }
 
     function fadeLayer(show) {
-        if (layersView.currentIndex !== index) {
-            layersView.currentIndex = index;
-            slideTitleField.text = model.title;
+        if (root.panel.layersView.currentIndex !== root.index) {
+            root.panel.layersView.currentIndex = root.index;
+            slideTitleField.text = root.model.title;
         }
-        layerView.layerItem.layerIdx = index;
-        if (!show && layerView.layerItem.layerVisibility > 0 && !visibility_fade_out_animation.running) {
+        root.layerItem.layerIdx = root.index;
+        if (!show && root.layerItem.layerVisibility > 0 && !visibility_fade_out_animation.running) {
             // The layer's exit effects replace the plain fade when it has any.
             if (!playLayerAnimation(false))
                 visibility_fade_out_animation.start();
-        } else if (show && layerView.layerItem.layerVisibility < layerView.layerItem.layerVisibilityMaximum && !visibility_fade_in_animation.running) {
+        } else if (show && root.layerItem.layerVisibility < root.layerItem.layerVisibilityMaximum && !visibility_fade_in_animation.running) {
             if (!playLayerAnimation(true))
                 visibility_fade_in_animation.start();
         }
@@ -878,11 +887,11 @@ ItemDelegate {
 
     // Plays the layer's entrance (show) or exit effects instead of fading it, when it has them.
     function playLayerAnimation(show) {
-        if (layerView.layerItem.layerVisibilityOfSubLayer)
+        if (root.layerItem.layerVisibilityOfSubLayer)
             return false;
-        if (!app.slides.selected.playLayerAnimation(index, show))
+        if (!CPlay.slides.selected.playLayerAnimation(root.index, show))
             return false;
-        app.slides.needsSync = true;
+        CPlay.slides.needsSync = true;
         return true;
     }
 
@@ -895,52 +904,52 @@ ItemDelegate {
         to: 0
 
         onFinished: {
-            layersView.enabled = true;
+            root.panel.layersView.enabled = true;
         }
         onStarted: {
-            layersView.enabled = false;
+            root.panel.layersView.enabled = false;
         }
     }
     PropertyAnimation {
         id: visibility_fade_in_animation
 
-        duration: PlaybackSettings.fadeDuration * ((layerView.layerItem.layerVisibilityMaximum - visibilitySlider.value) / 100)
+        duration: PlaybackSettings.fadeDuration * ((root.layerItem.layerVisibilityMaximum - visibilitySlider.value) / 100)
         property: "value"
         target: visibilitySlider
-        to: layerView.layerItem.layerVisibilityMaximum
+        to: root.layerItem.layerVisibilityMaximum
 
         onFinished: {
-            layersView.enabled = true;
+            root.panel.layersView.enabled = true;
         }
         onStarted: {
-            layersView.enabled = false;
+            root.panel.layersView.enabled = false;
         }
     }
     Connections {
         function onLayerChanged() {
-            if (visibilitySlider.value !== app.slides.selected.layerVisibility(index))
-                visibilitySlider.syncValue(app.slides.selected.layerVisibility(index));
+            if (visibilitySlider.value !== CPlay.slides.selected.layerVisibility(root.index))
+                visibilitySlider.syncValue(CPlay.slides.selected.layerVisibility(root.index));
             volumeControl.syncValue();
         }
         function onLayerValueChanged() {
-            if (visibilitySlider.value !== app.slides.selected.layerVisibility(index))
-                visibilitySlider.syncValue(app.slides.selected.layerVisibility(index));
+            if (visibilitySlider.value !== CPlay.slides.selected.layerVisibility(root.index))
+                visibilitySlider.syncValue(CPlay.slides.selected.layerVisibility(root.index));
             volumeControl.syncValue();
         }
 
-        target: layerView.layerItem
+        target: root.layerItem
     }
     Connections {
         function onLayerAnimationFinished(layerIdx) {
-            if (layerIdx === index)
-                visibilitySlider.syncValue(app.slides.selected.layerVisibility(index));
+            if (layerIdx === root.index)
+                visibilitySlider.syncValue(CPlay.slides.selected.layerVisibility(root.index));
         }
         // While the layer animates, the slider follows the animation instead of the opacity.
         function onLayerAnimationProgressChanged(layerIdx, progress) {
-            if (layerIdx === index)
+            if (layerIdx === root.index)
                 visibilitySlider.syncValue(progress);
         }
 
-        target: app.slides.selected
+        target: CPlay.slides.selected
     }
 }
