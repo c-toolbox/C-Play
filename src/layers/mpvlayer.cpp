@@ -1291,10 +1291,11 @@ void MpvLayer::loadFile(std::string filePath, bool reload) {
 
         QStringList newCommand = QStringList() << QStringLiteral("loadfile")
                                                    << QString::fromStdString(filePath);
-#if MPV_CLIENT_API_VERSION >= MPV_MAKE_VERSION(2, 3) && MPV_CLIENT_API_VERSION < MPV_MAKE_VERSION(2, 4)
-        newCommand << QStringLiteral("0");
-#endif
         if (!options.isEmpty()) {
+            newCommand << QStringLiteral("replace");
+#if MPV_CLIENT_API_VERSION >= MPV_MAKE_VERSION(2, 3)
+            newCommand << QStringLiteral("0");
+#endif
             newCommand << options;
         }
         mpv::qt::command_async(m_data.handle, newCommand);
@@ -1336,6 +1337,8 @@ std::vector<std::string> MpvLayer::loadFileOptions(const std::string &filePath) 
     }
     if (m_data.videoDisabled)
         options.push_back("vid=no");
+    if (m_loadStart > 0.)
+        options.push_back(std::format("start={:.6f}", m_loadStart));
     return options;
 }
 

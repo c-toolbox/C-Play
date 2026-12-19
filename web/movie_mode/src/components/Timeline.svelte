@@ -43,7 +43,7 @@
   // Position under the pointer while dragging.
   let dragging = $state<number | null>(null);
 
-  const length = $derived(Math.max(duration, ...sections.map((section) => section.end), 0));
+  const length = $derived(duration > 0 ? duration : Math.max(0, ...sections.map((section) => section.end)));
   const percent = (seconds: number) => `${Math.min(100, Math.max(0, (seconds / length) * 100))}%`;
 
   function timeAt(event: PointerEvent) {

@@ -521,7 +521,7 @@ void VulkanVideoLayer::updateFrame() {
         // Direct drive: no update() calls; the setters already applied this frame's state.
         tick();
         if (m_useVulkan) {
-            if (!isMaster())
+            if (!isMaster() && !m_data.freeRunning)
                 syncEngineToMaster(m_data.timePos, false, m_data.mediaIsPaused);
             syncCompanionClock();
             checkEngineStall(isMaster() ? m_status.position : m_data.timePos, false);

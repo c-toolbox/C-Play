@@ -10,6 +10,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Layouts
 
 import org.kde.kirigami as Kirigami
 import org.ctoolbox.cplay
@@ -24,6 +25,7 @@ ItemDelegate {
     property string iconName: "kt-set-max-upload-speed"
     property int iconWidth: 0
     property string rowNumber: String(root.index + 1)
+    property bool showPrepare: false
 
     // Drag state for visual feedback
     property bool dragging: false
@@ -53,8 +55,10 @@ ItemDelegate {
 
     down: root.model.isPlaying
     font.pointSize: 9
+    hoverEnabled: true
     implicitWidth: ListView.view.width
     padding: 0
+    rightPadding: dragHandleRect.width + Kirigami.Units.smallSpacing
 
     background: Rectangle {
         anchors.fill: parent
@@ -71,15 +75,35 @@ ItemDelegate {
             return Kirigami.Theme.backgroundColor;
         }
     }
-    contentItem: Kirigami.IconTitleSubtitle {
-        anchors.fill: parent
-        color: root.hovered || root.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
-        icon.color: color
-        icon.name: root.iconName
-        icon.width: root.iconWidth
-        selected: root.down
-        subtitle: root.subText()
-        title: root.mainText()
+    contentItem: RowLayout {
+        spacing: Kirigami.Units.smallSpacing
+        Kirigami.IconTitleSubtitle {
+            Layout.fillWidth: true
+            Layout.minimumWidth: 0
+            color: root.hovered || root.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
+            icon.color: color
+            icon.name: root.iconName
+            icon.width: root.iconWidth
+            selected: root.down
+            subtitle: root.subText()
+            title: root.mainText()
+        }
+        ToolButton {
+            objectName: "playlistPrepare"
+            visible: (root.showPrepare || root.hovered || hovered) && !root.dragging
+            enabled: root.panel.video.standby.state !== "fading"
+            display: AbstractButton.IconOnly
+            icon.name: "view-preview"
+            text: qsTr("Prepare")
+            Accessible.name: text
+            onClicked: {
+                if (!root.panel.video.prepareVideo(root.index))
+                    root.panel.hostWindow.displayOverlay.message(qsTr("Cannot prepare this playlist item"))
+            }
+            ToolTip.text: qsTr("Prepare this video while playback continues")
+            ToolTip.visible: hovered
+            ToolTip.delay: Kirigami.Units.toolTipDelay
+        }
     }
 
     // Drag handle area: small right-side handle to avoid blocking interactive controls.

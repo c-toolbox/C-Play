@@ -13,6 +13,20 @@ Start by selecting an audio track in **Audio → Audio Track** in the menu bar. 
 
 *"Note: In the Audio Settings, you can enable loading all external audio tracks alongside the video file. Embedded tracks are always loaded."*
 
+### Crossfade between playlist videos
+
+1. While the current video plays, hover over or select the next playlist item. Click the **Prepare** icon beside the title to load that video paused and silent.
+2. The **Prepare** picture-in-picture appears in the upper right of the master's main view. If the video has sections, choose one above the timeline to preview its first frame. Choose **No section** to return to the start of the playlist item.
+3. The timeline spans the full video and shades the selected section. Drag the playhead or enter seconds or `hh:mm:ss.sss` in **Start at**. Moving outside the selected section picks the section at the new time, or **No section** in a gap. Playlist start and end limits still apply. The live video keeps playing. The preview and its controls stay off the program output.
+4. Check the paused picture. With playback sync enabled, C-Play waits for the connected nodes to confirm the new start position before enabling **Fade**. Changing the section or start invalidates any previous Take for that cue, including one prepared in the movie web view.
+5. Click **Fade** in the preview. Picture and sound blend over the playback fade duration. Transport controls now follow the incoming video, and the selected section's end action applies.
+
+Use the cancel button to discard a preparation, or select another row and prepare it. If loading fails or times out after 30 seconds, the current video stays on air. Double-clicking a row still loads it directly.
+
+For a specific audio track or paused arrival, use **Prepare** in the [movie view](../remote-control/web-views.md). Crossfades use two decoders simultaneously. Test the intended resolutions and audio output together before a show. With JACK, the two players are the clients `cplay-main` and `cplay-main-b`, see [the main video's two JACK clients](/setup/audio#the-main-videos-two-jack-clients). Use matching video layouts for a consistent projection. Separate overlays and subtitles switch when the new item goes live. Multi-video compositions (`*.cplaymulti`) use direct loading.
+
+Install the same build on the master and all nodes. The playback sync data now includes the standby player and the fade progress.
+
 ### Video/image mapping
 
 If the video or image is not correctly mapped, the correct media mapping most likely has not been set for that particular media.

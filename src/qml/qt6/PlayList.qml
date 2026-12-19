@@ -489,7 +489,9 @@ Rectangle {
     }
     Connections {
         function onFileLoaded() {
-            playlistViewItem.currentIndex = -1;
+            // A fade can promote an earlier cue after the operator has selected the next row.
+            if (root.video.standby.state !== "fading" || playlistViewItem.currentIndex === root.video.standby.index)
+                playlistViewItem.currentIndex = -1;
         }
         function onPlaylistModelChanged() {
             if (root.video.playlistModel.getPlayListName() !== "")
@@ -530,6 +532,7 @@ Rectangle {
         ListView {
             id: playlistViewItem
 
+            currentIndex: -1
             delegate: playListItemCompact
             model: root.video.playlistModel
             spacing: 1
@@ -641,6 +644,7 @@ Rectangle {
             panel: root
             highlighted: rowDelegate.index >= 0 && (root.markedIndices.length > 0
                          ? root.isMarked(rowDelegate.index) : playlistViewItem.currentIndex === rowDelegate.index)
+            showPrepare: rowDelegate.index >= 0 && root.markedIndices.length === 0 && playlistViewItem.currentIndex === rowDelegate.index
 
             onClicked: {
                 root.hostWindow.removeShortcutTarget = "playlist";

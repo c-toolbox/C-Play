@@ -15,6 +15,8 @@ Slider {
     id: root
 
     property alias sectionIndicator: sectionIndicator
+    property alias sectionStart: sectionIndicator.startPosition
+    property alias sectionEnd: sectionIndicator.endPosition
     property bool seekStarted: false
     // Seek preview: a picture of previewFile where the mouse hovers (see SeekPreviewImageProvider).
     property bool previewEnabled: UserInterfaceSettings.showSeekPreview

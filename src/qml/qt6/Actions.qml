@@ -873,8 +873,8 @@ QtObject {
         Component.onCompleted: root.list["volumeDownAction"] = volumeDownActionImpl
         function updateShortcuts() { shortcut = root.isPrimary ? qaction.shortcutName() : qaction.alternateName() }
         onTriggered: {
-            root.video.command(["add", "volume", -AudioSettings.volumeStep]);
-            root.hostWindow.displayOverlay.message(`Volume: ${parseInt(root.video.getProperty("volume"))}`);
+            root.video.volume = Math.max(0, root.video.volume - AudioSettings.volumeStep);
+            root.hostWindow.displayOverlay.message(`Volume: ${root.video.volume}`);
         }
     }
     property Action volumeFadeDownAction: Action {
@@ -919,8 +919,8 @@ QtObject {
         Component.onCompleted: root.list["volumeUpAction"] = volumeUpActionImpl
         function updateShortcuts() { shortcut = root.isPrimary ? qaction.shortcutName() : qaction.alternateName() }
         onTriggered: {
-            root.video.command(["add", "volume", AudioSettings.volumeStep]);
-            root.hostWindow.displayOverlay.message(`Volume: ${parseInt(root.video.getProperty("volume"))}`);
+            root.video.volume = Math.min(100, root.video.volume + AudioSettings.volumeStep);
+            root.hostWindow.displayOverlay.message(`Volume: ${root.video.volume}`);
         }
     }
 

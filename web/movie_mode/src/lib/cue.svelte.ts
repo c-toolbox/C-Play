@@ -57,7 +57,10 @@ export class PreparedCue {
 
   /** A position in the cued item, in the section it falls in (none when between sections). */
   setPosition(seconds: number, sections: SectionInfo[]) {
-    this.#set({ ...this.#data, section: sectionAt(sections, seconds), position: Math.max(0, seconds) });
+    // Keep an explicitly chosen section when two sections overlap.
+    const current = sections[this.#data.section ?? -1];
+    const section = current && seconds >= current.start && seconds < current.end ? current.index : sectionAt(sections, seconds);
+    this.#set({ ...this.#data, section, position: Math.max(0, seconds) });
   }
 
   setTakeMode(mode: TakeMode) {
@@ -93,8 +96,9 @@ export class PreparedCue {
   startTime(state: MovieState): number | null {
     const { section, position } = this.#data;
     if (position !== null) return position;
-    if (section !== null && section >= 0) return this.sections(state)[section]?.start ?? 0;
-    return this.isNewItem(state) ? (state.items[this.#data.item]?.listStart ?? 0) : null;
+    const start = this.isNewItem(state) ? (state.items[this.#data.item]?.listStart ?? 0) : null;
+    if (section !== null && section >= 0) return Math.max(start ?? 0, this.sections(state)[section]?.start ?? 0);
+    return start;
   }
 
   /** The commands for C-Play, null when the cue changes nothing. */

@@ -24,6 +24,7 @@
 #include "userinterfacesettings.h"
 #include "track.h"
 #include "tracksmodel.h"
+#include "audio/jackroutemirror.h"
 #include "layers/textlayer.h"
 #include "ndi/ndisendermodel.h"
 #include "telemetry/nodeloaderverifier.h"
@@ -42,7 +43,9 @@
 #include <cmath>
 #include <format>
 #include <iostream>
+#include <limits>
 #include <thread>
+#include <utility>
 #ifdef MULTI_VIDEO_LAYER
 #include <nlohmann/json.hpp>
 #include <QFile>
@@ -58,6 +61,7 @@
 #include <QJsonObject>
 #include <QObject>
 #include <QOpenGLContext>
+#include <QQuickOpenGLUtils>
 #include <QOpenGLFramebufferObject>
 #include <QOpenGLExtraFunctions>
 #include <QProcess>
@@ -78,8 +82,136 @@ static void *get_proc_address_mpv(void *ctx, const char *name) {
     return reinterpret_cast<void *>(glctx->getProcAddress(QByteArray(name)));
 }
 
+static void observePlayer(mpv_handle *mpv) {
+    mpv_observe_property(mpv, 0, "audio-device-list", MPV_FORMAT_NODE);
+    mpv_observe_property(mpv, 0, "media-title", MPV_FORMAT_STRING);
+    mpv_observe_property(mpv, 0, "time-pos", MPV_FORMAT_DOUBLE);
+    mpv_observe_property(mpv, 0, "time-remaining", MPV_FORMAT_DOUBLE);
+    mpv_observe_property(mpv, 0, "duration", MPV_FORMAT_DOUBLE);
+    mpv_observe_property(mpv, 0, "volume", MPV_FORMAT_INT64);
+    mpv_observe_property(mpv, 0, "pause", MPV_FORMAT_FLAG);
+    mpv_observe_property(mpv, 0, "chapter", MPV_FORMAT_INT64);
+    mpv_observe_property(mpv, 0, "aid", MPV_FORMAT_INT64);
+    mpv_observe_property(mpv, 0, "sid", MPV_FORMAT_INT64);
+    mpv_observe_property(mpv, 0, "secondary-sid", MPV_FORMAT_INT64);
+    mpv_observe_property(mpv, 0, "contrast", MPV_FORMAT_INT64);
+    mpv_observe_property(mpv, 0, "brightness", MPV_FORMAT_INT64);
+    mpv_observe_property(mpv, 0, "gamma", MPV_FORMAT_INT64);
+    mpv_observe_property(mpv, 0, "saturation", MPV_FORMAT_INT64);
+    mpv_observe_property(mpv, 0, "track-list", MPV_FORMAT_NODE);
+    mpv_observe_property(mpv, 0, "video-params", MPV_FORMAT_NODE);
+    mpv_observe_property(mpv, 0, "sub-text", MPV_FORMAT_STRING);
+}
+
+// Forwards an MPV_EVENT_LOG_MESSAGE to the application log. The second main player
+// prefixes its messages, since it is not the one on air while it is drained by deckTick().
+static void logMpvMessage(const mpv_event *event, const char *prefix = "") {
+    if (event->event_id != MPV_EVENT_LOG_MESSAGE || !event->data)
+        return;
+    const auto *message = static_cast<const mpv_event_log_message *>(event->data);
+    switch (message->log_level) {
+    case MPV_LOG_LEVEL_FATAL:
+        sgct::Log::Error(std::format("{}FATAL: {}", prefix, message->text));
+        break;
+    case MPV_LOG_LEVEL_ERROR:
+        sgct::Log::Error(std::format("{}{}", prefix, message->text));
+        break;
+    case MPV_LOG_LEVEL_WARN:
+        sgct::Log::Warning(std::format("{}{}", prefix, message->text));
+        break;
+    case MPV_LOG_LEVEL_INFO:
+    case MPV_LOG_LEVEL_V:
+        sgct::Log::Info(std::format("{}{}", prefix, message->text));
+        break;
+    case MPV_LOG_LEVEL_DEBUG:
+        sgct::Log::Debug(std::format("{}{}", prefix, message->text));
+        break;
+    default:
+        break;
+    }
+}
+
+static constexpr const char *StandbyLogPrefix = "Standby player: ";
+
+// Empties the second player's event queue, logging its messages and dropping the rest.
+static void drainStandbyEvents(mpv_handle *handle) {
+    if (!handle)
+        return;
+    for (;;) {
+        const mpv_event *event = mpv_wait_event(handle, 0);
+        if (event->event_id == MPV_EVENT_NONE)
+            break;
+        logMpvMessage(event, StandbyLogPrefix);
+    }
+}
+
+static QStringList mediaCommand(const PlayListItemData &itemData, const QString &flag, double start = -1) {
+    // Apply list audio file override if enabled
+    QString audioFile = (itemData.useListAudioFile() && !itemData.listAudioFile().isEmpty())
+        ? itemData.listAudioFile()
+        : itemData.separateAudioFile();
+
+    QStringList optionsList;
+
+    if (itemData.separateOverlayFile() != QStringLiteral("")) {
+        optionsList << QStringLiteral("external-file=") + itemData.separateOverlayFile();
+    }
+
+    if (!audioFile.isEmpty()) {
+        optionsList << QStringLiteral("audio-file=") + audioFile;
+    }
+
+    if (itemData.mediaTitle() != QStringLiteral("")) {
+        optionsList << QStringLiteral("force-media-title=") + itemData.mediaTitle();
+    }
+
+    if (start >= 0)
+        optionsList << QStringLiteral("start=") + QString::number(start, 'f', 6);
+
+    const QString options = optionsList.join(QStringLiteral(","));
+
+    QStringList newCommand = QStringList() << QStringLiteral("loadfile") << itemData.mediaFile() << flag;
+
+#if MPV_CLIENT_API_VERSION >= MPV_MAKE_VERSION(2, 3)
+    newCommand << QStringLiteral("0");
+#endif
+    newCommand << options;
+
+    return newCommand;
+}
+
+struct MpvObject::SecondDeck {
+    enum Stage { Idle, Loading, Ready, Fading, Failed };
+    Stage stage = Idle;
+    int id = 0, index = -1, section = -1, audio = -1, seekFromId = 0;
+    double start = 0, rangeStart = 0, rangeEnd = 0, mediaDuration = 0;
+    bool seekable = false;
+    QPointer<PlayListItem> item;
+    PlayListItemData data;
+    QElapsedTimer clock;
+    QTimer timer;
+    int duration = 0, volume = 0;
+    qint64 lastPublish = 0;
+    bool started = false, restarted = false;
+    int64_t entry = -1;
+    // Each player keeps its JACK client name; the names trade places at Take with the players.
+    std::string liveJackName = "cplay-main", jackName = "cplay-main-b";
+
+    // GL state is used under m_renderMutex. These resources trade places with
+    // the live player's at Take, so neither decoder needs to reopen or seek.
+    mpv_handle *handle = nullptr;
+    mpv_render_context *gl = nullptr;
+    MpvGlSync::FenceTracker fences;
+    QOpenGLFramebufferObject *fbo = nullptr;
+    std::vector<MpvView*> previews;
+    QSize size;
+    bool initFailed = false, rendered = false;
+    float progress = 1.f;
+};
+
 MpvObject::MpvObject(QQuickItem *parent)
     : QQuickItem(parent), 
+    m_deck(std::make_unique<SecondDeck>()),
     mpv{mpv_create()}, 
     mpv_gl(nullptr),
     mpv_fbo(nullptr),
@@ -104,7 +236,7 @@ MpvObject::MpvObject(QQuickItem *parent)
     if (cliLogging) {
         mpv_set_option_string(mpv, "terminal", "yes");
         mpv_set_option_string(mpv, "msg-level", "all=v");
-        mpv_request_log_messages(mpv, SyncHelper::instance().configuration.logLevel.c_str());
+        requestLogMessages(SyncHelper::instance().configuration.logLevel);
     }
 
     // General logging (Settings > Logging). Command-line --loglevel/--logfile take precedence at startup.
@@ -180,29 +312,15 @@ MpvObject::MpvObject(QQuickItem *parent)
 
     updateAudioDeviceList();
 
-    mpv_observe_property(mpv, 0, "audio-device-list", MPV_FORMAT_NODE);
-    mpv_observe_property(mpv, 0, "media-title", MPV_FORMAT_STRING);
-    mpv_observe_property(mpv, 0, "time-pos", MPV_FORMAT_DOUBLE);
-    mpv_observe_property(mpv, 0, "time-remaining", MPV_FORMAT_DOUBLE);
-    mpv_observe_property(mpv, 0, "duration", MPV_FORMAT_DOUBLE);
-    mpv_observe_property(mpv, 0, "volume", MPV_FORMAT_INT64);
-    mpv_observe_property(mpv, 0, "pause", MPV_FORMAT_FLAG);
-    mpv_observe_property(mpv, 0, "chapter", MPV_FORMAT_INT64);
-    mpv_observe_property(mpv, 0, "aid", MPV_FORMAT_INT64);
-    mpv_observe_property(mpv, 0, "sid", MPV_FORMAT_INT64);
-    mpv_observe_property(mpv, 0, "secondary-sid", MPV_FORMAT_INT64);
-    mpv_observe_property(mpv, 0, "contrast", MPV_FORMAT_INT64);
-    mpv_observe_property(mpv, 0, "brightness", MPV_FORMAT_INT64);
-    mpv_observe_property(mpv, 0, "gamma", MPV_FORMAT_INT64);
-    mpv_observe_property(mpv, 0, "saturation", MPV_FORMAT_INT64);
-    mpv_observe_property(mpv, 0, "track-list", MPV_FORMAT_NODE);
-    mpv_observe_property(mpv, 0, "video-params", MPV_FORMAT_NODE);
-    mpv_observe_property(mpv, 0, "sub-text", MPV_FORMAT_STRING);
+    observePlayer(mpv);
 
     if (mpv_initialize(mpv) < 0)
         throw std::runtime_error("could not initialize mpv context");
 
     mpv_set_wakeup_callback(mpv, MpvObject::mpvEvents, this);
+
+    m_deck->timer.setTimerType(Qt::PreciseTimer);
+    connect(&m_deck->timer, &QTimer::timeout, this, &MpvObject::deckTick);
 
     // Performance metrics (Settings > Logging), started after mpv is initialized.
     setPerformanceMetricsEnabled(LoggingSettings::performanceMetricsEnabled());
@@ -311,6 +429,8 @@ MpvObject::~MpvObject() {
     {
         std::lock_guard<std::recursive_mutex> lock(m_renderMutex);
         views.swap(mpv_views);
+        views.insert(views.end(), m_deck->previews.begin(), m_deck->previews.end());
+        m_deck->previews.clear();
         m_contextView = nullptr;
     }
     for (MpvView* view : views) {
@@ -332,6 +452,14 @@ MpvObject::~MpvObject() {
             mpv_gl = nullptr;
         }
     }
+    if (m_deck->gl) {
+        mpv_render_context_set_update_callback(m_deck->gl, nullptr, nullptr);
+        MpvGlSync::FreeScope fenceScope(m_deck->fences);
+        mpv_render_context_free(m_deck->gl);
+    }
+    delete m_deck->fbo;
+    if (m_deck->handle)
+        mpv_terminate_destroy(m_deck->handle);
     mpv_terminate_destroy(mpv);
     mpv = nullptr;
 
@@ -516,12 +644,12 @@ bool MpvObject::nodesLoadTimedOut() const {
     return NodeLoaderVerifier::instance().mainVideoLoadState().value(QStringLiteral("timedOut")).toBool();
 }
 
-void MpvObject::syncMainVideoLoad(const QString& mediaFile, const QString& overlayFile) {
+static void nodeMainVideoFiles(const QString& mediaFile, std::string& file, std::string& map) {
     // _NODE file: one replacement file for all nodes. Must exist on the master's own disk.
     QFileInfo mediaFileInfo(mediaFile);
     QString nodeSeparateMediaFile = mediaFile;
     nodeSeparateMediaFile.replace(mediaFileInfo.fileName(), mediaFileInfo.baseName() + QStringLiteral("_NODE.") + mediaFileInfo.completeSuffix());
-    const QString& nodeFile = QFileInfo::exists(nodeSeparateMediaFile) ? nodeSeparateMediaFile : mediaFile;
+    file = (QFileInfo::exists(nodeSeparateMediaFile) ? nodeSeparateMediaFile : mediaFile).toStdString();
 
     // <name>_NODES folder: files per node. Nodes without a folder there use loadedFile above.
     const std::string nodeMediaMap = NodeMediaFolder::buildMapJson(mediaFile);
@@ -529,12 +657,18 @@ void MpvObject::syncMainVideoLoad(const QString& mediaFile, const QString& overl
         sgct::Log::Info(std::format("Main video: node media folder '{}'",
             NodeMediaFolder::folderFor(mediaFile).toStdString()));
     }
+    map = nodeMediaMap;
+}
 
+void MpvObject::syncMainVideoLoad(const QString& mediaFile, const QString& overlayFile) {
+    std::string nodeFile, nodeMediaMap;
+    nodeMainVideoFiles(mediaFile, nodeFile, nodeMediaMap);
     auto& verifier = NodeLoaderVerifier::instance();
     const int id = verifier.beginMainVideoLoad(SyncHelper::instance().variables.syncOn);
     SyncHelper::instance().update([&](auto& v) {
-        v.loadedFile = nodeFile.toStdString();
-        v.nodeMediaMap = nodeMediaMap;
+        SyncHelper::instance().mix.takeId = 0;
+        v.loadedFile = std::move(nodeFile);
+        v.nodeMediaMap = std::move(nodeMediaMap);
         v.overlayFile = overlayFile.toStdString();
         v.overlayFileDirty = true;
         v.loadFileId = id;
@@ -787,6 +921,8 @@ void MpvObject::fadeToHereTick() {
 }
 
 int MpvObject::volume() {
+    if (m_deck->stage == SecondDeck::Fading)
+        return m_deck->volume;
     return getProperty(QStringLiteral("volume")).toInt();
 }
 
@@ -794,7 +930,10 @@ void MpvObject::setVolume(int value) {
     if (value == volume()) {
         return;
     }
-    setProperty(QStringLiteral("volume"), value);
+    if (m_deck->stage == SecondDeck::Fading)
+        m_deck->volume = value;
+    else
+        setProperty(QStringLiteral("volume"), value);
     SyncHelper::instance().updateMpv([&](auto& v) { v.volume = value; });
     Q_EMIT volumeChanged();
     Q_EMIT volumeUpdate(value);
@@ -816,6 +955,8 @@ void MpvObject::setMute(bool value) {
     }
     if (AudioSettings::enableAudioOnMaster()) {
         setProperty(QStringLiteral("mute"), value);
+        if (m_deck->stage == SecondDeck::Fading)
+            mpv::qt::set_property(m_deck->handle, QStringLiteral("mute"), value);
     }
     // A multi-video composition can play audio on nodes regardless of "audio on nodes".
     const bool nodesMayPlayAudio = AudioSettings::enableAudioOnNodes() || SyncHelper::instance().variables.multiVideoEnabled;
@@ -1422,6 +1563,7 @@ QString MpvObject::checkAndCorrectPath(const QString &filePath, const QStringLis
 }
 
 void MpvObject::resetFileSelection() {
+    resetDeck();
     m_layoutRememberFile.clear();
     m_playlistModel->setPlayingVideo(-1);
     m_currentSectionsIndex = -1;
@@ -1521,6 +1663,7 @@ void MpvObject::loadFile(const QString &file, bool updateLastPlayedFile, bool gu
 }
 
 void MpvObject::loadMultiVideo(const QString &jsonPath, bool updateLastPlayedFile) {
+    resetDeck();
 #ifdef MULTI_VIDEO_LAYER
     const QString resolvedPath = PathUtils::checkAndCorrectPath(jsonPath, {});
     const QString path = resolvedPath.isEmpty() ? PathUtils::toLocalPath(jsonPath) : resolvedPath;
@@ -1724,6 +1867,7 @@ int MpvObject::addFileToPlaylist(const QString &file, int index, bool guessGridM
 }
 
 void MpvObject::clearPlaylist() {
+    resetDeck();
     m_playlistModel->clear();
     Q_EMIT playlistModelChanged();
 }
@@ -1761,7 +1905,477 @@ void MpvObject::setLoadedAsCurrentEditItem() {
     m_playSectionsModel->updateCurrentEditItem(newCurrentItem);
 }
 
+QVariantMap MpvObject::standby() const {
+    const auto &deck = *m_deck;
+    static const QStringList states{QStringLiteral("idle"), QStringLiteral("loading"),
+        QStringLiteral("ready"), QStringLiteral("fading"), QStringLiteral("failed")};
+    return {{QStringLiteral("state"), states.at(deck.stage)}, {QStringLiteral("id"), deck.id},
+            {QStringLiteral("index"), deck.index}, {QStringLiteral("position"), deck.start},
+            {QStringLiteral("duration"), deck.mediaDuration},
+            {QStringLiteral("section"), deck.section},
+            {QStringLiteral("from"), deck.rangeStart}, {QStringLiteral("to"), deck.rangeEnd},
+            {QStringLiteral("seekable"), deck.seekable}};
+}
+
+QVariantList MpvObject::preparedSections() const {
+    QVariantList sections;
+    if (m_deck->index >= 0) {
+        for (const auto &section : m_deck->data.m_sections)
+            sections.append(QVariantMap{{QStringLiteral("title"), section.title},
+                                        {QStringLiteral("start"), section.startTime}});
+    }
+    return sections;
+}
+
+// Intersect the section with the playlist trim. Duration is unknown until
+// the standby decoder has opened the file.
+static std::pair<double, double> preparedRange(const PlayListItemData &data, int section, double duration) {
+    double from = data.useListFileStartTime() ? data.listFileStartTime() : 0.;
+    double to = duration > 0 ? duration : std::numeric_limits<double>::infinity();
+    if (data.useListFileEndTime())
+        to = std::min(to, data.listFileEndTime());
+    if (section >= 0) {
+        const auto &part = data.m_sections.at(section);
+        from = std::max(from, part.startTime);
+        if (part.endTime > part.startTime)
+            to = std::min(to, part.endTime);
+    }
+    return {from, to};
+}
+
+int MpvObject::prepareVideo(int index, int section, double position, int audio) {
+    auto &deck = *m_deck;
+    auto &sync = SyncHelper::instance();
+    auto item = m_playlistModel->getItem(index);
+    if (!item || deck.stage == SecondDeck::Fading || sync.variables.multiVideoEnabled
+        || !std::isfinite(position) || (position < 0 && position != -1) || section < -2
+        || audio < -1 || audio == std::numeric_limits<int>::max())
+        return 0;
+    item->loadDetailsFromDisk();
+    const auto data = item->data();
+    if (item->useMultivideoConfig() || data.mediaFile().isEmpty() || section >= data.m_sections.size())
+        return 0;
+    const auto [from, to] = preparedRange(data, section, 0.);
+    const double start = position >= 0 ? position : from;
+    if (!std::isfinite(start) || start < 0 || start < from || start >= to)
+        return 0;
+
+    resetDeck();
+    if (!deck.handle) {
+        mpv_handle *handle = mpv_create();
+        if (!handle)
+            return 0;
+        mpv_set_option_string(handle, "vo", "libmpv");
+        mpv_set_option_string(handle, "jack-name", deck.jackName.c_str());
+        // The same logging as the first player, which this one replaces at a Take.
+        const bool cliLogging = !sync.configuration.logFile.empty() || !sync.configuration.logLevel.empty();
+        if (cliLogging) {
+            mpv_set_option_string(handle, "terminal", "yes");
+            mpv_set_option_string(handle, "msg-level", "all=v");
+        }
+        mpv_request_log_messages(handle, m_mpvLogLevel.c_str());
+        mpv::qt::load_configurations(handle, QString::fromStdString(sync.configuration.confAll), cliLogging);
+        mpv::qt::load_configurations(handle, QString::fromStdString(sync.configuration.confMasterOnly), cliLogging);
+        observePlayer(handle);
+        if (mpv_initialize(handle) < 0) {
+            mpv_terminate_destroy(handle);
+            return 0;
+        }
+        std::lock_guard lock(m_renderMutex);
+        deck.handle = handle;
+    }
+
+    ++deck.id;
+    deck.seekFromId = 0;
+    deck.index = index;
+    deck.item = item;
+    deck.data = data;
+    deck.section = std::max(-1, section);
+    deck.start = start;
+    deck.rangeStart = from;
+    deck.rangeEnd = std::isfinite(to) ? to : 0.;
+    deck.mediaDuration = 0.;
+    deck.seekable = false;
+    deck.audio = audio;
+    deck.stage = SecondDeck::Loading;
+    deck.clock.start();
+    deck.started = deck.restarted = false;
+    deck.entry = -1;
+    deck.timer.start(16);
+    mpvRedraw(this); // GL context creation belongs to the primary view's render thread.
+    Q_EMIT preparedSectionsChanged();
+    Q_EMIT standbyChanged();
+    return deck.id;
+}
+
+int MpvObject::seekPreparedVideo(int id, double position) {
+    const auto &deck = *m_deck;
+    if (deck.stage != SecondDeck::Ready || deck.id != id || !std::isfinite(position))
+        return 0;
+
+    // The timeline spans the file. Only playlist trims limit a manual cue.
+    const auto [from, to] = preparedRange(deck.data, -1, deck.mediaDuration);
+    position = std::clamp(position, from, std::max(from, to - 0.001));
+    int section = deck.section;
+    if (section < 0 || position < deck.rangeStart || position >= deck.rangeEnd) {
+        // As in the movie view, prefer the chosen section in an overlap.
+        section = -1;
+        for (int i = 0; i < deck.data.m_sections.size(); ++i) {
+            const auto &part = deck.data.m_sections.at(i);
+            if (position >= part.startTime && position < part.endTime) {
+                section = i;
+                break;
+            }
+        }
+    }
+    return seekPrepared(id, section, position);
+}
+
+int MpvObject::selectPreparedSection(int id, int section) {
+    return seekPrepared(id, section, std::nullopt);
+}
+
+int MpvObject::seekPrepared(int id, int section, std::optional<double> requestedPosition) {
+    auto &deck = *m_deck;
+    if (deck.stage != SecondDeck::Ready || deck.id != id || !deck.seekable
+        || section < -1 || section >= deck.data.m_sections.size())
+        return 0;
+    const auto [from, to] = preparedRange(deck.data, section, deck.mediaDuration);
+    const double position = requestedPosition.value_or(from);
+    if (!std::isfinite(position) || position < from || position >= to)
+        return 0;
+    if (position == deck.start && section == deck.section)
+        return id;
+
+    // Keep the paused player and its selected tracks. A new token invalidates
+    // any queued Take and forces the nodes to acknowledge the new start frame.
+    deckTick();
+    if (deck.stage != SecondDeck::Ready || deck.id != id)
+        return 0;
+    const auto result = mpv::qt::command(deck.handle, QStringList{
+        QStringLiteral("seek"), QString::number(position, 'f', 6), QStringLiteral("absolute+exact")});
+    if (mpv::qt::is_error(result))
+        return 0;
+    deck.seekFromId = id;
+    ++deck.id;
+    deck.section = section;
+    deck.rangeStart = from;
+    deck.rangeEnd = std::isfinite(to) ? to : 0.;
+    deck.start = position;
+    deck.restarted = false;
+    deck.stage = SecondDeck::Loading;
+    {
+        std::lock_guard lock(m_renderMutex);
+        deck.rendered = false;
+        deck.size = {};
+    }
+    deck.clock.restart();
+    deck.timer.start(16);
+    Q_EMIT standbyChanged();
+    return deck.id;
+}
+
+bool MpvObject::discardVideo(int id) {
+    if (id <= 0 || id != m_deck->id || m_deck->stage == SecondDeck::Fading || m_deck->stage == SecondDeck::Idle)
+        return false;
+    resetDeck();
+    return true;
+}
+
+void MpvObject::resetDeck(bool failed) {
+    auto &deck = *m_deck;
+    if (deck.stage == SecondDeck::Idle)
+        return;
+    deck.timer.stop();
+    if (deck.stage == SecondDeck::Fading)
+        setProperty(QStringLiteral("volume"), deck.volume);
+    {
+        std::lock_guard lock(m_renderMutex);
+        deck.progress = 1.f;
+        deck.size = {};
+        deck.rendered = false;
+    }
+    {
+        auto &sync = SyncHelper::instance();
+        std::lock_guard lock(sync.stateMutex);
+        // Preserve the promotion token until encode() has sent the load, even
+        // when a very short transition finishes between two cluster frames.
+        const int pending = sync.variables.loadFile ? sync.mix.takeId : 0;
+        sync.mix = {};
+        sync.mix.takeId = pending;
+    }
+    mpv::qt::set_property(deck.handle, QStringLiteral("volume"), 0);
+    mpv::qt::command(deck.handle, QStringList{QStringLiteral("stop")});
+    // Log what is queued now, such as the error behind a failed load. Callers
+    // return right after this, so no event the caller still waits for is lost.
+    drainStandbyEvents(deck.handle);
+    deck.stage = failed ? SecondDeck::Failed : SecondDeck::Idle;
+    if (!failed) {
+        deck.index = -1;
+        deck.section = -1;
+        deck.item.clear();
+        Q_EMIT preparedSectionsChanged();
+    }
+    mpvRedraw(this);
+    Q_EMIT standbyChanged();
+}
+
+void MpvObject::deckTick() {
+    auto &deck = *m_deck;
+    auto &sync = SyncHelper::instance();
+    if (deck.stage == SecondDeck::Fading) {
+        const float t = std::min(1.f, float(deck.clock.elapsed()) / deck.duration);
+        // mpv's volume control is cubic. Ramp actual gain, keeping the operator's
+        // volume (and the volume seen by other layers) independent of the mix.
+        mpv::qt::set_property(deck.handle, QStringLiteral("volume"), deck.volume * std::cbrt(1. - t));
+        setProperty(QStringLiteral("volume"), deck.volume * std::cbrt(double(t)));
+        {
+            std::lock_guard lock(m_renderMutex);
+            deck.progress = t;
+        }
+        {
+            std::lock_guard lock(sync.stateMutex);
+            sync.mix.progress = t;
+        }
+        mpvRedraw(this); // also dissolve when both players are paused
+        drainStandbyEvents(deck.handle); // the outgoing player's messages
+        if (t >= 1.f)
+            resetDeck();
+        return;
+    }
+    if (deck.stage != SecondDeck::Loading && deck.stage != SecondDeck::Ready)
+        return;
+    if (!deck.item || m_playlistModel->getItem(deck.index) != deck.item || deck.item->mediaFile() != deck.data.mediaFile()) {
+        resetDeck();
+        return;
+    }
+    if (deck.stage == SecondDeck::Loading && deck.clock.elapsed() > 30000) {
+        resetDeck(true);
+        return;
+    }
+
+    bool rendered, initFailed;
+    {
+        std::lock_guard lock(m_renderMutex);
+        initFailed = deck.initFailed;
+        if (!initFailed && !deck.gl)
+            return;
+        rendered = deck.rendered;
+    }
+    if (initFailed) {
+        resetDeck(true);
+        return;
+    }
+    if (deck.entry < 0) {
+        for (auto key : {"audio-device", "ao", "audio-file-auto", "alang", "slang", "sub-auto",
+                         "hwdec", "speed", "contrast", "brightness", "gamma", "saturation",
+                         "screenshot-template", "screenshot-format"}) {
+            const QString name = QString::fromLatin1(key);
+            const QVariant value = getProperty(name);
+            if (!mpv::qt::is_error(value))
+                mpv::qt::set_property(deck.handle, name, value);
+        }
+        mpv_set_property_string(deck.handle, "pause", "yes");
+        mpv_set_property_string(deck.handle, "mute", "yes");
+        mpv_set_property_string(deck.handle, "volume", "0");
+        mpv_set_property_string(deck.handle, "volume-max", "100");
+        mpv_set_property_string(deck.handle, "keep-open", "yes");
+        mpv_set_property_string(deck.handle, "loop-file", "no");
+        mpv_set_property_string(deck.handle, "ab-loop-a", "no");
+        mpv_set_property_string(deck.handle, "ab-loop-b", "no");
+        mpv_set_property_string(deck.handle, "aid", "auto");
+        if (deck.audio >= 0)
+            mpv::qt::set_property(deck.handle, QStringLiteral("aid"), deck.audio + 1);
+        drainStandbyEvents(deck.handle);
+        const auto result = mpv::qt::command(deck.handle, mediaCommand(deck.data, QStringLiteral("replace"), deck.start));
+        if (mpv::qt::is_error(result)) {
+            resetDeck(true);
+            return;
+        }
+        // Match START_FILE by playlist entry so a superseded load cannot become ready.
+        deck.entry = result.toMap().value(QStringLiteral("playlist_entry_id"), 0).toLongLong();
+    }
+
+    for (;;) {
+        const auto *event = mpv_wait_event(deck.handle, 0);
+        if (event->event_id == MPV_EVENT_NONE)
+            break;
+        if (event->event_id == MPV_EVENT_LOG_MESSAGE) {
+            logMpvMessage(event, StandbyLogPrefix);
+        } else if (event->event_id == MPV_EVENT_START_FILE) {
+            deck.started = !deck.entry || static_cast<mpv_event_start_file *>(event->data)->playlist_entry_id == deck.entry;
+        } else if (deck.started && event->event_id == MPV_EVENT_END_FILE) {
+            resetDeck(true);
+            return;
+        } else if (deck.started && !deck.restarted && event->event_id == MPV_EVENT_PLAYBACK_RESTART) {
+            const auto read = [&](const char *key) {
+                return mpv::qt::get_property(deck.handle, QString::fromLatin1(key));
+            };
+            const QSize size(read("width").toInt(), read("height").toInt());
+            deck.mediaDuration = read("duration").toDouble();
+            if (size.isEmpty() || (deck.audio >= 0 && read("aid").toInt() != deck.audio + 1)
+                || (deck.mediaDuration > 0 && deck.start >= deck.mediaDuration)) {
+                resetDeck(true);
+                return;
+            }
+            const auto [from, to] = preparedRange(deck.data, deck.section, deck.mediaDuration);
+            deck.rangeStart = from;
+            deck.rangeEnd = std::isfinite(to) ? to : 0.;
+            deck.seekable = read("seekable").toBool() && deck.rangeEnd > deck.rangeStart;
+            deck.restarted = true;
+            {
+                std::lock_guard lock(m_renderMutex);
+                deck.size = size;
+            }
+            mpvRedraw(this);
+            Q_EMIT standbyChanged();
+            cplay::sync::MainVideoMix next;
+            next.prepareId = deck.id;
+            next.seekFromId = deck.seekFromId;
+            next.position = deck.start;
+            next.audioId = read("aid").toInt();
+            if (read("current-tracks/audio/external").toBool())
+                next.audioTrackFile = QFileInfo(read("current-tracks/audio/external-filename").toString()).fileName().toStdString();
+            deck.lastPublish = deck.clock.elapsed();
+            nodeMainVideoFiles(deck.data.mediaFile(), next.loadedFile, next.nodeMediaMap);
+            next.dirty = true;
+            std::lock_guard lock(sync.stateMutex);
+            next.takeId = sync.mix.takeId;
+            sync.mix = std::move(next);
+        }
+    }
+
+    if (!rendered)
+        return;
+    using Progress = MpvLayer::LoadProgress;
+    const auto progress = sync.variables.syncOn ? NodeLoaderVerifier::instance().standbyProgress(deck.id) : Progress::Ready;
+    if (progress == Progress::Loading && deck.clock.elapsed() - deck.lastPublish >= 1000) {
+        // A node may join after the initial packet. Already prepared nodes
+        // ignore the repeated id, so they keep their decoded frame.
+        std::lock_guard lock(sync.stateMutex);
+        sync.mix.dirty = true;
+        deck.lastPublish = deck.clock.elapsed();
+    }
+    if (progress == Progress::Failed) {
+        resetDeck(true);
+    } else if (progress == Progress::Ready && deck.stage != SecondDeck::Ready) {
+        deck.stage = SecondDeck::Ready;
+        deck.timer.setInterval(250);
+        // Its audio output is open now: give it the live player's JACK routing.
+        cplay::audio::mirrorJackConnections(deck.liveJackName, deck.jackName);
+        Q_EMIT standbyChanged();
+    } else if (progress == Progress::Loading && deck.stage == SecondDeck::Ready) {
+        deck.stage = SecondDeck::Loading;
+        deck.clock.restart();
+        deck.lastPublish = 0;
+        Q_EMIT standbyChanged();
+    }
+}
+
+bool MpvObject::takeVideo(int id, int play) {
+    auto &deck = *m_deck;
+    auto &sync = SyncHelper::instance();
+    if (deck.stage != SecondDeck::Ready || id != deck.id || play < -1 || play > 1)
+        return false;
+    deckTick();
+    if (deck.stage != SecondDeck::Ready)
+        return false;
+
+    cancelFadeToHere();
+    // Again, for routing changed since Ready. The incoming player starts silent.
+    cplay::audio::mirrorJackConnections(deck.liveJackName, deck.jackName);
+    std::swap(deck.liveJackName, deck.jackName);
+    deck.volume = volume();
+    const bool muted = getProperty(QStringLiteral("mute")).toBool();
+    const bool startPlaying = play < 0 ? autoPlay() : play == 1;
+    deck.duration = std::max(1, int(PlaybackSettings::fadeDuration()));
+    deck.stage = SecondDeck::Fading;
+    m_playWhenNodesReady = false;
+    mpv_set_wakeup_callback(mpv, nullptr, nullptr);
+    // Keep the swap and placement updates in the same rendered frame.
+    std::lock_guard renderLock(m_renderMutex);
+    {
+        std::swap(mpv, deck.handle);
+        std::swap(mpv_gl, deck.gl);
+        std::swap(mpv_fbo, deck.fbo);
+        std::swap(m_mpvFences, deck.fences);
+        m_videoWidth = deck.size.width();
+        m_videoHeight = deck.size.height();
+        m_pendingVideoWidth = m_pendingVideoHeight = 0;
+        deck.progress = deck.fbo && m_fboReady ? 0.f : 1.f;
+        m_fboReady = true;
+    }
+    // Nodes already acknowledged the standby. Publish the entire promotion
+    // without starting another load barrier or seeking the prepared decoder.
+    const int loadId = NodeLoaderVerifier::instance().beginMainVideoLoad(false);
+    const double startPosition = position();
+    const int track = audioId();
+    sync.updateMpv([&](auto& v) {
+        sync.mix.prepareId = 0;
+        sync.mix.takeId = id;
+        sync.mix.progress = deck.progress;
+        sync.mix.dirty = false;
+        v.loadedFile = sync.mix.loadedFile;
+        v.nodeMediaMap = sync.mix.nodeMediaMap;
+        v.overlayFile = deck.data.separateOverlayFile().toStdString();
+        v.overlayFileDirty = true;
+        v.loadFileId = loadId;
+        v.loadFile = true;
+        v.multiVideoEnabled = false;
+        v.multiVideoConfigDirty = false;
+        v.timePosition = startPosition;
+        v.timeDirty = false;
+        v.paused = !startPlaying;
+        v.audioId = track;
+        v.audioTrackFile = sync.mix.audioTrackFile;
+        v.eqDirty = v.speedDirty = true;
+        if (v.subtitleText)
+            static_cast<TextLayer *>(v.subtitleText)->setText("");
+    });
+    m_eofHandled = false;
+    m_startTime = deck.data.useListFileStartTime() ? deck.data.listFileStartTime() : -1;
+    m_endTime = deck.data.useListFileEndTime() ? deck.data.listFileEndTime() : -1;
+    if (deck.data.useListStereoMode())
+        deck.data.m_stereoVideo = deck.data.listStereoMode();
+    if (deck.data.useListGridMode())
+        deck.data.m_gridToMapOn = deck.data.listGridMode();
+    applyItem(deck.data, true);
+    m_playlistModel->setPlayingVideo(deck.index);
+    m_playSectionsModel->updateCurrentEditItem(*deck.item);
+    if (deck.item->guessGridModeOnLoad() && !deck.data.useListGridMode()
+        && PresentationSettings::guessGridModeOnDragAndDrop()) {
+        m_gridGuessPlaylistItem = deck.item;
+        applyGuessedGridMode();
+    }
+    m_playSectionsModel->setCurrentEditItemIsEdited(false);
+    setLoadedAsCurrentEditItem();
+    Q_EMIT playSectionsModelChanged();
+    setProperty(QStringLiteral("mute"), muted);
+    mpv_set_wakeup_callback(mpv, MpvObject::mpvEvents, this);
+    Q_EMIT mediaTitleChanged();
+    Q_EMIT durationChanged();
+    Q_EMIT remainingChanged();
+    Q_EMIT planeChanged();
+    Q_EMIT positionChanged();
+    Q_EMIT audioIdChanged();
+    Q_EMIT fileLoaded();
+    applySection(deck.section, false);
+    setPause(!startPlaying);
+    deck.clock.start();
+    deck.timer.start(16);
+    Q_EMIT standbyChanged();
+    if (deck.progress == 1.f)
+        resetDeck();
+    else
+        mpvRedraw(this);
+    return true;
+}
+
 void MpvObject::loadSection(int playSectionsIndex) {
+    applySection(playSectionsIndex, true);
+}
+
+void MpvObject::applySection(int playSectionsIndex, bool seek) {
     if (m_playSectionsModel->currentEditItem()) {
         m_currentSectionsIndex = -1; // Disabling current section first
 
@@ -1783,7 +2397,8 @@ void MpvObject::loadSection(int playSectionsIndex) {
         }
 
         m_currentSection = m_playSectionsModel->currentEditItem()->getSection(playSectionsIndex);
-        setPosition(m_currentSection.startTime);
+        if (seek)
+            setPosition(m_currentSection.startTime);
         if (m_currentSection.eosMode == 4) {
             SyncHelper::instance().updateMpv([&](auto& v) {
                 v.loopTimeA = m_currentSection.startTime;
@@ -1884,55 +2499,22 @@ void MpvObject::loadItem(int playListIndex, bool updateLastPlayedFile) {
 }
 
 void MpvObject::loadItem(PlayListItemData itemData, bool updateLastPlayedFile, QString flag) {
+    resetDeck();
+    setAudioId(-1);
+    command(mediaCommand(itemData, flag), true);
+    syncMainVideoLoad(itemData.mediaFile(), itemData.separateOverlayFile());
+    applyItem(itemData, updateLastPlayedFile);
+}
+
+void MpvObject::applyItem(const PlayListItemData& itemData, bool updateLastPlayedFile) {
     m_layoutRememberFile.clear();
     try {
         m_guessGridModeOnVideoReconfig = false;
         m_gridGuessPlaylistItem.clear();
-        setAudioId(-1);
-
-        // Apply list audio file override if enabled
-        QString audioFile = (itemData.useListAudioFile() && !itemData.listAudioFile().isEmpty())
-            ? itemData.listAudioFile()
-            : itemData.separateAudioFile();
-
-        QStringList optionsList;
-
-        if (itemData.separateOverlayFile() != QStringLiteral("")) {
-            optionsList << QStringLiteral("external-file=") + itemData.separateOverlayFile();
-        }
-
-        if (!audioFile.isEmpty()) {
-            optionsList << QStringLiteral("audio-file=") + audioFile;
-        }
-
-        if (itemData.mediaTitle() != QStringLiteral("")) {
-            optionsList << QStringLiteral("force-media-title=") + itemData.mediaTitle();
-        }
-
-        QString options = QStringLiteral("");
-        if (optionsList.size() > 0) {
-            options = optionsList.join(QStringLiteral(","));
-        }
-
         m_loadedFileStructure = itemData.filePath();
-        QStringList newCommand = QStringList() << QStringLiteral("loadfile") << itemData.mediaFile() << flag;
-
-#if MPV_CLIENT_API_VERSION >= MPV_MAKE_VERSION(2, 3)
-        newCommand << QStringLiteral("0");
-#endif
-        newCommand << options;
-
-        if (!SyncHelper::instance().configuration.logFile.empty()
-            || !SyncHelper::instance().configuration.logLevel.empty()) {
-            qInfo() << newCommand;
-        }
-
         m_currentSectionsIndex = -1;
-
-        command(newCommand, true);
-
-        syncMainVideoLoad(itemData.mediaFile(), itemData.separateOverlayFile());
-        m_separateAudioFile = audioFile;
+        m_separateAudioFile = itemData.useListAudioFile() && !itemData.listAudioFile().isEmpty()
+            ? itemData.listAudioFile() : itemData.separateAudioFile();
 
         if (itemData.gridToMapOn() >= 0)
             setGridToMapOn(itemData.gridToMapOn());
@@ -2202,16 +2784,25 @@ void MpvObject::setLoggingEnabled(bool enabled) {
 // Applies the general logging state: which MPV log messages are forwarded to the application
 // logger and at what level the application logger reports. While enabled, all logged messages
 // (debug level) are also appended to data/log/cplay_general.log; disabling stops writing there.
+// Both main players log at the same level, so the one on air after a Take keeps logging.
+void MpvObject::requestLogMessages(const std::string &level) {
+    m_mpvLogLevel = level;
+    if (mpv)
+        mpv_request_log_messages(mpv, level.c_str());
+    if (m_deck->handle)
+        mpv_request_log_messages(m_deck->handle, level.c_str());
+}
+
 void MpvObject::applyGeneralLogging() {
     if (!mpv)
         return;
     if (m_loggingEnabled) {
-        mpv_request_log_messages(mpv, "debug");
+        requestLogMessages("debug");
         sgct::Log::instance().setNotifyLevel(sgct::Log::Level::Debug);
         if (m_generalLogFileId < 0)
             m_generalLogFileId = LogFileWriter::open(QStringLiteral("./data/log/cplay_general.log").toStdString());
     } else {
-        mpv_request_log_messages(mpv, "error");
+        requestLogMessages("error");
         sgct::Log::instance().setNotifyLevel(sgct::Log::Level::Error);
         if (m_generalLogFileId >= 0) {
             LogFileWriter::close(m_generalLogFileId);
@@ -2355,25 +2946,7 @@ void MpvObject::eventHandler() {
         }
         switch (event->event_id) {
         case MPV_EVENT_LOG_MESSAGE: {
-            mpv_event_log_message* message = (mpv_event_log_message*)event->data;
-            if (message->log_level == mpv_log_level::MPV_LOG_LEVEL_FATAL) {
-                sgct::Log::Error(std::format("FATAL: {}", message->text));
-            }
-            else if (message->log_level == mpv_log_level::MPV_LOG_LEVEL_ERROR) {
-                sgct::Log::Error(message->text);
-            }
-            else if (message->log_level == mpv_log_level::MPV_LOG_LEVEL_WARN) {
-                sgct::Log::Warning(message->text);
-            }
-            else if (message->log_level == mpv_log_level::MPV_LOG_LEVEL_INFO) {
-                sgct::Log::Info(message->text);
-            }
-            else if (message->log_level == mpv_log_level::MPV_LOG_LEVEL_V) {
-                sgct::Log::Info(message->text);
-            }
-            else if (message->log_level == mpv_log_level::MPV_LOG_LEVEL_DEBUG) {
-                sgct::Log::Debug(message->text);
-            }
+            logMpvMessage(event);
             break;
         }
         case MPV_EVENT_START_FILE: {
@@ -2457,7 +3030,7 @@ void MpvObject::eventHandler() {
                     Q_EMIT durationChanged();
                 }
             } else if (strcmp(prop->name, "volume") == 0) {
-                if (prop->format == MPV_FORMAT_INT64 && prop->data) {
+                if (m_deck->stage != SecondDeck::Fading && prop->format == MPV_FORMAT_INT64 && prop->data) {
                     int64_t volumeLevel64 = *reinterpret_cast<int64_t*>(prop->data);
                     int volumeLevel = static_cast<int>(std::max<int64_t>(0, std::min<int64_t>(volumeLevel64, 100)));
                     Q_EMIT volumeChanged();
@@ -2788,6 +3361,8 @@ void MpvObject::onFrameSwapped() {
     if (!mpv || !mpv_gl)
         return;
     mpv_render_context_report_swap(mpv_gl);
+    if (m_deck->gl && m_deck->progress < 1.f)
+        mpv_render_context_report_swap(m_deck->gl);
 
     // Also report for all attached MpvView instances. mpv_views is mutated on
     // the GUI thread (addView/removeView), so iterate under the same lock.
@@ -3124,6 +3699,11 @@ void MpvObject::addView(MpvView* view) {
     // take the same lock. Without this the render thread can observe a
     // half-resized vector and dereference a dangling mpv_views[0].
     std::lock_guard<std::recursive_mutex> lock(m_renderMutex);
+    if (view->m_link->preview) {
+        m_deck->previews.push_back(view);
+        connect(this, &MpvObject::standbyChanged, view, &MpvView::update);
+        return;
+    }
     mpv_views.push_back(view);
     std::sort(mpv_views.begin(), mpv_views.end());
     mpv_views.erase(std::unique(mpv_views.begin(), mpv_views.end()), mpv_views.end());
@@ -3131,6 +3711,11 @@ void MpvObject::addView(MpvView* view) {
 
 void MpvObject::removeView(MpvView* view) {
     std::lock_guard<std::recursive_mutex> lock(m_renderMutex);
+    if (view->m_link->preview) {
+        disconnect(this, &MpvObject::standbyChanged, view, &MpvView::update);
+        std::erase(m_deck->previews, view);
+        return;
+    }
     auto it = std::find(mpv_views.begin(), mpv_views.end(), view);
     if (it != mpv_views.end()) {
         mpv_views.erase(it);
@@ -3171,9 +3756,13 @@ void MpvObject::mpvRedraw(void* ctx) {
 }
 
 MpvView::MpvView(QQuickItem* parent)
+    : MpvView(parent, false) {}
+
+MpvView::MpvView(QQuickItem* parent, bool preview)
     : QQuickFramebufferObject(parent), fbo(nullptr), obj(nullptr), m_renderingPriority(1000),
     m_link(std::make_shared<MpvViewLink>()) {
     m_link->view = this;
+    m_link->preview = preview;
 }
 
 MpvView::~MpvView() {
@@ -3232,6 +3821,11 @@ MpvRenderer::~MpvRenderer() {
     // is the right place to release the NDI output GPU resources.
     std::lock_guard<std::mutex> linkLock(m_link->mutex);
     MpvView* view = m_link->view; // null when the item is already gone
+    if (m_link->preview) {
+        if (view)
+            view->fbo = nullptr;
+        return;
+    }
     bool isPrimaryView = true;
     if (view && view->obj) {
         std::lock_guard<std::recursive_mutex> lock(view->obj->m_renderMutex);
@@ -3254,11 +3848,33 @@ MpvRenderer::~MpvRenderer() {
 void MpvRenderer::render() {
     std::lock_guard<std::mutex> linkLock(m_link->mutex);
     MpvView* view = m_link->view;
-    if (!view || !view->obj || !view->obj->mpv_gl) {
+    if (!view || !view->obj) {
         return;
     }
 
     std::lock_guard<std::recursive_mutex> lock(view->obj->m_renderMutex);
+    if (m_link->preview) {
+        // Sample only the already rendered standby texture. The live player's
+        // renderer owns decoding, frame swaps, NDI and movie preview output.
+        const auto &deck = *view->obj->m_deck;
+        auto *gl = QOpenGLContext::currentContext()->extraFunctions();
+        gl->glDisable(GL_SCISSOR_TEST);
+        gl->glDisable(GL_BLEND);
+        gl->glDisable(GL_DEPTH_TEST);
+        gl->glClearColor(0, 0, 0, 1);
+        gl->glClear(GL_COLOR_BUFFER_BIT);
+        if (deck.rendered && deck.fbo && deck.progress == 1.f && (m_blitter.isCreated() || m_blitter.create())) {
+            const QSize area = framebufferObject()->size();
+            const QSize size = deck.fbo->size().scaled(area, Qt::KeepAspectRatio);
+            gl->glViewport((area.width() - size.width()) / 2, (area.height() - size.height()) / 2,
+                           size.width(), size.height());
+            m_blitter.bind();
+            m_blitter.blit(deck.fbo->texture(), QMatrix4x4(), QOpenGLTextureBlitter::OriginBottomLeft);
+            m_blitter.release();
+        }
+        QQuickOpenGLUtils::resetOpenGLState();
+        return;
+    }
     if (!view->obj->mpv_gl)
         return;
 
@@ -3303,8 +3919,11 @@ void MpvRenderer::render() {
     mpfbo.h = renderTarget->height();
     mpfbo.internal_format = 0;
 
+    // During a dissolve the mix clock drives redraws, including between video frames.
+    int block = view->obj->m_deck->progress >= 1.f;
     mpv_render_param params[] = {
         {MPV_RENDER_PARAM_OPENGL_FBO, &mpfbo},
+        {MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, &block},
         {MPV_RENDER_PARAM_INVALID, nullptr}
     };
     {
@@ -3312,6 +3931,7 @@ void MpvRenderer::render() {
         mpv_render_context_render(view->obj->mpv_gl, params);
     }
 
+    view->obj->renderSecondDeck(renderTarget, m_blitter);
     view->obj->m_fboReady = (view->obj->mpv_fbo != nullptr);
 
     // Blit the shared mpv_fbo into every visible view's own FBO,
@@ -3394,33 +4014,98 @@ void MpvRenderer::render() {
 #endif
 }
 
+bool MpvObject::createRenderContext(mpv_handle *handle, mpv_render_context **context, MpvGlSync::FenceTracker &fences) {
+    // On libmpv versions that leak their vsync fences, the GL lookup is wrapped so C-Play
+    // can delete them (see utils/mpvglsync.h); otherwise mpv gets get_proc_address_mpv unchanged.
+    MpvGlSync::InitContext glInit{get_proc_address_mpv, nullptr};
+    mpv_opengl_init_params gl_init_params[1] = { MpvGlSync::initParams(fences, glInit) };
+    const char* renderApiType = MPV_RENDER_API_TYPE_OPENGL;
+#ifdef MPV_RENDER_API_TYPE_OPENGL_NEXT
+    // Command-line override takes priority, then fall back to PlaybackSettings
+    if (commandLineApiOverride()) {
+        if (commandLineApiType() == 1) {
+            renderApiType = MPV_RENDER_API_TYPE_OPENGL_NEXT;
+        }
+    } else if (PlaybackSettings::renderApiType() == 1) {
+        renderApiType = MPV_RENDER_API_TYPE_OPENGL_NEXT;
+    }
+#endif
+    mpv_render_param params[]{
+        {MPV_RENDER_PARAM_API_TYPE, const_cast<char*>(renderApiType)},
+        {MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, &gl_init_params},
+        {MPV_RENDER_PARAM_INVALID, nullptr} };
+
+    return mpv_render_context_create(context, handle, params) >= 0;
+}
+
+// Called with m_renderMutex held, before the views, NDI and Live preview read the
+// shared texture. Render the outgoing movie on every frame, even when Live is paused.
+void MpvObject::renderSecondDeck(QOpenGLFramebufferObject *target, QOpenGLTextureBlitter &blitter) {
+    auto &deck = *m_deck;
+    if (!deck.handle || deck.initFailed)
+        return;
+    if (!blitter.isCreated() && !blitter.create()) {
+        deck.initFailed = true;
+        return;
+    }
+    if (!deck.gl) {
+        if (!createRenderContext(deck.handle, &deck.gl, deck.fences)) {
+            deck.initFailed = true;
+            return;
+        }
+        mpv_render_context_set_update_callback(deck.gl, MpvObject::mpvRedraw, this);
+    }
+    const bool fading = deck.progress < 1.f;
+    if (!fading) {
+        if (deck.size.isEmpty()) {
+            delete deck.fbo;
+            deck.fbo = nullptr;
+            return;
+        }
+        if (deck.rendered)
+            return;
+        if (!deck.fbo || deck.fbo->size() != deck.size) {
+            delete deck.fbo;
+            deck.fbo = new QOpenGLFramebufferObject(deck.size);
+        }
+    }
+    if (!deck.fbo || !deck.fbo->isValid())
+        return;
+    mpv_opengl_fbo dest{int(deck.fbo->handle()), deck.fbo->width(), deck.fbo->height(), 0};
+    int block = 0;
+    mpv_render_param params[]{
+        {MPV_RENDER_PARAM_OPENGL_FBO, &dest},
+        {MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, &block},
+        {MPV_RENDER_PARAM_INVALID, nullptr}};
+    {
+        MpvGlSync::RenderScope scope(deck.fences);
+        deck.rendered = mpv_render_context_render(deck.gl, params) >= 0;
+    }
+    if (!fading)
+        return;
+
+    target->bind();
+    auto *gl = QOpenGLContext::currentContext()->extraFunctions();
+    gl->glViewport(0, 0, target->width(), target->height());
+    gl->glDisable(GL_DEPTH_TEST);
+    gl->glDisable(GL_SCISSOR_TEST);
+    gl->glEnable(GL_BLEND);
+    gl->glBlendColor(0, 0, 0, deck.progress);
+    gl->glBlendFunc(GL_ONE_MINUS_CONSTANT_ALPHA, GL_CONSTANT_ALPHA);
+    blitter.bind();
+    blitter.blit(deck.fbo->texture(), QMatrix4x4(), QOpenGLTextureBlitter::OriginBottomLeft);
+    blitter.release();
+    target->release();
+    QQuickOpenGLUtils::resetOpenGLState();
+}
+
 QOpenGLFramebufferObject* MpvRenderer::createFramebufferObject(const QSize& size) {
     std::lock_guard<std::mutex> linkLock(m_link->mutex);
     MpvView* view = m_link->view;
-    if (view && view->obj) {
+    if (view && view->obj && !m_link->preview) {
         if (!view->obj->mpv_gl) {
-            // On libmpv versions that leak their vsync fences, the GL lookup is wrapped so C-Play
-            // can delete them (see utils/mpvglsync.h); otherwise mpv gets get_proc_address_mpv unchanged.
-            MpvGlSync::InitContext glInit{get_proc_address_mpv, nullptr};
-            mpv_opengl_init_params gl_init_params[1] = { MpvGlSync::initParams(view->obj->m_mpvFences, glInit) };
-            const char* renderApiType = MPV_RENDER_API_TYPE_OPENGL;
-#ifdef MPV_RENDER_API_TYPE_OPENGL_NEXT
-            // Command-line override takes priority, then fall back to PlaybackSettings
-            if (view->obj->commandLineApiOverride()) {
-                if (view->obj->commandLineApiType() == 1) {
-                    renderApiType = MPV_RENDER_API_TYPE_OPENGL_NEXT;
-                }
-            } else if (PlaybackSettings::renderApiType() == 1) {
-                renderApiType = MPV_RENDER_API_TYPE_OPENGL_NEXT;
-            }
-#endif
-            mpv_render_param params[]{
-                {MPV_RENDER_PARAM_API_TYPE, const_cast<char*>(renderApiType)},
-                {MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, &gl_init_params},
-                {MPV_RENDER_PARAM_INVALID, nullptr} };
-
-                if (mpv_render_context_create(&view->obj->mpv_gl, view->obj->mpv, params) < 0)
-                    throw std::runtime_error("failed to initialize mpv GL context");
+            if (!view->obj->createRenderContext(view->obj->mpv, &view->obj->mpv_gl, view->obj->m_mpvFences))
+                throw std::runtime_error("failed to initialize mpv GL context");
             {
                 std::lock_guard<std::recursive_mutex> lock(view->obj->m_renderMutex);
                 view->obj->m_contextView = view;

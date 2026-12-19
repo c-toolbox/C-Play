@@ -8,7 +8,7 @@ set(CPLAY_VERSION_MAJOR 2)
 set(CPLAY_VERSION_MINOR 5)
 set(CPLAY_VERSION_PATCH 0)
 set(CPLAY_VERSION_PR_NAME "Beta")
-set(CPLAY_VERSION_PR_VERS 2)
+set(CPLAY_VERSION_PR_VERS 3)
 
 qt_add_executable(${TARGET_NAME})
 set_compile_options(${TARGET_NAME})
@@ -59,6 +59,8 @@ set(SOURCE_FILES
     audio/audiomixer.h
     audio/jackaudioinput.cpp
     audio/jackaudioinput.h
+    audio/jackroutemirror.cpp
+    audio/jackroutemirror.h
     audio/portaudiolock.h
     audio/sharedaudiooutput.cpp
     audio/sharedaudiooutput.h
@@ -154,6 +156,7 @@ set(SOURCE_FILES
     utils/domegrid.cpp
     utils/domegrid.h
     utils/synctestpattern.cpp
+    utils/mainvideomix.h
     utils/syncframe.h
     utils/syncrequest.h
     utils/synctestpattern.h
@@ -516,6 +519,7 @@ set(QML_SRC_FILES
     qml/qt6/MpvVideo.qml
     qml/qt6/Osd.qml
     qml/qt6/PlayList.qml
+    qml/qt6/PreparedVideo.qml
     qml/qt6/PlayListItemCompact.qml
     qml/qt6/VolumeSlider.qml
     qml/qt6/SlideVolumeParameter.qml

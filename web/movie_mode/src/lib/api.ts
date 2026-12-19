@@ -55,6 +55,14 @@ export interface MovieState {
   /** Section playing in the loaded file, -1 when none is. */
   section: number;
   autoPlay: boolean;
+  standby?: {
+    state: 'idle' | 'loading' | 'ready' | 'fading' | 'failed';
+    id: number;
+    index: number;
+    section: number;
+    position: number;
+    duration: number;
+  };
   loaded: LoadedFile | null;
   items: MovieItem[];
 }
@@ -164,6 +172,13 @@ export const api = {
     if (!response.ok) throw new ApiError(response.statusText, response.status);
     return (await response.json()) as EventsResponse;
   },
+  prepare: async (cue: CueRequest) => {
+    const { index = -1, section = -2, position = -1, audio = -1 } = cue;
+    const response = await post('/movie_prepare', { index, section, position, audio });
+    return (await response.json() as { id: number }).id;
+  },
+  take: (id: number, play?: boolean) => post('/movie_take', { id, play: play === undefined ? -1 : Number(play) }),
+  discard: (id: number) => post('/movie_discard', { id }),
   cue: (cue: CueRequest) => {
     const params: Record<string, number> = {};
     if (cue.index !== undefined) params.index = cue.index;

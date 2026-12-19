@@ -10,12 +10,13 @@ It has two modes:
 
 - **Live**: the view follows C-Play, and every action goes to C-Play at once: clicking an item
   loads it, clicking a section or the timeline jumps there.
-- **Prepare**: C-Play no longer follows the view. Picking an item, a section or a time (timeline
-  or *Start at*) builds a cue in the view only, while the on air panel keeps showing what C-Play
-  plays (play/pause stays available). **Take → Live** (or the Live button) sends the cue to C-Play
-  in one command, which loads the item if needed and goes to the section and time once the file
-  is loaded, then plays, pauses or leaves it to C-Play (*Then*). Only what was changed is sent, so
-  going back to Live without changes does nothing. *Discard* starts the cue over from what is on air.
+- **Prepare** keeps the current video on air while you select a cue. With **Crossfade** enabled (the default), choosing another playlist video loads it paused and silent on the second main player. Choose the section, time or audio track before taking it. Each change updates the preparation.
+
+Wait for **Ready**, then click **Crossfade → Live** or press **Enter**. Choose **Play** to start the incoming movie as the fade begins, **Pause** to hold its first cued frame, or **As C-Play** to follow Auto Play. The picture and sound blend over C-Play’s fade duration. **Discard** releases the prepared item.
+
+The master and connected playback nodes share one standby selection across all controllers. A replacement, failure or timeout leaves the current video playing. Use **Retry** to prepare again. All nodes need the same build as the master.
+
+Switch off **Crossfade** for a direct take, including when using a multi-video composition. Changes within the current item still use the direct cue controls. The **Transition** button retains its separate fade-through-black sequence.
 
 The mode and the prepared cue are remembered on the device across reloads.
 
@@ -61,7 +62,7 @@ there; a browser without WebRTC says so in place of the pictures. There is no ot
 - **On air**: what the master plays, the video frame as mpv renders it (not the 3D view), at up to
   1280x720 and 25 frames per second.
 - **Cue** (prepare mode): the cued item at the cued time, or where the cue timeline is dragged over.
-  The master never loads it in its player: an ffmpeg process opens the file, seeks and sends that
+  An independent ffmpeg process opens the file, seeks and sends that
   one frame. **Run picture** plays on from the cue in real time instead, until the cue changes.
 
 C-Play encodes with `ffmpeg.exe` next to `C-Play.exe` (otherwise the one on the PATH), which needs
@@ -96,12 +97,15 @@ pnpm check        # svelte-check / TypeScript
 | Method | Path | |
 | --- | --- | --- |
 | GET | `/events?topics=movie,position,duration,pause,volume,audiotracks,playing_in_audiotracks,visibility,sync_image_volume_fade,main_video_load[&since=&wait=]` | Snapshot, then long polling |
-| GET | `/movie_state` | Playlist, sections of each item and of the loaded file, playing item and section |
+| GET | `/movie_state` | Playlist, sections of each item and of the loaded file, playing item and section. The `standby` object gives id, index, section (-1 for none), position, full video duration and state (`idle`, `loading`, `ready`, `failed` or `fading`) |
 | GET | `/position`, `/duration` | Seconds (polled when the event feed does not run) |
 | GET, POST | `/volume?level=0..100` | Current volume; POST sets it |
 | GET | `/audiotracks`, `/playing_in_audiotracks` | Loaded audio choices and selection (polled when the event feed does not run) |
 | POST | `/load_from_audiotracks?index=N` | Selects the loaded audio track/file at zero-based index N |
 | GET | `/movie_media?index=N` | `{tracks: [{index, id, text}], duration}`, the audio and seconds of item N, also when not loaded (422 when the file cannot be opened) |
+| POST | `/movie_prepare?index=N&section=S&position=T&audio=A` | Preloads playlist video N and returns `{id}`. Section and audio indices are zero-based. Use -1 for no section. An optional position in file seconds must fall within the selected section and playlist range. |
+| POST | `/movie_take?id=ID&play=0\|1` | Crossfades only if the matching preparation is ready. Omit play for Auto Play. A stale or unavailable preparation returns HTTP 409. |
+| POST | `/movie_discard?id=ID` | Releases the matching standby without changing playback. |
 | POST | `/movie_cue?index=N&section=S&position=T&audio=A&play=0\|1` | Loads item N unless loaded, then audio track A (zero-based), section S (-1 for none) and time T (seconds); left out parameters keep what C-Play has |
 | POST | `/play`, `/pause`, `/stop`, `/seek?time=±s` | Transport |
 | POST | `/fade_volume_down`, `/fade_volume_up` | Fades the sound (the picture follows when C-Play syncs them) |

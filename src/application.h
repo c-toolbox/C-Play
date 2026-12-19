@@ -10,6 +10,7 @@
 #define APPLICATION_H
 
 #include "renderthread.h"
+#include "utils/mainvideomix.h"
 #include <QMap>
 #include <QVariantList>
 #include <QVariantMap>
@@ -751,6 +752,9 @@ public:
         float fisheyeCropBottom = 0.f;
         float fisheyeCropTop = 0.f;
     };
+
+    // Publish a take with the main file and transport under stateMutex.
+    cplay::sync::MainVideoMix mix;
 
     struct ConfigurationVariables {
         std::string confAll;

@@ -91,9 +91,16 @@ MpvObject {
         rewindAfterFades.start();
     }
     onFileLoaded: {
+        if (root.standby.state === "fading") {
+            playItem.stop();
+            rewindAfterFades.stop();
+            autoPlayPending = false;
+            playAfterLoad = false;
+        }
         loadingIndicatorParent.visible = false;
         root.hostWindow.playerHeader.audioTracks = getProperty("track-list").filter(track => track["type"] === "audio");
-        root.pause = true;
+        if (root.standby.state !== "fading")
+            root.pause = true;
         // The delay starts only after the new cue is ready and the load has paused it.
         if (playAfterLoad && playlistModel.getPlayingVideo() >= 0)
             playItem.restart();
@@ -171,6 +178,10 @@ MpvObject {
     }
     onSetAudio: function(id) {
         setProperty("aid", id);
+    }
+    onStandbyChanged: {
+        if (standby.state === "failed")
+            root.hostWindow.displayOverlay.message(qsTr("Could not prepare playlist item %1").arg(standby.index + 1));
     }
 
     Timer {

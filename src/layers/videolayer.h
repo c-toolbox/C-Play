@@ -27,6 +27,7 @@ public:
     void cleanup();
     void update(bool updateRendering = true) override;
     void updateFrame();
+    void setBlockForTargetTime(bool block) { m_blockForTargetTime = block; }
     virtual bool ready() const;
 
     unsigned int textureInternalFormat() const override;
@@ -66,6 +67,7 @@ private:
     bool m_pingPongCreated = false;
     bool m_renderingToPingPong = false; // true => MPV renders to ping-pong FBO, display reads primary; false => vice-versa
     bool m_redrawNeeded = true; // The display buffer lacks the current frame, so render even without a new one
+    bool m_blockForTargetTime = true;
 
     // Reads of the buffers from other windows' contexts (LayerView), so mpv never renders into a
     // buffer that is still being sampled: a held buffer is skipped, and the GPU waits for the

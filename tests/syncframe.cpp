@@ -54,6 +54,69 @@ void testPublishing() {
     check(!request.consume(), "cleared update was still pending");
 }
 
+void testVideoMix() {
+    using namespace cplay::sync;
+    MainVideoMix master, node;
+    auto deliver = [&](bool newLoad = false) {
+        Bytes data;
+        writeVideoMix(data, master);
+        check(!master.dirty, "prepare payload was not consumed");
+        MainVideoMix frame;
+        unsigned int pos = 0;
+        check(readVideoMix(data, pos, frame) && pos == data.size(), "misaligned video mix");
+        node.receive(std::move(frame), newLoad);
+        return data;
+    };
+
+    master.prepareId = 8;
+    master.seekFromId = 7;
+    master.loadedFile = "movie.mp4";
+    master.nodeMediaMap = "{}";
+    master.audioTrackFile = "audio.wav";
+    master.audioId = 2;
+    master.position = 2.75;
+    master.dirty = true;
+    auto payload = deliver();
+    check(deliver().size() < payload.size(), "standby was resent without a change");
+    check(node.dirty && node.prepareId == 8 && node.seekFromId == 7 &&
+          node.loadedFile == master.loadedFile && node.nodeMediaMap == master.nodeMediaMap &&
+          node.position == 2.75 && node.audioId == 2 && node.audioTrackFile == master.audioTrackFile,
+          "ordinary frame erased the queued prepare");
+
+    master.prepareId = 0;
+    master.takeId = 8;
+    master.progress = 0.f;
+    deliver(true);
+    master.takeId = 0;
+    master.progress = .5f;
+    deliver();
+    check(!node.dirty && !node.prepareId && node.takeId == 8 && node.progress == .5f,
+          "fade sample lost the take or replayed a prepare");
+    master.progress = 1.f;
+    master.prepareId = 9;
+    master.dirty = true;
+    deliver();
+    check(node.takeId == 8 && node.dirty && node.prepareId == 9, "next prepare lost the previous take");
+    master.prepareId = 0;
+    deliver(true);
+    check(!node.takeId && !node.dirty, "regular load inherited an old take or prepare");
+
+    double position = 12.;
+    bool seek = true;
+    applyPosition(2.75, false, true, position, seek);
+    check(!seek && position == 2.75, "old seek carried over to a promoted video");
+    applyPosition(4., true, false, position, seek);
+    applyPosition(3., false, false, position, seek);
+    check(seek && position == 4., "post-take seek lost before draw");
+
+    while (!payload.empty()) {
+        payload.pop_back();
+        unsigned int pos = 0;
+        MainVideoMix incomplete;
+        check(!readVideoMix(payload, pos, incomplete), "accepted truncated prepare");
+    }
+}
+
 void testBatch() {
     auto& shared = sgct::SharedData::instance();
     const auto renderThread = std::this_thread::get_id();
@@ -123,6 +186,7 @@ void testBatch() {
 int main() {
     try {
         testPublishing();
+        testVideoMix();
         testBatch();
         sgct::SharedData::destroy();
     } catch (const std::exception& e) {

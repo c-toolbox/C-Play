@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "mainvideomix.h"
 #include <sgct/shareddata.h>
 #include <cstddef>
 #include <cstdint>
@@ -20,14 +21,62 @@ inline bool readCommand(const std::vector<std::byte>& data, unsigned int& pos, b
 }
 
 // An ordinary position sample can still be from before the master's async
-// seek. Keep the last explicit target until the player has applied it.
+// seek. Keep the last explicit target until the player has applied it or
+// a new file replaces the one that was being sought.
+inline void applyPosition(double sample, bool seek, bool newLoad,
+                          double& position, bool& pendingSeek) {
+    if (newLoad || seek || !pendingSeek) {
+        position = sample;
+        pendingSeek = seek;
+    }
+}
+
 inline void readPosition(const std::vector<std::byte>& data, unsigned int& pos,
                          double& position, bool& pendingSeek) {
     double sample = 0.0;
+    bool seek = false;
     sgct::deserializeObject(data, pos, sample);
-    const bool seek = readCommand(data, pos, pendingSeek);
-    if (seek || !pendingSeek)
-        position = sample;
+    sgct::deserializeObject(data, pos, seek);
+    applyPosition(sample, seek, false, position, pendingSeek);
+}
+
+inline void writeVideoMix(std::vector<std::byte>& data, MainVideoMix& mix) {
+    using sgct::serializeObject;
+    serializeObject(data, mix.prepareId);
+    serializeObject(data, mix.takeId);
+    serializeObject(data, mix.progress);
+    serializeObject(data, mix.dirty);
+    if (mix.dirty) {
+        serializeObject(data, mix.seekFromId);
+        serializeObject(data, mix.loadedFile);
+        serializeObject(data, mix.nodeMediaMap);
+        serializeObject(data, mix.position);
+        serializeObject(data, mix.audioId);
+        serializeObject(data, mix.audioTrackFile);
+        mix.dirty = false;
+    }
+}
+
+inline bool readVideoMix(const std::vector<std::byte>& data, unsigned int& pos, MainVideoMix& frame) {
+    auto read = [&](auto& value) {
+        if (pos > data.size() || sizeof(value) > data.size() - pos)
+            return false;
+        sgct::deserializeObject(data, pos, value);
+        return true;
+    };
+    auto readString = [&](std::string& value) {
+        uint32_t size = 0;
+        if (!read(size) || size > data.size() - pos)
+            return false;
+        value.assign(reinterpret_cast<const char*>(data.data() + pos), size);
+        pos += size;
+        return true;
+    };
+    if (!read(frame.prepareId) || !read(frame.takeId) || !read(frame.progress) || !read(frame.dirty))
+        return false;
+    return !frame.dirty || (read(frame.seekFromId) && readString(frame.loadedFile)
+        && readString(frame.nodeMediaMap) && read(frame.position) && read(frame.audioId)
+        && readString(frame.audioTrackFile));
 }
 
 struct LayerPacket {
