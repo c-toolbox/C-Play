@@ -16,9 +16,8 @@
 // Unlike a Stream layer, a YouTube video is VOD content: it gets the full set of player
 // controls (play/pause, seek slider, stop/rewind, end-of-file mode, A-B section loop)
 // exactly like a Video layer, and it is never forced into the live-stream low-latency /
-// untimed demuxing mode (which causes audio drift for VOD). The URL is stored verbatim
-// in the layer's file path and synced to all machines; each machine resolves it locally
-// with its own yt-dlp, so every cluster node needs yt-dlp available.
+// untimed demuxing mode (which causes audio drift for VOD). Only machines opening the
+// original URL need yt-dlp. Streamed nodes receive the master's video and audio.
 class YoutubeLayer : public VideoLayer {
 public:
     YoutubeLayer(gl_adress_func_v1 opa,

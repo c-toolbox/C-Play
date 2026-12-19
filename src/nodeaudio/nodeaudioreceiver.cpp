@@ -47,6 +47,13 @@ NodeAudioStream::NodeAudioStream(uint32_t layerId)
     : m_layerId(layerId) {
 }
 
+void NodeAudioStream::clear() {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    m_hasData = false;
+    m_anchored = false;
+    m_playing = false;
+}
+
 void NodeAudioStream::resetSession(const PacketHeader &header) {
     m_session = header.sessionId;
     m_rate = static_cast<int>(header.sampleRate);

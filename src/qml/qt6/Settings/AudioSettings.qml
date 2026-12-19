@@ -19,7 +19,7 @@ SettingsBasePage {
 
     // Layers playing through PortAudio with the audio mapping: the live layers, and the mpv
     // layers (Video/Audio/Stream/YouTube) routed through JACK.
-    readonly property bool portAudioLayers: NDI_SUPPORT || OMT_SUPPORT || CAPTURE_SUPPORT || JACK_AUDIO_MAPPING_SUPPORT
+    readonly property bool portAudioLayers: NDI_SUPPORT || OMT_SUPPORT || CAPTURE_SUPPORT || JACK_AUDIO_MAPPING_SUPPORT || NODE_STREAM_SUPPORT
     // Either the "jack" driver or a JACK entry in mpv's device list ("jack" or "jack/<port>").
     readonly property bool mpvUsesJack: AudioSettings.useCustomAudioOutput
                                         && ((AudioSettings.useAudioDriver && AudioSettings.preferredAudioOutputDriver === "jack")
@@ -458,8 +458,8 @@ SettingsBasePage {
             Layout.topMargin: 20
             Layout.fillWidth: true
             text: JACK_AUDIO_MAPPING_SUPPORT
-                  ? qsTr("Audio output for live layers and mpv layers mapped via JACK")
-                  : qsTr("Audio settings for Live video layers (NDI/OMT/Capture/DirectShow/WebRTC)")
+                  ? qsTr("Audio output for live layers, streamed YouTube and mpv layers mapped via JACK")
+                  : qsTr("Audio output for live layers and streamed YouTube")
             level: 4
         }
         Item {

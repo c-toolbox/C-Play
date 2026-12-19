@@ -29,6 +29,7 @@ class NodeStreamSender;
 class TextLayer;
 class TextureSubdivision;
 namespace nodeaudio {
+class LayerAudioOutput;
 class NodeAudioPlayer;
 class NodeAudioSender;
 }
@@ -389,7 +390,7 @@ public:
 
     // End virtual methods to use in derived classes
 
-    void encodeBaseCore(std::vector<std::byte>& data) const;
+    void encodeBaseCore(std::vector<std::byte>& data, bool includePath = true) const;
     void decodeBaseCore(const std::vector<std::byte>& data, unsigned int& pos);
 
     void encodeBaseAlways(std::vector<std::byte>& data) const;
@@ -764,6 +765,9 @@ protected:
     std::atomic_bool m_audioToMaster{false};
 
     void encodeNodeStreamTypeAlways(std::vector<std::byte>& data) const;
+    virtual void encodeNodeStreamAudio(std::vector<std::byte>&) {}
+    void decodeNodeStreamAudio(const std::vector<std::byte>& data, unsigned int& pos);
+    std::unique_ptr<nodeaudio::LayerAudioOutput> m_nodeStreamAudio;
 #if defined(NODE_STREAM_SUPPORT) && defined(NDI_LAYER)
     // Base-core section for the NDI node-stream mode: like encodeBaseCore(), but the
     // filepath slot carries the NDI source name the node's NdiLayer receives.

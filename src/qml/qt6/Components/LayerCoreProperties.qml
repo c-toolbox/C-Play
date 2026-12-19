@@ -196,12 +196,7 @@ GridLayout {
             case "DirectShow": enabled = StreamSettings.nodeStreamDefaultDirectShow; break;
             case "Spout": enabled = StreamSettings.nodeStreamDefaultSpout; break;
             case "Stream": enabled = StreamSettings.nodeStreamDefaultStream; break;
-            case "YouTube":
-                // Node stream carries only the picture. A node that provides the
-                // only audio output needs to open the original YouTube URL.
-                enabled = StreamSettings.nodeStreamDefaultYouTube
-                    && !(AudioSettings.enableAudioOnNodes && !AudioSettings.enableAudioOnMaster);
-                break;
+            case "YouTube": enabled = StreamSettings.nodeStreamDefaultYouTube; break;
             // The master renders the page once and streams it, so all nodes show the same frame.
             // Each node can render the page itself instead (see the hint under the combo box).
             case "Web": enabled = true; break;
@@ -918,7 +913,7 @@ GridLayout {
     }
 
     // YouTube hint for custom stream paths: mpv resolves YouTube URLs through the external
-    // yt-dlp tool, which must be available on every machine that plays the layer.
+    // yt-dlp tool, which must be available on each machine opening the URL.
     Label {
         id: youtubeHintLabel
 
@@ -937,7 +932,7 @@ GridLayout {
                 return qsTr("! YouTube URL - yt-dlp not found. Add yt-dlp.exe next to C-Play.exe (or into <working directory>/plugins/), "
                           + "add it to PATH, or set the path in Settings -> Playback.");
             }
-            return qsTr("YouTube URL - played via yt-dlp (every cluster node also needs yt-dlp).");
+            return qsTr("Each machine that opens the YouTube URL needs yt-dlp. Use a YouTube layer to stream audio and video from the master.");
         }
     }
 
@@ -2282,10 +2277,8 @@ GridLayout {
         Layout.fillWidth: true
         wrapMode: Text.WordWrap
         visible: nodeSourceComboBox.visible && typeComboBox.currentText === "YouTube"
-                 && AudioSettings.enableAudioOnNodes
-        color: nodeSourceComboBox.currentIndex === 1 ? Kirigami.Theme.negativeTextColor : Kirigami.Theme.textColor
         text: nodeSourceComboBox.currentIndex === 1
-            ? qsTr("The master sends video only. For sound on the nodes, choose “Nodes read from original source”.")
+            ? qsTr("Only the master needs yt-dlp and access to YouTube. Enable Nodes / Clients in Audio settings to send sound to the nodes’ live layer output.")
             : qsTr("Each node needs yt-dlp and access to YouTube to play the video and audio.")
     }
     Item {

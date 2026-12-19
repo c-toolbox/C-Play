@@ -8,7 +8,7 @@ set(CPLAY_VERSION_MAJOR 2)
 set(CPLAY_VERSION_MINOR 4)
 set(CPLAY_VERSION_PATCH 2)
 set(CPLAY_VERSION_PR_NAME "Beta")
-set(CPLAY_VERSION_PR_VERS 6)
+set(CPLAY_VERSION_PR_VERS 7)
 
 qt_add_executable(${TARGET_NAME})
 set_compile_options(${TARGET_NAME})
@@ -272,6 +272,8 @@ list(APPEND SOURCE_FILES capture/nodecaptureinventory.cpp capture/nodecaptureinv
 list(APPEND SOURCE_FILES
     nodeaudio/clusterclock.cpp
     nodeaudio/clusterclock.h
+    nodeaudio/layeraudiorelay.cpp
+    nodeaudio/layeraudiorelay.h
     nodeaudio/nodeaudioplayer.cpp
     nodeaudio/nodeaudioplayer.h
     nodeaudio/nodeaudioprotocol.h
@@ -846,6 +848,7 @@ endif()
 
 if(BUILD_CPLAY_WITH_NODE_STREAM)
     target_compile_definitions(${TARGET_NAME} PUBLIC NODE_STREAM_SUPPORT NODE_STREAM_LAYER)
+    list(APPEND TARGET_LIBRARIES PortAudio::PortAudio)
     if(WIN32)
         list(APPEND TARGET_LIBRARIES ws2_32 iphlpapi opengl32)
     endif()

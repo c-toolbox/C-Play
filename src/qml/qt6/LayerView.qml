@@ -1207,23 +1207,6 @@ Kirigami.ApplicationWindow {
             visible: layerViewItem.layerIdx === -1
             wrapMode: Text.WordWrap
         }
-        // A track can be listed even when the machines connected to the speakers
-        // only receive a copy of the picture. Keep the warning local to Inspect.
-        Label {
-            anchors.horizontalCenter: parent.horizontalCenter
-            anchors.top: parent.top
-            anchors.topMargin: (layerWindow.audioControls ? layerWindow.audioControls.height : 0) + 32
-            width: Math.min(implicitWidth, parent.width - 24)
-            padding: 8
-            horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.WordWrap
-            color: "#ffcf77"
-            background: Rectangle { radius: 4; color: Qt.rgba(0.1, 0.1, 0.1, 0.85) }
-            visible: layerViewItem.layerTypeName === "YouTube" && layerViewItem.layerNodeStreamOutputEnabled
-                     && !(layerViewItem.layerReceiveOnNodesOnly && !layerViewItem.layerExistOnMasterOnly)
-                     && AudioSettings.enableAudioOnNodes
-            text: qsTr("Nodes receive video only. Turn off “Nodes” for sound on each node. Each node needs yt-dlp and access to YouTube.")
-        }
         // Loader failure overlay (e.g. a bad stream URL, or a YouTube URL on a machine
         // without yt-dlp). The text comes from the layer's load-error state, refreshed
         // by the LayerQtItem poll timer (layerErrorChanged). Styled after the main OSD

@@ -388,6 +388,9 @@ endif()
 option(BUILD_CPLAY_WITH_NODE_STREAM "Global On/Off for layer streaming to nodes over UDP multicast" ON)
 if(BUILD_CPLAY_WITH_NODE_STREAM)
     enable_language(C)
+    if(NOT TARGET PortAudio::PortAudio)
+        find_package(PortAudio REQUIRED)
+    endif()
 endif()
 
 # C-Lux support talks to a C-Lux light server over its REST API + SSE frame stream using Qt

@@ -187,12 +187,12 @@ When choosing *"YouTube"*, a single **URL** field becomes visible instead of the
 
 #### Picture but no sound
 
-On a cluster, check *Settings → Audio* on the master. A film can play sound on a node even when a YouTube layer sends it only the picture.
+On a cluster, choose **Master sends content to nodes** for the YouTube layer. For an existing layer, turn on **Nodes** in *Inspect* and leave **Nodes only** off. Only the master needs yt-dlp and access to YouTube.
 
-* **Speakers on a node** — Enable **Nodes / Clients** in *Settings → Audio*. For an existing layer, turn off **Nodes** in *Inspect*. For a new layer, choose **Nodes read from original source**. C-Play preselects this option when audio is enabled only on nodes. Each node needs yt-dlp and access to YouTube.
-* **Speakers on the master** — Enable **Master** in *Settings → Audio* and leave **Nodes only** off in *Inspect*. You can use **Master sends content to nodes**. The master plays the sound and sends the picture over [Node stream](/playback/node-streaming).
+* **Speakers on a node** — Enable **Nodes / Clients** in *Settings → Audio* on the master. You can leave **Master** disabled. Check the **Audio output for live layers** device on the playback node. A film may use a different output.
+* **Speakers on the master** — Enable **Master** in *Settings → Audio*. If you also enable **Nodes / Clients**, the master monitors the same audio through its live layer output.
 
-With a single playback node, you can also turn on [**Nodes only**](/media/layer-operations#receive-on-the-nodes-only) to avoid opening the video twice. The master then shows a placeholder and no longer tracks the playback position.
+With **Nodes read from original source** each node opens YouTube itself. [**Nodes only**](/media/layer-operations#receive-on-the-nodes-only) also requires each node to have access to YouTube and replaces the master's preview with a placeholder.
 
 If the layer is still silent, open *Inspect → Audio File* and select the audio track. A green icon means C-Play found a track. The layer volume, slide volume and master volume can each lower the sound.
 
