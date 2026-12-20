@@ -58,6 +58,12 @@ To save bandwidth, the master by default sends only the regions of the layer tha
 
 Grid, mapping, visibility and position still apply on each node. Most layer types stream only the picture.
 
+## Video layer audio
+
+Turn on **Nodes** in *Inspect* for a regular **Video** layer. Only the master needs access to the file. With **Nodes / Clients** enabled in *Settings → Audio*, C-Play sends the selected track to the nodes’ live layer output. The **Master** audio checkbox controls local monitoring independently.
+
+With **Nodes / Clients** disabled, the master streams only the picture and keeps its usual audio output settings. With the layer’s **Nodes** button off, each node opens the file itself and needs access to it.
+
 ## YouTube audio
 
 For a **YouTube** layer, enable **Nodes / Clients** in *Settings → Audio* and leave **Nodes only** off in *Inspect*. Only the master opens YouTube. The master can stay silent while the nodes play the selected track through their [live layer audio output](/media/layers#picture-but-no-sound).
@@ -74,6 +80,6 @@ When C-Play is built with both node streaming and NDI support, layers can be str
 
 Limitations of the NDI path:
 
-- The NDI source itself carries video only. C-Play nodes receive [YouTube audio](#youtube-audio) separately through cluster sync.
+- The NDI source itself carries video only. C-Play nodes receive [Video](#video-layer-audio) and [YouTube](#youtube-audio) layer audio separately through cluster sync.
 - **No frame-locked mode** — NDI delivery is asynchronous, so the frame-locked sync mode and the latency-guard settings are UDP-only (the options are hidden in the UI when NDI is used).
 - Requires NDI to be available on **both** master and nodes at runtime; if it is not, the layer falls back to UDP multicast.

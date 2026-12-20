@@ -6,7 +6,6 @@
  */
 
 #include "youtubelayer.h"
-#include <nodeaudio/layeraudiorelay.h>
 
 #include <sgct/sgct.h>
 
@@ -16,9 +15,6 @@ YoutubeLayer::YoutubeLayer(gl_adress_func_v1 opa,
     std::string logLevel,
     MpvLayer::onFileLoadedCallback flc) : VideoLayer(opa, allowDirectRendering, loggingOn, logLevel, flc) {
     setType(BaseLayer::LayerType::YOUTUBE);
-#ifdef NODE_STREAM_SUPPORT
-    m_data.audioRelay = std::make_shared<nodeaudio::LayerAudioRelay>();
-#endif
     // VOD content: loop by default, like a Video layer. isStream stays false, so the
     // live-stream low-latency/untimed options are never applied and time-threshold sync
     // between master and nodes works like it does for regular video.

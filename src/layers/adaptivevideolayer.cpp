@@ -126,14 +126,15 @@ void AdaptiveVideoLayer::cleanup() {
 }
 
 void AdaptiveVideoLayer::initializeAndLoad(std::string filePath) {
+    initialize();
     // Send empty file name, to load through adaptive function afterwards
     mpvVideoLayer->initializeAndLoad("");
     mdkVideoLayer->initializeAndLoad("");
-    initialize();
     loadFile(filePath);
 }
 
 void AdaptiveVideoLayer::loadFile(std::string filePath, bool reload) {
+    mpvVideoLayer->setNodeStreamOutputEnabled(nodeStreamOutputEnabled());
     if (!filePath.empty()) {
         // Check which library (MPV or MDK) we should start using based on file name.
         const std::filesystem::path videoPath = utf8Path(filePath);
@@ -235,6 +236,9 @@ void AdaptiveVideoLayer::update(bool updateRendering) {
         sub->setFilePath(filepath());
     }
 
+    // The composite sends the texture, but mpv owns the audio track.
+    if (sub == mpvVideoLayer.get())
+        mpvVideoLayer->setNodeStreamOutputEnabled(nodeStreamOutputEnabled());
     sub->update(updateRendering);
 }
 
@@ -425,6 +429,11 @@ void AdaptiveVideoLayer::encodeTypeAlways(std::vector<std::byte>& data) {
     // Same wire format as MpvLayer/MdkLayer (mediaShouldPause, timeToSet/position, timeIsDirty).
     if (BaseLayer* sub = activeSubLayer())
         sub->encodeTypeAlways(data);
+}
+
+void AdaptiveVideoLayer::encodeNodeStreamAudio(std::vector<std::byte>& data) {
+    if (m_mpl == MPV)
+        mpvVideoLayer->encodeNodeStreamAudio(data);
 }
 
 void AdaptiveVideoLayer::decodeTypeAlways(const std::vector<std::byte>& data, unsigned int& pos) {

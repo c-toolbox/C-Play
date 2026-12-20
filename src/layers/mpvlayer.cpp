@@ -353,6 +353,12 @@ void on_mpv_events(MpvLayer::mpvData &vd, BaseLayer::RenderParams) {
             } else if (strcmp(prop->name, "paused-for-cache") == 0) {
                 if (vd.relayingAudio() && prop->format == MPV_FORMAT_FLAG)
                     vd.audioRelay->setBuffering(*static_cast<int *>(prop->data) != 0);
+            } else if (strcmp(prop->name, "eof-reached") == 0) {
+                // With keep-open, the PCM writer can hold the final partial block
+                // until the next play. Flush it while the node is still playing.
+                if (vd.relayingAudio() && vd.eofMode == 0 && prop->format == MPV_FORMAT_FLAG
+                    && *static_cast<int *>(prop->data))
+                    reloadAudioOutput(vd);
             } else if (strcmp(prop->name, "pause") == 0) {
                 if (prop->format == MPV_FORMAT_FLAG) {
                     bool isPaused = *reinterpret_cast<bool *>(prop->data);
@@ -637,8 +643,10 @@ bool initMPV(MpvLayer::mpvData& vd) {
         mpv_observe_property(vd.handle, 0, "video-params", MPV_FORMAT_NODE);
     }
     mpv_observe_property(vd.handle, 0, "pause", MPV_FORMAT_FLAG);
-    if (vd.audioRelay && vd.isMaster)
+    if (vd.audioRelay && vd.isMaster) {
         mpv_observe_property(vd.handle, 0, "paused-for-cache", MPV_FORMAT_FLAG);
+        mpv_observe_property(vd.handle, 0, "eof-reached", MPV_FORMAT_FLAG);
+    }
     mpv_observe_property(vd.handle, 0, "time-pos", MPV_FORMAT_DOUBLE);
     mpv_observe_property(vd.handle, 0, "duration", MPV_FORMAT_DOUBLE);
     // Live streams (e.g. TS multicast) can report their tracks after FILE_LOADED;
@@ -717,6 +725,10 @@ void MpvLayer::initializeMpv() {
     m_data.isYoutube = usesYtdl() || (m_data.isStream && YtdlpResolver::isYouTubeUrl(effectiveFilePath()));
     // Run MPV on another thread
     if (!m_data.threadRunning && !m_data.trd) {
+        // The destination can change while a file is playing. Prepare the relay
+        // before starting mpv, but only open its pipe when both switches are on.
+        if (isMaster() && supportsNodeStreamAudio() && !m_data.audioRelay)
+            m_data.audioRelay = std::make_shared<nodeaudio::LayerAudioRelay>();
         m_data.initializationDone = false;
         m_data.mpvInitialized = false;
         m_data.threadDone = false;
@@ -991,7 +1003,7 @@ void MpvLayer::setAudioId(int value) {
 }
 
 bool MpvLayer::mpvData::relayingAudio() const {
-    return audioRelay && audioRelay->active();
+    return mpvInitialized && audioRelay && audioRelay->active();
 }
 
 void MpvLayer::updateAudioRelay(bool reapply) {
@@ -1002,14 +1014,20 @@ void MpvLayer::updateAudioRelay(bool reapply) {
     if (!changed && !(wanted && reapply))
         return;
 
-    // Switch on the existing player. Opening the URL again can give a different
-    // presentation timeline and would require another YouTube connection.
-    if (changed)
+    // Change the audio destination without reopening the file or URL.
+    if (changed) {
         mpv_set_property_string(m_data.handle, "mute", "yes");
+        // A live audio track can reopen the driver as each option changes.
+        // Select it again below once the PCM pipe is the only destination.
+        if (wanted && !reapply)
+            enableAudio(false);
+    }
     m_data.audioRelay->configure(m_data.handle, wanted);
-    if (changed && !reapply) {
+    if (changed && (!reapply || !wanted)) {
         const char *args[] = { "ao-reload", nullptr };
-        mpv_command(m_data.handle, args);
+        // Close the reader only after mpv has closed the old writer.
+        if (mpv_command(m_data.handle, args) >= 0 && !wanted)
+            m_data.audioRelay->shutdown();
     }
     enableAudio(AudioSettings::enableAudioOnMaster());
     applyAudioOutput(m_data);
@@ -1018,17 +1036,21 @@ void MpvLayer::updateAudioRelay(bool reapply) {
 }
 
 void MpvLayer::encodeNodeStreamAudio(std::vector<std::byte>& data) {
-    if (!m_data.audioRelay)
+    if (!m_data.mpvInitialized || !m_data.audioRelay)
         return;
     // A later switch to direct playback must sync the current position, not an
     // explicit seek that the master has already performed while streaming.
     m_data.timeIsDirty = false;
-    if (!m_data.relayingAudio() || !AudioSettings::enableAudioOnNodes())
+    const bool sending = m_data.relayingAudio() && AudioSettings::enableAudioOnNodes();
+    const bool monitor = sending && AudioSettings::enableAudioOnMaster();
+    if (!monitor && m_nodeStreamAudio)
+        m_nodeStreamAudio->clear();
+    if (!sending)
         return;
     unsigned int pos = static_cast<unsigned int>(data.size());
     m_data.audioRelay->encode(data, identifier(), m_data.mediaIsPaused,
                               m_data.volumeMute ? 0 : m_data.volume);
-    if (AudioSettings::enableAudioOnMaster() && pos < data.size()) {
+    if (monitor && pos < data.size()) {
         if (!m_nodeStreamAudio)
             m_nodeStreamAudio = std::make_unique<nodeaudio::LayerAudioOutput>(identifier());
         m_nodeStreamAudio->receive(*this, data, pos);
@@ -1072,9 +1094,9 @@ std::vector<Track> MpvLayer::audioTracks() {
 }
 
 void MpvLayer::updateAudioOutput() {
-    // start() deselects audio on a video-only master. Enabling master sound while
-    // the YouTube layer is playing must select a track again as well as unmute it.
-    if (isMaster() && m_data.isYoutube && !m_data.audioEnabled && AudioSettings::enableAudioOnMaster()) {
+    // start() deselects audio on a silent master. Re-enable the track when
+    // switching to master playback while a video is already running.
+    if (isMaster() && (m_data.isYoutube || type() == VIDEO) && !m_data.audioEnabled && AudioSettings::enableAudioOnMaster()) {
         enableAudio(true);
     }
     else if (m_data.mpvInitialized) {

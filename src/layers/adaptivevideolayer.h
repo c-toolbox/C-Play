@@ -98,6 +98,7 @@ public:
 
     // Serialization (time/pause sync - same format as MpvLayer/MdkLayer)
     void encodeTypeAlways(std::vector<std::byte>& data) override;
+    void encodeNodeStreamAudio(std::vector<std::byte>& data) override;
     void decodeTypeAlways(const std::vector<std::byte>& data, unsigned int& pos) override;
 
     BaseLayer* get();

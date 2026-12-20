@@ -21,6 +21,7 @@
 #include <array>
 #include <cstring>
 #include <format>
+#include <ranges>
 #include <thread>
 
 #ifdef _WIN32
@@ -156,7 +157,7 @@ void LayerAudioRelay::configure(mpv_handle *handle, bool enabled) {
     if (enabled && !m_pipe) {
         auto pipe = std::make_unique<Pipe>();
         if (!pipe->start(*this)) {
-            sgct::Log::Error("Could not open the YouTube audio pipe for node streaming");
+            sgct::Log::Error("Could not open the audio pipe for node streaming");
             return;
         }
         m_pipe = std::move(pipe);
@@ -178,7 +179,7 @@ void LayerAudioRelay::configure(mpv_handle *handle, bool enabled) {
                 mpv_free(previous);
             }
             if (mpv_set_property_string(handle, key, value) < 0) {
-                sgct::Log::Error(std::format("Could not set mpv {} for YouTube audio streaming", key));
+                sgct::Log::Error(std::format("Could not set mpv {} for node audio streaming", key));
                 ok = false;
                 break;
             }
@@ -189,7 +190,9 @@ void LayerAudioRelay::configure(mpv_handle *handle, bool enabled) {
         }
     }
     m_active = false;
-    for (const auto &[key, value] : m_savedOptions)
+    // Changing the audio device can reopen the output immediately. Restore
+    // the driver first, while the PCM pipe name is still valid.
+    for (const auto &[key, value] : std::views::reverse(m_savedOptions))
         mpv_set_property_string(handle, key.c_str(), value.c_str());
     m_savedOptions.clear();
     reset();
@@ -284,6 +287,13 @@ LayerAudioOutput::LayerAudioOutput(uint32_t layerId)
 
 LayerAudioOutput::~LayerAudioOutput() = default;
 
+void LayerAudioOutput::clear() {
+    if (m_samples.empty())
+        return;
+    m_samples.clear();
+    m_stream->clear();
+}
+
 void LayerAudioOutput::receive(BaseLayer &layer, const std::vector<std::byte> &data, unsigned int &pos) {
     PacketHeader header;
     if (pos > data.size() || data.size() - pos < sizeof(header))
@@ -295,7 +305,7 @@ void LayerAudioOutput::receive(BaseLayer &layer, const std::vector<std::byte> &d
         return;
     pos += sizeof(header);
     if (!header.frames) {
-        m_stream->clear();
+        clear();
         return;
     }
     // Reject invalid or stale timestamps before converting to the local steady clock.
