@@ -52,6 +52,8 @@ Choose **Image** and browse to an image file, such as PNG, JPEG, TIFF, or WebP. 
 
 Choose **Video** and browse to a recorded clip, such as MP4, MKV, MOV, or WebM. In Inspect view, use the playback controls to play, pause, seek, or rewind. Choose the end-of-file mode and, when needed, an A–B section to loop only part of the clip. Set stereo mode to match the file before positioning it. See [Video files](/media/video) for media preparation.
 
+To play a file stored only on the master, turn on **Nodes** in *Inspect*. Enable **Nodes / Clients** in *Settings → Audio* to [stream the selected audio track](/playback/node-streaming#video-layer-audio) as well. You can leave **Master** audio off.
+
 ### MultiVideo
 
 A MultiVideo layer groups several video files into one synchronized composition. Use it for installations where different nodes or eyes need different video files while sharing one playback timeline.

@@ -247,6 +247,7 @@ public:
     void applyMpvOptions();
 
     void encodeTypeAlways(std::vector<std::byte>& data);
+    void encodeNodeStreamAudio(std::vector<std::byte>& data) override;
     void decodeTypeAlways(const std::vector<std::byte>& data, unsigned int& pos);
 
     void encodeTypeProperties(std::vector<std::byte>& data);
@@ -328,7 +329,6 @@ protected:
 
 private:
     void updateAudioRelay(bool reapply = false);
-    void encodeNodeStreamAudio(std::vector<std::byte>& data) override;
     void releaseJackNumber();
     // Per-type number in the JACK name (cplay-<type>-layer-<n>); 0 when none is held.
     std::string m_jackType;

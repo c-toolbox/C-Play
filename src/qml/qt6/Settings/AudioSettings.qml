@@ -457,8 +457,8 @@ SettingsBasePage {
             Layout.topMargin: 20
             Layout.fillWidth: true
             text: CPlay.hasJackAudioMapping
-                  ? qsTr("Audio output for live layers, streamed YouTube and mpv layers mapped via JACK")
-                  : qsTr("Audio output for live layers and streamed YouTube")
+                  ? qsTr("Audio output for live layers, streamed Video and YouTube, and mpv via JACK")
+                  : qsTr("Audio output for live layers and streamed Video and YouTube")
             level: 4
         }
         Item {

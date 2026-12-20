@@ -766,6 +766,8 @@ protected:
     std::atomic_bool m_audioToMaster{false};
 
     void encodeNodeStreamTypeAlways(std::vector<std::byte>& data) const;
+    // The master can supply both picture and sound for these layer types.
+    bool supportsNodeStreamAudio() const;
     virtual void encodeNodeStreamAudio(std::vector<std::byte>&) {}
     void decodeNodeStreamAudio(const std::vector<std::byte>& data, unsigned int& pos);
     std::unique_ptr<nodeaudio::LayerAudioOutput> m_nodeStreamAudio;

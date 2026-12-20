@@ -1427,14 +1427,21 @@ void BaseLayer::decodeAlways(const std::vector<std::byte>& data, unsigned int& p
 
 void BaseLayer::decodeNodeStreamAudio(const std::vector<std::byte>& data, unsigned int& pos) {
 #ifdef NODE_STREAM_SUPPORT
-    // Only the two node stream receivers can have an audio trailer in their layer packet.
-    if (pos >= data.size() || (m_type != NODESTREAM
+    // Only the two node stream receivers can have an audio trailer.
+    if (m_type != NODESTREAM
 #ifdef NDI_LAYER
         && m_type != NDI
 #endif
-    ))
+    )
         return;
-    if (!SyncHelper::instance().variables.enableAudioOnNodes)
+    // Disabling node sound also stops the audio trailers. Discard any queued
+    // samples even on the first frame without one.
+    if (!SyncHelper::instance().variables.enableAudioOnNodes) {
+        if (m_nodeStreamAudio)
+            m_nodeStreamAudio->clear();
+        return;
+    }
+    if (pos >= data.size())
         return;
     if (!m_nodeStreamAudio)
         m_nodeStreamAudio = std::make_unique<nodeaudio::LayerAudioOutput>(identifier());
@@ -3125,6 +3132,14 @@ bool BaseLayer::syncToNodes() const {
     return !existOnMasterOnly() || (nodeStreamOutputEnabled() && !masterPlaceholderEnabled());
 }
 
+bool BaseLayer::supportsNodeStreamAudio() const {
+#ifdef NODE_STREAM_SUPPORT
+    return m_type == VIDEO || m_type == YOUTUBE;
+#else
+    return false;
+#endif
+}
+
 int BaseLayer::syncTypeForNodes() const {
 #ifdef NODE_STREAM_SUPPORT
     if (nodeStreamOutputEnabled() && !masterPlaceholderEnabled()) {
@@ -3180,12 +3195,8 @@ void BaseLayer::encodeFullForNodes(std::vector<std::byte>& data) {
     }
     if (nodeStreamOutputEnabled() && !masterPlaceholderEnabled()) {
         // Mirrors encodeFull with the NodeStreamLayer type sections.
-#ifdef YOUTUBE_LAYER
-        // The receiver consumes only the master's picture and sound.
-        encodeBaseCore(data, m_type != YOUTUBE);
-#else
-        encodeBaseCore(data);
-#endif
+        // The stream receiver never opens the master's video file or URL.
+        encodeBaseCore(data, !supportsNodeStreamAudio());
         encodeBaseAlways(data);
         encodeBaseProperties(data);
 

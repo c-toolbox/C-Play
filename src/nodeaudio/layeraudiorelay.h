@@ -30,6 +30,7 @@ class LayerAudioOutput {
 public:
     explicit LayerAudioOutput(uint32_t layerId);
     ~LayerAudioOutput();
+    void clear();
     void receive(BaseLayer &layer, const std::vector<std::byte> &data, unsigned int &pos);
 
 private:

@@ -733,11 +733,17 @@ Kirigami.ApplicationWindow {
                     }
 
                     ToolTip {
-                        text: layerViewItem.layerNodeStreamOutputEnabled
+                        readonly property bool canStreamAudio: layerViewItem.layerTypeName === "Video"
+                                                               || layerViewItem.layerTypeName === "YouTube"
+                        readonly property string audioHint: !canStreamAudio ? ""
+                            : (AudioSettings.enableAudioOnNodes
+                               ? qsTr("\nThe master sends the selected audio track to the nodes’ live layer output.")
+                               : qsTr("\nFor sound on the nodes, enable Nodes / Clients in Settings → Audio."))
+                        text: (layerViewItem.layerNodeStreamOutputEnabled
                             ? (layerViewItem.layerNodeStreamUseNdi
                                 ? qsTr("Streaming the layer texture to the nodes as NDI source %1").arg(layerViewItem.layerNodeStreamNdiName)
                                 : qsTr("Streaming the layer texture to the nodes on %1").arg(layerViewItem.layerNodeStreamAddress))
-                            : qsTr("Stream the layer texture from the master to the nodes, instead of loading the layer on each node")
+                            : qsTr("Stream this layer from the master so only the master opens the source.")) + audioHint
                     }
                 }
                 ToolButton {
