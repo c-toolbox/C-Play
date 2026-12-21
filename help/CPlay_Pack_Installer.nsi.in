@@ -1,4 +1,5 @@
 !define APPNAME "@TARGET_NAME@"
+!define ASSOCIATION_TOOL "@CPLAY_ASSOCIATION_TOOL@.exe"
 !define COMPANYNAME "Visualization Center C"
 !define DESCRIPTION "Cluster Video Player, (c-toolbox.github.io/C-Play)"
 # These three must be integers
@@ -22,29 +23,34 @@ outFile "@CPLAY_PACKNAME@.exe"
  
 !include LogicLib.nsh
  
-# Just three pages - license agreement, install location, and installation
 page license
 page directory
+Page components
 Page instfiles
  
 function .onInit
 	setShellVarContext current
 functionEnd
  
-section "install"
+section "C-Play"
+	SectionIn RO
 	# Files for the install directory - to build the installer, these should be in the same directory as the install script (this file)
 	setOutPath $INSTDIR
 	# Files added here should be removed by the uninstaller (see section "uninstall")
 	# Add any other files for the install directory (license files, app data, etc) here
-	File /nonfatal /a /r "bin\" #note back slash at the end
+	# Fail packaging if the player or its registration helper is missing.
+	File /a "bin\C-Play.exe" "bin\${ASSOCIATION_TOOL}"
+	File /a /r /x "C-Play.exe" /x "${ASSOCIATION_TOOL}" "bin\"
 	
-	# Execute redist-install
-	ExecWait "$INSTDIR\VC_redist.x64.exe"
+	# Only run the redistributable when it was included in this package.
+	!if /FileExists "bin\VC_redist.x64.exe"
+	ExecWait '"$INSTDIR\VC_redist.x64.exe"'
 	Delete "$INSTDIR\VC_redist.x64.exe"
+	!endif
  
 	# Uninstaller - See function un.onInit and section "uninstall" for configuration
 	writeUninstaller "$INSTDIR\uninstall.exe"
- 
+
 	# Start Menu
 	createDirectory "$SMPROGRAMS\${APPNAME}"
 	createShortCut "$SMPROGRAMS\${APPNAME}\${APPNAME} ${VERSIONMAJOR}.${VERSIONMINOR}.lnk" "$INSTDIR\C-Play.exe"
@@ -68,6 +74,16 @@ section "install"
 	# Set the INSTALLSIZE constant (!defined at the top of this script) so Add/Remove Programs can accurately report the size
 	WriteRegDWORD HKLM "Software\Microsoft\Windows\CurrentVersion\Uninstall\${COMPANYNAME} ${APPNAME}" "EstimatedSize" ${INSTALLSIZE}
 sectionEnd
+
+# Selected by default. The helper stays installed even when registration is skipped.
+section "Register C-Play file types for this user"
+	ClearErrors
+	ExecWait '"$INSTDIR\${ASSOCIATION_TOOL}" --register-file-types' $0
+	${If} ${Errors}
+	${OrIf} $0 != 0
+		MessageBox MB_ICONEXCLAMATION|MB_OK "Could not register C-Play file types. Run ${ASSOCIATION_TOOL} in the installation folder to try again." /SD IDOK
+	${EndIf}
+sectionEnd
  
 # Uninstaller
  
@@ -81,6 +97,8 @@ function un.onInit
 functionEnd
  
 section "uninstall"
+	# Leave associations owned by a different installation intact.
+	ExecWait '"$INSTDIR\${ASSOCIATION_TOOL}" --unregister-file-types'
  
 	# Remove Start Menu launcher
 	delete "$SMPROGRAMS\${APPNAME}\${APPNAME} ${VERSIONMAJOR}.${VERSIONMINOR}.lnk"

@@ -3,5 +3,9 @@
         <file>C_transparent.png</file>
         <file>C_desaturated.png</file>
         <file>C_play_transparent.png</file>
+        <file>filetypes/cplayfile.ico</file>
+        <file>filetypes/cplaylist.ico</file>
+        <file>filetypes/cplaypres.ico</file>
+        <file>filetypes/cplaymulti.ico</file>
     </qresource>
 </RCC>

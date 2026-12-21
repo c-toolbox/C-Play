@@ -11,6 +11,8 @@ Save a `.cplayfile` for each video when its mapping, audio, or sections need to 
 
 The playlist view, where items are created and managed, is opened in the bottom right (or bottom left, depending on settings).
 
+The icon on the left identifies the source even when the playlist shows custom titles. A blue play symbol marks a `.cplayfile`, a purple grid marks a `.cplaymulti` composition, and a filmstrip marks a video added directly. The active row shows a separate play or pause symbol on the right.
+
 ![Playlist](/assets/ui/playlist.png)
 
 The top toolbar provides the main controls for managing the playlist:

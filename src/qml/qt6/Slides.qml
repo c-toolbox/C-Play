@@ -702,8 +702,8 @@ Rectangle {
             enabled: !slidesRoot.busyIndicator && !slideFade.running
 
             Component.onCompleted: {
-                if (PresentationSettings.presentationToLoadOnStartup !== "") {
-                    slidesRoot.presentationToLoad = PresentationSettings.presentationToLoadOnStartup;
+                if (slidesRoot.hostWindow.startupPresentation !== "") {
+                    slidesRoot.presentationToLoad = slidesRoot.hostWindow.startupPresentation;
                     slidesRoot.loadingStartupPresentation = true;
                     slidesRoot.openCPlayPresentation();
                 }

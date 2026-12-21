@@ -15,6 +15,9 @@
 #ifdef WIN32
 #include <Windows.h>
 #include <shellapi.h>
+#include "utils/windowsfileassociations.h"
+#include "utils/windowsfileopen.h"
+#include <QDir>
 #define GLFW_EXPOSE_NATIVE_WIN32
 #include <GLFW/glfw3native.h>
 #endif // WIN32
@@ -99,7 +102,6 @@ std::string logLevel = "";
 int nodeGeneralLogFileId = -1;
 bool nodeGeneralLoggingApplied = false;
 bool nodeGeneralLoggingInitialized = false;
-std::string startupFile = "";
 // Master: send its mpv configuration folder (the saved startup choice) to the nodes once.
 bool mpvConfFolderNeedSync = false;
 
@@ -2359,16 +2361,10 @@ static void dataTransferStatus(bool connected, int clientIndex) {
 }
 
 int main(int argc, char *argv[]) {
-    // Use the same explicit settings file as UserInterfaceSettings, without creating
-    // its QObject singleton before QApplication/QCoreApplication exists.
-    {
-        KConfig settings(QStringLiteral("C-Play/cplay.conf"));
-        const KConfigGroup group(&settings, QStringLiteral("UserInterface"));
-        nodeWindowContentBased = group.readEntry("WindowOpacityContentBased", false);
-        savedWindowContentBased = nodeWindowContentBased;
-    }
+    QString startupFile;
     std::vector<std::string> arg;
 #ifdef Q_OS_WIN
+    Q_UNUSED(argc)
     int wideArgc = 0;
     const std::unique_ptr<LPWSTR, decltype(&LocalFree)> wideArgv(
         CommandLineToArgvW(GetCommandLineW(), &wideArgc), &LocalFree);
@@ -2376,6 +2372,52 @@ int main(int argc, char *argv[]) {
         Log::Error("Could not read the Windows command line");
         return EXIT_FAILURE;
     }
+    // SGCT's preWindow callback has no capture or user-data parameter.
+    static WindowsFileOpen::Receiver receiver;
+    // Handle Explorer's single path before SGCT opens any windows or cluster ports.
+    // Explicit cluster/Qt options and --loadfile retain their normal launch behaviour.
+    if (wideArgc == 2) {
+        const QString argument = QString::fromWCharArray(wideArgv.get()[1]);
+        const bool registerTypes = argument == QStringLiteral("--register-file-types");
+        if (registerTypes || argument == QStringLiteral("--unregister-file-types"))
+            return WindowsFileOpen::setFileAssociations(registerTypes, WindowsFileOpen::executablePath())
+                ? EXIT_SUCCESS : EXIT_FAILURE;
+        if (WindowsFileOpen::supports(argument)) {
+            const QFileInfo file(argument);
+            if (!file.isFile()) {
+                MessageBoxW(nullptr, L"The selected C-Play file cannot be found.", L"C-Play", MB_ICONERROR);
+                return EXIT_FAILURE;
+            }
+            startupFile = file.absoluteFilePath();
+            switch (receiver.forward(startupFile)) {
+            case WindowsFileOpen::Result::Forwarded:
+                return EXIT_SUCCESS;
+            case WindowsFileOpen::Result::Failed:
+                MessageBoxW(nullptr, L"Could not open the file in the running C-Play window.",
+                            L"C-Play", MB_ICONERROR);
+                return EXIT_FAILURE;
+            case WindowsFileOpen::Result::Start:
+                if (WindowsFileOpen::hasLegacyMaster()) {
+                    receiver.close();
+                    MessageBoxW(nullptr, L"The open copy of C-Play cannot receive files from Explorer.\n\n"
+                                L"Drag the file onto its video area, or restart C-Play with an updated build.",
+                                L"C-Play", MB_ICONINFORMATION);
+                    return EXIT_FAILURE;
+                }
+                break;
+            }
+            // Explorer may supply the document's directory as the working directory.
+            if (!QDir::setCurrent(QFileInfo(WindowsFileOpen::executablePath()).absolutePath()))
+                return EXIT_FAILURE;
+            // A shell launch has no launcher script. Use SGCT's desktop OpenGL backend
+            // even if Qt cannot identify the adapter and chooses a missing opengl32sw.dll.
+            if (!qEnvironmentVariableIsSet("QT_OPENGL"))
+                QCoreApplication::setAttribute(Qt::AA_UseDesktopOpenGL);
+            wideArgc = 1;
+        }
+    }
+    if (wideArgc == 1)
+        receiver.beginMasterStartup();
     arg.reserve(wideArgc - 1);
     for (int i = 1; i < wideArgc; ++i) {
         const QString option = QString::fromWCharArray(wideArgv.get()[i]);
@@ -2390,6 +2432,14 @@ int main(int argc, char *argv[]) {
 #else
     arg.assign(argv + 1, argv + argc);
 #endif
+    // Use the same explicit settings file as UserInterfaceSettings, without creating
+    // its QObject singleton before QApplication/QCoreApplication exists.
+    {
+        KConfig settings(QStringLiteral("C-Play/cplay.conf"));
+        const KConfigGroup group(&settings, QStringLiteral("UserInterface"));
+        nodeWindowContentBased = group.readEntry("WindowOpacityContentBased", false);
+        savedWindowContentBased = nodeWindowContentBased;
+    }
     // C-Play handles --loglevel itself (it accepts "warn", and the level is synced to the
     // nodes and used by --logfile). SGCT's parser also consumes --loglevel, so take it out
     // of the arguments before SGCT sees them.
@@ -2493,7 +2543,7 @@ int main(int argc, char *argv[]) {
             arg.erase(arg.begin() + i, arg.begin() + i + 2);
         } else if (arg[i] == "--loadfile") {
             if (i + 1 >= arg.size()) { i++; continue; }
-            startupFile = arg[i + 1];
+            startupFile = QString::fromStdString(arg[i + 1]);
             arg.erase(arg.begin() + i, arg.begin() + i + 2);
         } else {
             i++;
@@ -2508,7 +2558,7 @@ int main(int argc, char *argv[]) {
         QString::fromStdString(mpvApiArg),
         QString::fromStdString(logLevel),
         QString::fromStdString(logFilePath),
-        QString::fromStdString(startupFile),
+        startupFile,
         allowDirectRendering);
 
     Engine::Callbacks callbacks;
@@ -2534,6 +2584,9 @@ int main(int argc, char *argv[]) {
         // flashing up at startup, and sometimes staying visible). NetworkManager already
         // knows whether this process is the master when preWindow runs.
         if (NetworkManager::instance().isComputerServer()) {
+#ifdef Q_OS_WIN
+            receiver.beginMasterStartup();
+#endif
             for (const std::unique_ptr<Window>& win : ClusterManager::instance().thisNode().windows()) {
                 win->setRenderWhileHidden(true);
                 win->setVisible(false); // no GLFW handle yet: only sets the creation state
@@ -2672,7 +2725,20 @@ int main(int argc, char *argv[]) {
         int qapp_argv_size = static_cast<int>(qapp_argv.size());
         qapp_argv.push_back(nullptr);
         Application::create(qapp_argv_size, qapp_argv.data(), QStringLiteral("C-Play"));
-        Application::instance().setStartupFile(startupFile);
+#ifdef Q_OS_WIN
+        if (!receiver.listen([](const QString &path) {
+                Q_EMIT Application::instance().fileOpenRequested(path);
+            }))
+            Log::Warning("Could not listen for files opened in Windows Explorer");
+        QObject::connect(qGuiApp, &QGuiApplication::applicationStateChanged, [](Qt::ApplicationState state) {
+            if (state == Qt::ApplicationActive)
+                receiver.markActive();
+        });
+        if (QGuiApplication::applicationState() == Qt::ApplicationActive)
+            receiver.markActive();
+        QObject::connect(QCoreApplication::instance(), &QCoreApplication::aboutToQuit,
+                         [] { receiver.close(); });
+#endif
         const int appReturnCode = Application::instance().run();
 #ifdef SPOUT_SUPPORT
         SpoutFinder::destroy();

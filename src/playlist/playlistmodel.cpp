@@ -74,7 +74,7 @@ void PlaySectionsModel::autosave() {
 
     // Named after the cplayfile that was loaded, or else after the media file.
     QString sourcePath = m_currentEditItem->filePath();
-    const QString ext = QFileInfo(sourcePath).suffix();
+    const QString ext = QFileInfo(sourcePath).suffix().toLower();
     if (ext != QStringLiteral("cplayfile") && ext != QStringLiteral("cplay_file"))
         sourcePath = m_currentEditItem->mediaFile();
 
@@ -254,7 +254,7 @@ QUrl PlaySectionsModel::getSuggestedFileURL() {
 
     if (m_currentEditItem) {
         QFileInfo filePathInfo(m_currentEditItem->filePath());
-        QString fileExt = filePathInfo.suffix();
+        const QString fileExt = filePathInfo.suffix().toLower();
         if (fileExt == QStringLiteral("cplayfile") || fileExt == QStringLiteral("cplay_file")) {
             return PathUtils::toFileUrl(m_currentEditItem->filePath());
         } else {

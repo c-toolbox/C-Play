@@ -281,6 +281,28 @@ Kirigami.ApplicationWindow {
         }
     }
 
+    // Override only the startup setting for the panel handling this document.
+    readonly property bool startingPresentation: isPresentationFile(ConfigModel.startupFile)
+    readonly property string startupPresentation: startingPresentation
+        ? ConfigModel.startupFile : PresentationSettings.presentationToLoadOnStartup
+    readonly property string startupMedia: !startingPresentation && ConfigModel.startupFile !== ""
+        ? ConfigModel.startupFile : PlaylistSettings.playlistToLoadOnStartup
+
+    function isPresentationFile(path: string): bool {
+        return CPlay.player.returnFileExtension(path).toLowerCase() === "cplaypres";
+    }
+
+    // Explorer can send another file while the player is starting or while the
+    // previous presentation is still being applied in stages.
+    property list<string> pendingFileOpens
+    function openPendingFiles() {
+        while (mpv.startupComplete && pendingFileOpens.length > 0) {
+            if (slides.busyIndicator && isPresentationFile(pendingFileOpens[0]))
+                return;
+            openFile(pendingFileOpens.shift());
+        }
+    }
+
     function openMediaFile(path, startPlayback, loadSiblings, guessGridMode) {
         const ext = CPlay.player.returnFileExtension(path.toString()).toLowerCase();
         if (ext === "cplaylist" || ext === "cplay_playlist" || ext === "cplay_list") {
@@ -408,6 +430,11 @@ Kirigami.ApplicationWindow {
     }
 
     Connections {
+        function onFileOpenRequested(path) {
+            WindowHelpers.showWindow(window);
+            window.pendingFileOpens.push(path);
+            window.openPendingFiles();
+        }
         function onActionsUpdated() {
             actions.updateShortcuts();
             actionsAlternate.updateShortcuts();
@@ -1224,6 +1251,10 @@ Kirigami.ApplicationWindow {
         id: slides
         hostWindow: window
 
+        onBusyIndicatorChanged: {
+            if (!busyIndicator)
+                Qt.callLater(window.openPendingFiles);
+        }
     }
     SlidesVisibilityView {
         id: slidesVisView

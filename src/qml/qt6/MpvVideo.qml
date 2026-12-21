@@ -23,6 +23,7 @@ MpvObject {
     // True while the initial startup file/playlist (if one is configured) is being loaded, so
     // onPlaylistModelChanged()/onPlaySectionsModelChanged() can apply the "show at startup" settings.
     property bool loadingStartupFile: false
+    property bool startupComplete: false
     property bool autoPlayPending: false
     property bool playAfterLoad: false
 
@@ -160,14 +161,16 @@ MpvObject {
         if (PlaylistSettings.playSectionsViewVisibilityAtStartup === 1 && root.hostWindow.sectionsPanel.state === "hidden") {
             root.hostWindow.playerActions.toggleSectionsAction.trigger();
         }
-        if (CPlay.getStartupFile() !== "") {
+        if (root.hostWindow.startupMedia !== "") {
             loadingStartupFile = true;
-            root.hostWindow.openMediaFile(CPlay.getStartupFile(), false, PlaylistSettings.loadSiblings);
+            root.hostWindow.openMediaFile(root.hostWindow.startupMedia, false, PlaylistSettings.loadSiblings);
             // The load above runs synchronously, so onPlaylistModelChanged()/onPlaySectionsModelChanged()
             // have already run if they were triggered - clear the startup flag either way so later
             // loads are not affected.
             loadingStartupFile = false;
         }
+        startupComplete = true;
+        root.hostWindow.openPendingFiles();
     }
     onResetOrientation: {
         root.angle = GridSettings.surfaceAngle;

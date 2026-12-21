@@ -1597,7 +1597,7 @@ void MpvObject::loadFile(const QString &file, bool updateLastPlayedFile, bool gu
         fileInfo.setFile(fileToLoad);
     }
 
-    const QString ext = fileInfo.suffix();
+    const QString ext = fileInfo.suffix().toLower();
     if (playlist) {
         if (!loadJSONPlayList(fileToLoad, updateLastPlayedFile))
             Q_EMIT playlistLoadFailed(fileToLoad);

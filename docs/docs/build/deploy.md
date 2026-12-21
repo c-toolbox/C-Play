@@ -49,6 +49,26 @@ Windows keeping a DLL locked while C-Play runs is not a complete dependency chec
 3. Compile `CPlay_Pack_Installer.nsi` with NSIS from the staging directory, where `bin/` and `LICENSE.txt` are available. The script packages the staged `bin/` tree.
 4. Test the installer on a separate machine before distributing it to the cluster.
 
-The current NSIS script does not launch a Visual C++ Redistributable installer. Ensure the target machines have the runtime required by your MSVC build; placing `vc_redist.x64.exe` in `bin/` only includes that file in the package. If you change the installer to install the runtime, test that step as part of packaging.
+For MSVC deployments, place `VC_redist.x64.exe` in `bin/` before packaging if the target machines need the Visual C++ runtime. NSIS runs the bundled redistributable before registering file types and removes the redistributable installer afterwards. ZIP users can run it directly.
 
 For a ZIP distribution, use the generated `CPlay_Pack_Zip.bat` script and verify the extracted application in the same way.
+
+## Windows file associations
+
+The Windows build places `C-Play-File-Associations.exe` beside `C-Play.exe` in both packages. Keep it with the player and its Qt Core runtime. NSIS selects **Register C-Play file types for this user** by default. The helper stays installed even if that option is cleared.
+
+Double-click the helper to register the adjacent player and optionally open Windows Default apps. For a scripted deployment, use the same silent commands as the installer and uninstaller.
+
+```powershell
+# Register this folder for the current Windows user.
+.\C-Play-File-Associations.exe --register-file-types
+
+# Before removing a portable copy, remove only registrations still pointing to it.
+.\C-Play-File-Associations.exe --unregister-file-types
+```
+
+Both commands also work with `C-Play.exe`. Windows preserves existing user choices for other apps.
+
+Explorer reads the document icons from `C-Play.exe`. After replacing a portable build, run the helper again to refresh the icons. To change the artwork, edit and run `tools/windows/generate-file-icons.ps1` on Windows, then rebuild the player with the updated icons in `data/images/filetypes/`. Keep the resource IDs in `ids.h` stable across releases.
+
+To check the registration, [choose C-Play in Default apps](/install#open-c-play-files-from-windows-explorer) and double-click a presentation in Explorer. Then open a playlist from Explorer and check that it appears in the same master window. To test a portable or cluster build, launch that master from a different folder, switch to Explorer and repeat the check without changing the registered copy. Cluster launch commands with explicit options continue to start their own processes.

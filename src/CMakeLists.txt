@@ -8,7 +8,7 @@ set(CPLAY_VERSION_MAJOR 2)
 set(CPLAY_VERSION_MINOR 5)
 set(CPLAY_VERSION_PATCH 0)
 set(CPLAY_VERSION_PR_NAME "Beta")
-set(CPLAY_VERSION_PR_VERS 4)
+set(CPLAY_VERSION_PR_VERS 5)
 
 qt_add_executable(${TARGET_NAME})
 set_compile_options(${TARGET_NAME})
@@ -149,6 +149,7 @@ set(SOURCE_FILES
     worker.h
     utils/autosave.cpp
     utils/autosave.h
+    utils/documenttypes.h
     utils/controlnumbers.h
     utils/documentvalidation.h
     utils/jsonfile.h
@@ -430,7 +431,16 @@ target_sources(${TARGET_NAME}
     ../data/images/images.qrc
 )
 if(WIN32)
-    target_sources(${TARGET_NAME} PRIVATE ../data/images/icon.rc)
+    set(CPLAY_ASSOCIATION_SOURCES utils/windowsfileassociations.cpp utils/windowsfileassociations.h)
+    target_sources(${TARGET_NAME} PRIVATE ../data/images/player.rc
+        utils/windowsfileopen.cpp utils/windowsfileopen.h ${CPLAY_ASSOCIATION_SOURCES})
+    # This utility only needs Qt Core and Windows. It also works when the player
+    # and its graphics or media dependencies cannot start.
+    set(CPLAY_ASSOCIATION_TOOL C-Play-File-Associations)
+    qt_add_executable(${CPLAY_ASSOCIATION_TOOL} WIN32
+        fileassociations.cpp ../data/images/icon.rc ${CPLAY_ASSOCIATION_SOURCES})
+    set_target_properties(${CPLAY_ASSOCIATION_TOOL} PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+    target_link_libraries(${CPLAY_ASSOCIATION_TOOL} PRIVATE Qt6::Core shell32 user32)
     # UTF-8 as the process code page (Windows 10 1903 and later): narrow-string Windows and
     # C runtime calls in C-Play and its libraries (SGCT mesh, blend and overlay paths among
     # them) then accept paths with characters such as å, ä and ö.
@@ -979,6 +989,19 @@ if(BUILD_TESTING)
     target_include_directories(cplay-sync-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(cplay-sync-test PRIVATE sgct)
     add_test(NAME cplay-sync-test COMMAND cplay-sync-test)
+
+    if(WIN32)
+        add_executable(cplay-file-open-test ../tests/windowsfileopen.cpp
+            ../data/images/player.rc ../data/images/images.qrc
+            utils/windowsfileopen.cpp ${CPLAY_ASSOCIATION_SOURCES})
+        set_target_properties(cplay-file-open-test PROPERTIES
+            WIN32_EXECUTABLE FALSE AUTOMOC OFF AUTOUIC OFF AUTORCC ON)
+        target_include_directories(cplay-file-open-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+        target_link_libraries(cplay-file-open-test PRIVATE Qt6::Core shell32 user32)
+        add_test(NAME cplay-file-open-test COMMAND cplay-file-open-test)
+        set_tests_properties(cplay-file-open-test PROPERTIES ENVIRONMENT_MODIFICATION
+            "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
+    endif()
 endif()
 
 # Used directly by C-Play; SGCT links them privately so they are not propagated.
@@ -1008,7 +1031,7 @@ target_compile_definitions(${TARGET_NAME} PUBLIC CPLAY_VERSION_MAJOR=${CPLAY_VER
 target_compile_definitions(${TARGET_NAME} PUBLIC CPLAY_VERSION_MINOR=${CPLAY_VERSION_MINOR})
 target_compile_definitions(${TARGET_NAME} PUBLIC CPLAY_VERSION_PATCH=${CPLAY_VERSION_PATCH})
 
-install(TARGETS ${TARGET_NAME} DESTINATION ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
+install(TARGETS ${TARGET_NAME} ${CPLAY_ASSOCIATION_TOOL} DESTINATION ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
 
 if(CPLAY_INSTALL_DEPENDENCIES)
     get_target_property(_qmake_executable Qt6::qmake IMPORTED_LOCATION)

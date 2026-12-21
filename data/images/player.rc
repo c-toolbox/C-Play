@@ -1,0 +1,8 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "icon.rc"
+#include "filetypes/ids.h"
+
+CPLAY_ICON_FILE     ICON "filetypes/cplayfile.ico"
+CPLAY_ICON_PLAYLIST ICON "filetypes/cplaylist.ico"
+CPLAY_ICON_PRES     ICON "filetypes/cplaypres.ico"
+CPLAY_ICON_MULTI    ICON "filetypes/cplaymulti.ico"

@@ -869,7 +869,7 @@ void PlayListItem::updateToNewFile(const QString &path) {
 
 void PlayListItem::loadDetailsFromDisk() {
     QFileInfo checkedFilePathInfo(filePath());
-    QString fileExt = checkedFilePathInfo.suffix();
+    const QString fileExt = checkedFilePathInfo.suffix().toLower();
 
     m_hasDescriptionFile = false;
 

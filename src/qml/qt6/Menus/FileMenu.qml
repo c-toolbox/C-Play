@@ -31,7 +31,8 @@ Menu {
         id: recentMediaFilesMenu
 
         title: qsTr("Open Recent Media Files")
-        icon.name: "document-open-recent"
+        icon.source: "qrc:/filetypes/cplayfile.ico"
+        icon.color: "transparent"
 
         Instantiator {
             id: recentMediaFilesMenuInstantiator
@@ -42,6 +43,8 @@ Menu {
                 id: mediaItem
                 required property var modelData
                 text: mediaItem.modelData
+                icon.source: CPlay.documentIcon(mediaItem.modelData)
+                icon.color: "transparent"
 
                 onTriggered: root.hostWindow.openRecentMediaFile(mediaItem.modelData)
             }
@@ -70,7 +73,8 @@ Menu {
         id: recentPlaylistsMenu
 
         title: qsTr("Open Recent Playlists")
-        icon.name: "format-list-unordered"
+        icon.source: "qrc:/filetypes/cplaylist.ico"
+        icon.color: "transparent"
 
         Instantiator {
             id: recentPlaylistsMenuInstantiator
@@ -81,6 +85,8 @@ Menu {
                 id: playlistItem
                 required property var modelData
                 text: playlistItem.modelData
+                icon.source: CPlay.documentIcon(playlistItem.modelData)
+                icon.color: "transparent"
 
                 onTriggered: {
                     root.hostWindow.loadingNotice.expect(playlistItem.modelData);
@@ -113,7 +119,8 @@ Menu {
         id: recentPresentationsMenu
 
         title: qsTr("Open Recent Presentations")
-        icon.name: "document-open"
+        icon.source: "qrc:/filetypes/cplaypres.ico"
+        icon.color: "transparent"
 
         Instantiator {
             id: recentPresentationsMenuInstantiator
@@ -124,6 +131,8 @@ Menu {
                 id: presentationItem
                 required property var modelData
                 text: presentationItem.modelData
+                icon.source: CPlay.documentIcon(presentationItem.modelData)
+                icon.color: "transparent"
 
                 onTriggered: {
                     root.hostWindow.slidesPanel.presentationToLoad = presentationItem.modelData;
@@ -189,6 +198,8 @@ Menu {
                 id: recentItem
                 required property var modelData
                 text: recentItem.modelData.text
+                icon.source: recentItem.modelData.heading ? "" : CPlay.documentIcon(recentItem.modelData.path)
+                icon.color: "transparent"
                 enabled: !recentItem.modelData.heading
                 font.bold: recentItem.modelData.heading
 
@@ -237,6 +248,18 @@ Menu {
     //MenuItem { action: actions["openUrlAction"] }
 
     MenuSeparator {
+    }
+    MenuItem {
+        visible: Qt.platform.os === "windows"
+        text: qsTr("Set C-Play as Default App...")
+        onTriggered: {
+            if (!CPlay.registerFileTypes()) {
+                root.hostWindow.displayOverlay.message(qsTr("Could not register C-Play file types"));
+                return;
+            }
+            if (!Qt.openUrlExternally("ms-settings:defaultapps?registeredAppUser=C-Play"))
+                root.hostWindow.displayOverlay.message(qsTr("Choose C-Play in Windows Settings → Apps → Default apps"));
+        }
     }
     MenuItem {
         action: root.hostWindow.playerActions["quitApplicationAction"]

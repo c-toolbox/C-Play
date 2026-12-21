@@ -22,8 +22,9 @@ ItemDelegate {
     required property int index
     required property var model
 
-    property string iconName: "kt-set-max-upload-speed"
-    property int iconWidth: 0
+    // The name is the playlist entry. The path can be the video it references.
+    readonly property url documentIcon: CPlay.documentIcon(root.model.name)
+    readonly property bool hasDocumentIcon: root.documentIcon.toString() !== ""
     property string rowNumber: String(root.index + 1)
     property bool showPrepare: false
 
@@ -58,6 +59,7 @@ ItemDelegate {
     hoverEnabled: true
     implicitWidth: ListView.view.width
     padding: 0
+    leftPadding: Kirigami.Units.smallSpacing
     rightPadding: dragHandleRect.width + Kirigami.Units.smallSpacing
 
     background: Rectangle {
@@ -81,12 +83,20 @@ ItemDelegate {
             Layout.fillWidth: true
             Layout.minimumWidth: 0
             color: root.hovered || root.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
-            icon.color: color
-            icon.name: root.iconName
-            icon.width: root.iconWidth
+            icon.name: root.hasDocumentIcon ? "" : "folder-videos-symbolic"
+            icon.source: root.documentIcon
+            icon.color: root.hasDocumentIcon ? "transparent" : color
+            icon.width: Kirigami.Units.iconSizes.smallMedium
             selected: root.down
             subtitle: root.subText()
             title: root.mainText()
+        }
+        Kirigami.Icon {
+            visible: root.model.isPlaying
+            Layout.preferredWidth: Kirigami.Units.iconSizes.small
+            Layout.preferredHeight: Layout.preferredWidth
+            source: root.panel.video.pause ? "media-playback-pause" : "media-playback-start"
+            color: root.hovered || root.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
         }
         ToolButton {
             objectName: "playlistPrepare"
@@ -249,26 +259,5 @@ ItemDelegate {
         }
     }
 
-    onDoubleClicked: {
-        iconWidth = Kirigami.Units.gridUnit * 1.8;
-        root.panel.video.cuePlaylistItem(root.index, false);
-    }
-
-    Connections {
-        function onPauseChanged() {
-            if (root.model.isPlaying) {
-                if (root.panel.video.pause) {
-                    root.iconName = "media-playback-pause";
-                } else {
-                    root.iconName = "media-playback-start";
-                }
-                root.iconWidth = root.height * 0.8;
-            } else {
-                root.iconName = "kt-set-max-upload-speed";
-                root.iconWidth = 0;
-            }
-        }
-
-        target: root.panel.hostWindow.video
-    }
+    onDoubleClicked: root.panel.video.cuePlaylistItem(root.index, false)
 }

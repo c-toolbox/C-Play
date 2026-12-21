@@ -245,6 +245,7 @@ public:
     // Local path for a file url or path from QML (selectedFile, drop urls). Do not strip
     // "file:///" in QML: it leaves "%23" for '#' and misses network shares ("file://server/...").
     Q_INVOKABLE QString urlToPath(const QString &url);
+    Q_INVOKABLE QUrl documentIcon(const QString &path) const;
     Q_INVOKABLE QString argument(int key);
     Q_INVOKABLE void addArgument(int key, const QString &value);
     Q_INVOKABLE QAction *action(const QString &name);
@@ -257,7 +258,7 @@ public:
     Q_INVOKABLE void activateColorScheme(const QString &name);
     Q_INVOKABLE void configureShortcuts();
     Q_INVOKABLE void updateAboutOtherText(const QString &mpvVersion, const QString &ffmpegVersion);
-    Q_INVOKABLE QString getStartupFile();
+    Q_INVOKABLE bool registerFileTypes();
     Q_INVOKABLE QString mpvOptionsPath(const QString &name, const QString &suffix);
     // Global mpv configurations: the folders in data/mpv-conf (each with an all.json), and
     // the one loaded at startup (from --mpvconf, else the saved PlaybackSettings choice).
@@ -299,7 +300,6 @@ public:
     bool getFontPath(const std::string& inFontName, std::string& outPath);
     int getFadeDurationCurrentTime(bool restart);
     int getFadeDurationSetting();
-    void setStartupFile(std::string filePath);
 
     Q_PROPERTY(QStringList fonts
         READ fonts
@@ -478,6 +478,7 @@ public:
 #endif
 
 Q_SIGNALS:
+    void fileOpenRequested(const QString &path);
     void captureNodesChanged();
     void actionsUpdated();
     void applicationInteraction();
@@ -598,7 +599,6 @@ private:
 
     QMap<int, QString> m_args;
     QString m_systemDefaultStyle;
-    QString m_startupFileFromCmd;
     RenderThread renderThread;
     QElapsedTimer fadeDurationTimer;
     static Application *_instance;

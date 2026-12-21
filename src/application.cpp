@@ -25,6 +25,7 @@
 #include "telemetry/nodeshutdowncoordinator.h"
 #include <capture/nodecaptureinventory.h>
 #include "utils/autosave.h"
+#include "utils/documenttypes.h"
 #include "utils/pathutils.h"
 #include "utils/textencoding.h"
 #include "utils/ytdlpresolver.h"
@@ -73,7 +74,6 @@
 #include "locationsettings.h"
 #include "mousesettings.h"
 #include "playbacksettings.h"
-#include "playlistsettings.h"
 #include "presentationsettings.h"
 #include "streamsettings.h"
 #include "tcpcontrolsettings.h"
@@ -144,6 +144,7 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include "utils/windowsfileassociations.h"
 #endif
 
 #include <bit>
@@ -723,6 +724,11 @@ QString Application::urlToPath(const QString &url) {
     return PathUtils::toLocalPath(url);
 }
 
+QUrl Application::documentIcon(const QString &path) const {
+    const auto *type = DocumentTypes::fromSuffix(QFileInfo(PathUtils::toLocalPath(path)).suffix());
+    return type ? QUrl(QStringLiteral("qrc") + QString::fromLatin1(type->iconPath)) : QUrl();
+}
+
 void Application::setLayersRenderer(LayersRendererQtItem* item) {
     m_layersRenderer = item;
 }
@@ -836,8 +842,12 @@ int Application::getFadeDurationSetting() {
     return PlaybackSettings::fadeDuration();
 }
 
-void Application::setStartupFile(std::string filePath) {
-    m_startupFileFromCmd = QString::fromStdString(filePath);
+bool Application::registerFileTypes() {
+#ifdef Q_OS_WIN
+    return WindowsFileOpen::setFileAssociations(true, QCoreApplication::applicationFilePath());
+#else
+    return false;
+#endif
 }
 
 QStringList Application::fonts() {
@@ -1365,13 +1375,6 @@ void Application::updateAboutOtherText(const QString &mpvVersion, const QString 
 #endif
     m_aboutData->setOtherText(otherText);
     KAboutData::setApplicationData(*m_aboutData);
-}
-
-QString Application::getStartupFile() {
-    if (m_startupFileFromCmd.isEmpty())
-        return PlaylistSettings::playlistToLoadOnStartup();
-    else
-        return m_startupFileFromCmd;
 }
 
 Application::FontScanResult Application::scanFonts(QFontDatabase* db) {

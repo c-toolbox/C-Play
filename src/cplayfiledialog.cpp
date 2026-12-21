@@ -8,10 +8,13 @@
 #include "cplayfiledialog.h"
 
 #include "userinterfacesettings.h"
+#include "utils/documenttypes.h"
 
 #include <QDir>
 #include <QFileDialog>
+#include <QFileIconProvider>
 #include <QFileInfo>
+#include <QHash>
 #include <QMessageBox>
 #include <QMetaObject>
 #include <QPointer>
@@ -22,6 +25,31 @@
 #include <QTimer>
 #include <QWidget>
 #include <QWindow>
+
+namespace {
+
+class DocumentIconProvider final : public QObject, public QFileIconProvider {
+public:
+    using QObject::QObject;
+    using QFileIconProvider::icon;
+
+    QIcon icon(const QFileInfo &info) const override {
+        const auto *type = DocumentTypes::fromSuffix(info.suffix());
+        if (!type || !info.isFile())
+            return QFileIconProvider::icon(info);
+
+        // Share the decoded icons across all rows in this dialog.
+        auto &icon = m_icons[type];
+        if (icon.isNull())
+            icon = QIcon(QString::fromLatin1(type->iconPath));
+        return icon;
+    }
+
+private:
+    mutable QHash<const DocumentTypes::Type *, QIcon> m_icons;
+};
+
+} // namespace
 
 CPlayFileDialog::CPlayFileDialog(QObject* parent)
     : QObject(parent) {
@@ -167,6 +195,10 @@ void CPlayFileDialog::openDialog(bool useNativeDialog) {
         if (!useNativeDialog) {
             m_dialog->setOption(QFileDialog::DontUseNativeDialog, true);
         }
+        // Native dialogs use the system associations. Qt's own views also
+        // work with portable installs that have never registered file types.
+        if (!m_useFolder && m_dialog->iconProvider())
+            m_dialog->setIconProvider(new DocumentIconProvider(m_dialog));
         if (m_useFolder) {
             m_dialog->setFileMode(QFileDialog::Directory);
             m_dialog->setOption(QFileDialog::ShowDirsOnly, true);
