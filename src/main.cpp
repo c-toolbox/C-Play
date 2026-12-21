@@ -251,6 +251,19 @@ static const NodeMainVideo& resolveNodeMainVideo(NodeMainVideo &nodeMainVideo, c
 static void keepNodeWindowsComposed(bool startup);
 #endif // WIN32
 
+// JACK client name of a main video player on this node. JACK renames a client whose name is
+// taken ("cplay-main-01"), so the route mirror would find another process's players. A node
+// that shares its computer, and so its JACK server, with another cluster node gets its own.
+static std::string mainVideoJackName(std::string_view name) {
+    const ClusterManager &cluster = ClusterManager::instance();
+    const int self = cluster.thisNodeId();
+    for (int i = 0; i < cluster.numberOfNodes(); ++i) {
+        if (i != self && NetworkManager::instance().matchesAddress(cluster.node(i).address()))
+            return std::format("{}-node{}", name, self);
+    }
+    return std::string(name);
+}
+
 static void initOGL(GLFWwindow *) {
     if (Engine::instance().isServer())
         return;
@@ -278,7 +291,7 @@ static void initOGL(GLFWwindow *) {
 #else
     mainVideoLayer = std::make_shared<VideoLayer>(get_proc_address_glfw_v1, allowDirectRendering, !logFilePath.empty() || !logLevel.empty(), logLevel);
 #endif
-    mainVideoLayer->setJackName("cplay-main");
+    mainVideoLayer->setJackName(mainVideoJackName("cplay-main"));
     mainVideoLayer->initializeAndLoad(SyncHelper::instance().variables.loadedFile);
     primaryLayers.push_back(mainVideoLayer);
 
@@ -348,6 +361,30 @@ static BaseLayer::FisheyeCrop mainVideoFisheyeCrop() {
     c.orientation = glm::vec3(v.fisheyeCropYaw, v.fisheyeCropPitch, v.fisheyeCropRoll);
     c.crop = glm::vec4(v.fisheyeCropLeft, v.fisheyeCropRight, v.fisheyeCropBottom, v.fisheyeCropTop);
     return c;
+}
+
+// The layers synced to the nodes, top to bottom: master FRONT layers, the slide render stack
+// reversed (it follows the render order of the triggered slide, see
+// SlidesModel::buildRenderStack), then master BACK layers.
+static std::vector<std::shared_ptr<BaseLayer>> layersForNodes(const QList<QSharedPointer<LayersModel>>& slides,
+                                                               LayersModel* masterSlide) {
+    std::vector<std::shared_ptr<BaseLayer>> layers;
+    std::vector<std::shared_ptr<BaseLayer>> masterBackLayers;
+    if (masterSlide) {
+        int numLayers = masterSlide->numberOfLayers();
+        for (int l = 0; l < numLayers; l++) {
+            std::shared_ptr<BaseLayer> masterLayer = masterSlide->layerShared(l);
+            if (masterLayer && masterLayer->hierarchy() == BaseLayer::LayerHierarchy::FRONT)
+                layers.push_back(masterLayer);
+            else
+                masterBackLayers.push_back(masterLayer);
+        }
+    }
+    std::vector<std::shared_ptr<BaseLayer>> slideStack = Application::instance().slidesModel()->buildRenderStack(slides);
+    layers.insert(layers.end(), slideStack.rbegin(), slideStack.rend());
+    layers.insert(layers.end(), masterBackLayers.begin(), masterBackLayers.end());
+    std::erase_if(layers, [](const auto& layer) { return !layer || !layer->syncToNodes(); });
+    return layers;
 }
 
 static std::vector<std::byte> encode() {
@@ -654,28 +691,9 @@ static std::vector<std::byte> encode() {
             if (masterSlidePtr)
                 needLayerSync |= masterSlidePtr->consumeSyncRequest();
 
-            // Layers top to bottom: master FRONT layers, the slide render stack reversed (it
-            // follows the render order of the triggered slide, see SlidesModel::buildRenderStack),
-            // then master BACK layers.
-            std::vector<std::shared_ptr<BaseLayer>> layersToSync;
-            std::vector<std::shared_ptr<BaseLayer>> masterBackLayers;
-            if (masterSlidePtr) {
-                int numLayers = masterSlidePtr->numberOfLayers();
-                for (int l = 0; l < numLayers; l++) {
-                    std::shared_ptr<BaseLayer> masterLayer = masterSlidePtr->layerShared(l);
-                    if (masterLayer && masterLayer->hierarchy() == BaseLayer::LayerHierarchy::FRONT)
-                        layersToSync.push_back(masterLayer);
-                    else
-                        masterBackLayers.push_back(masterLayer);
-                }
-            }
-            std::vector<std::shared_ptr<BaseLayer>> slideStack = Application::instance().slidesModel()->buildRenderStack(slidesSnapshot);
-            layersToSync.insert(layersToSync.end(), slideStack.rbegin(), slideStack.rend());
-            layersToSync.insert(layersToSync.end(), masterBackLayers.begin(), masterBackLayers.end());
-
             // Freeze membership before writing the count. Rechecking syncToNodes()
             // in the encode loop could send a different number of packets.
-            std::erase_if(layersToSync, [](const auto& layer) { return !layer || !layer->syncToNodes(); });
+            std::vector<std::shared_ptr<BaseLayer>> layersToSync = layersForNodes(slidesSnapshot, masterSlidePtr);
             for (const auto& layer : layersToSync)
                 needLayerSync |= layer->needSync();
 
@@ -701,6 +719,14 @@ static std::vector<std::byte> encode() {
                 serializeObject(data, static_cast<int>(payload.size()));
                 data.insert(data.end(), payload.begin(), payload.end());
             }
+        }
+    } else {
+        stateLock.unlock(); // Never nest the GUI state lock with slide or layer locks.
+        // Without the layer packets, a layer whose audio is relayed to the nodes is silent here.
+        QList<QSharedPointer<LayersModel>> slidesSnapshot;
+        if (Application::instance().slidesModel()->trySnapshotSlides(slidesSnapshot, nullptr)) {
+            for (const auto& layer : layersForNodes(slidesSnapshot, Application::instance().slidesModel()->masterSlide()))
+                layer->monitorNodeStreamAudio();
         }
     }
 
@@ -1659,7 +1685,7 @@ static void postSyncPreDraw() {
             if (!secondVideoLayer) {
                 secondVideoLayer = std::make_shared<decltype(mainVideoLayer)::element_type>(
                     get_proc_address_glfw_v1, allowDirectRendering, !logFilePath.empty() || !logLevel.empty(), logLevel);
-                secondVideoLayer->setJackName("cplay-main-b");
+                secondVideoLayer->setJackName(mainVideoJackName("cplay-main-b"));
                 secondVideoLayer->initializeAndLoad({});
             }
             NodeMainVideo standby;

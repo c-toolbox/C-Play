@@ -25,6 +25,7 @@
 #include <thread>
 
 #ifdef _WIN32
+#include <deque>
 #include <windows.h>
 #else
 #include <fcntl.h>
@@ -55,8 +56,8 @@ public:
             m_reader.join();
         }
 #ifdef _WIN32
-        if (m_handle != INVALID_HANDLE_VALUE)
-            CloseHandle(m_handle);
+        for (const HANDLE handle : m_handles)
+            CloseHandle(handle);
 #else
         if (m_fd >= 0)
             ::close(m_fd);
@@ -66,12 +67,10 @@ public:
     bool start(LayerAudioRelay &relay) {
 #ifdef _WIN32
         name = R"(\\.\pipe\cplay-)" + QUuid::createUuid().toString(QUuid::WithoutBraces).toStdString();
-        m_handle = CreateNamedPipeA(name.c_str(), PIPE_ACCESS_INBOUND | FILE_FLAG_FIRST_PIPE_INSTANCE,
-                                    PIPE_TYPE_BYTE | PIPE_NOWAIT | PIPE_REJECT_REMOTE_CLIENTS,
-                                    1, 0, 131072, 0, nullptr);
-        if (m_handle == INVALID_HANDLE_VALUE)
+        const HANDLE first = createInstance(FILE_FLAG_FIRST_PIPE_INSTANCE);
+        if (first == INVALID_HANDLE_VALUE)
             return false;
-        ConnectNamedPipe(m_handle, nullptr);
+        m_handles.push_back(first);
 #else
         if (!m_dir.isValid())
             return false;
@@ -118,16 +117,49 @@ public:
 private:
     std::jthread m_reader;
 #ifdef _WIN32
-    HANDLE m_handle = INVALID_HANDLE_VALUE;
+    // Oldest first. mpv can open its output again before the reader has drained and
+    // released the previous connection, so the last instance is kept listening: with
+    // none free, ao_pcm's open fails with ERROR_PIPE_BUSY and mpv plays no audio.
+    std::deque<HANDLE> m_handles;
+
+    HANDLE createInstance(DWORD flags) const {
+        const HANDLE handle = CreateNamedPipeA(name.c_str(), PIPE_ACCESS_INBOUND | flags,
+                                               PIPE_TYPE_BYTE | PIPE_NOWAIT | PIPE_REJECT_REMOTE_CLIENTS,
+                                               PIPE_UNLIMITED_INSTANCES, 0, 131072, 0, nullptr);
+        if (handle != INVALID_HANDLE_VALUE)
+            ConnectNamedPipe(handle, nullptr);
+        return handle;
+    }
+
+    // In nonblocking mode, ConnectNamedPipe reports whether a writer has opened the instance.
+    static bool hasWriter(HANDLE handle) {
+        if (ConnectNamedPipe(handle, nullptr))
+            return false;
+        const DWORD error = GetLastError();
+        return error == ERROR_PIPE_CONNECTED || error == ERROR_NO_DATA;
+    }
+
     size_t readBytes(std::byte *buf, size_t size) {
-        DWORD n = 0;
-        if (ReadFile(m_handle, buf, static_cast<DWORD>(size), &n, nullptr))
-            return n;
-        if (GetLastError() == ERROR_BROKEN_PIPE) {
-            DisconnectNamedPipe(m_handle);
-            ConnectNamedPipe(m_handle, nullptr);
+        if (hasWriter(m_handles.back())) {
+            const HANDLE spare = createInstance(0);
+            if (spare != INVALID_HANDLE_VALUE)
+                m_handles.push_back(spare);
         }
-        return 0;
+        for (;;) {
+            DWORD n = 0;
+            if (ReadFile(m_handles.front(), buf, static_cast<DWORD>(size), &n, nullptr))
+                return n;
+            if (GetLastError() != ERROR_BROKEN_PIPE)
+                return 0;
+            // That writer is closed and drained. A newer one is on the next instance.
+            if (m_handles.size() == 1) {
+                DisconnectNamedPipe(m_handles.front());
+                ConnectNamedPipe(m_handles.front(), nullptr);
+                return 0;
+            }
+            CloseHandle(m_handles.front());
+            m_handles.pop_front();
+        }
     }
 #else
     QTemporaryDir m_dir;

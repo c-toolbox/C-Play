@@ -84,8 +84,10 @@ void applyAudioOutput(MpvLayer::mpvData& vd) {
             mpv::qt::set_property(vd.handle, QStringLiteral("ao"), AudioSettings::preferredAudioOutputDriver(), vd.loggingOn);
         }
     }
-    if (vd.isMaster && vd.audioEnabled) {
-        mpv::qt::set_property(vd.handle, QStringLiteral("mute"), vd.volumeMute || !AudioSettings::enableAudioOnMaster(), vd.loggingOn);
+    // setVolumeMute only stores the mute while a node's audio is off: apply it once audio is on.
+    if (vd.audioEnabled) {
+        const bool mute = vd.volumeMute || (vd.isMaster && !AudioSettings::enableAudioOnMaster());
+        mpv::qt::set_property(vd.handle, QStringLiteral("mute"), mute, vd.loggingOn);
     }
 }
 } // namespace

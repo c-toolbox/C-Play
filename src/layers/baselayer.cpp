@@ -3274,6 +3274,16 @@ void BaseLayer::encodeAlwaysForNodes(std::vector<std::byte>& data) {
     encodeAlways(data);
 }
 
+void BaseLayer::monitorNodeStreamAudio() {
+#ifdef NODE_STREAM_SUPPORT
+    // The same layers that encodeFullForNodes and encodeAlwaysForNodes give an audio trailer.
+    if (!nodeStreamOutputEnabled() || masterPlaceholderEnabled())
+        return;
+    std::vector<std::byte> unsent;
+    encodeNodeStreamAudio(unsent);
+#endif
+}
+
 std::string BaseLayer::targetNode() const {
     std::lock_guard<std::mutex> lock(m_captureTargetMutex);
     return m_captureTargetNode;

@@ -692,6 +692,9 @@ public:
     int syncTypeForNodes() const;
     void encodeFullForNodes(std::vector<std::byte>& data);
     void encodeAlwaysForNodes(std::vector<std::byte>& data);
+    // Master, while cluster sync is off: nothing is sent, but audio relayed to the nodes is
+    // only heard on the master through the monitor that the layer packets feed.
+    void monitorNodeStreamAudio();
 
     // Image shown by layers of the given type while their input has no signal (empty = none). Any thread.
     static void setNoSignalImageFile(LayerType type, const std::string& file);

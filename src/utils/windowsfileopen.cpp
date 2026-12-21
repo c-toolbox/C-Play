@@ -149,8 +149,12 @@ bool Receiver::listen(std::function<void(const QString &)> open) {
         m_open = std::move(open);
         m_window = CreateWindowExW(0, m_name.c_str(), L"", 0, 0, 0, 0, 0, HWND_MESSAGE,
                                    nullptr, cls.hInstance, nullptr);
-        if (m_window)
+        if (m_window) {
             SetWindowLongPtrW(m_window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(this));
+            // Explorer starts the forwarding copy unelevated. Without this, UIPI drops its
+            // WM_COPYDATA to a master that runs as administrator. windowProc checks the path.
+            ChangeWindowMessageFilterEx(m_window, WM_COPYDATA, MSGFLT_ALLOW, nullptr);
+        }
     }
     releaseStartupLock();
     return m_window != nullptr;
