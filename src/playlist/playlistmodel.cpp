@@ -15,6 +15,7 @@
 #include "worker.h"
 #include "utils/autosave.h"
 #include "utils/jsonfile.h"
+#include "utils/listtext.h"
 #include "utils/rowmove.h"
 #include "utils/pathutils.h"
 
@@ -410,7 +411,7 @@ int PlaySectionsModel::sectionEOSMode(int i) const {
     return m_currentEditItem->sectionEOSMode(i);
 }
 
-std::string PlaySectionsModel::getSectionsAsFormattedString(size_t charsPerItem) const {
+std::string PlaySectionsModel::getSectionsAsFormattedString(int charsPerItem) const {
     if (!m_currentEditItem)
         return "";
 
@@ -424,14 +425,7 @@ std::string PlaySectionsModel::getSectionsAsFormattedString(size_t charsPerItem)
 
         std::string duration = Application::formatTime(playListItemSection.endTime - playListItemSection.startTime).toStdString();
 
-        size_t countChars = title.size() + duration.size();
-        if (countChars < charsPerItem) {
-            title.insert(title.end(), charsPerItem - countChars, ' ');
-        } else if (countChars >= charsPerItem) {
-            title.erase(title.end() - (countChars - charsPerItem + 4), title.end());
-            title.insert(title.end(), 3, '.');
-            title.insert(title.end(), 1, ' ');
-        }
+        ListText::fitTitle(title, charsPerItem, duration.size());
         std::string itemText = title + duration;
         fullItemList += itemText;
         if (i < m_currentEditItem->numberOfSections() - 1)
@@ -694,14 +688,7 @@ std::string PlayListModel::getListAsFormattedString(int charsPerItem) const {
         }
         std::string duration = Application::formatTime(m_playList[i]->duration()).toStdString();
 
-        size_t countChars = title.size() + duration.size();
-        if (countChars < charsPerItem) {
-            title.insert(title.end(), charsPerItem - countChars, ' ');
-        } else if (countChars >= charsPerItem) {
-            title.erase(title.end() - (countChars - charsPerItem + 4), title.end());
-            title.insert(title.end(), 3, '.');
-            title.insert(title.end(), 1, ' ');
-        }
+        ListText::fitTitle(title, charsPerItem, duration.size());
         std::string itemText = title + duration;
         fullItemList += itemText;
         if (i < m_playList.size() - 1)

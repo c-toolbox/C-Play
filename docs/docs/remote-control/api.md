@@ -23,6 +23,10 @@ Endpoints support **HTTP POST** and/or **HTTP GET** requests. Unless noted other
 
 Numeric playback setters require a complete number in the documented range. For example, use `/position?set=90` for one minute and thirty seconds. Supplying `set=00:01:30`, a non-finite value or an invalid volume such as `level=150` returns HTTP 400 and leaves playback unchanged. The shared control dispatcher reports these failures with `accepted=false`.
 
+Requests that read or change the player, playlist, slides or layers run on C-Play's UI thread. If it is busy for more than 5 seconds, for example while a large show loads, they return HTTP 503 (`C-Play did not respond`) and can be retried. `/status` keeps answering.
+
+`charsPerItem` sets the width of each row in the text lists, at most 4096. With `0` or less, titles are not padded or shortened. Titles are cut to fit; a duration is always shown whole, even when it is wider than the row.
+
 A sample Medialon Manager 7 project demonstrating these commands is available [here](https://github.com/c-toolbox/C-Play/tree/master/help/http_server).
 
 ---

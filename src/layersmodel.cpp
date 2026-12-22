@@ -13,6 +13,7 @@
 #include "presentationsettings.h"
 #include "slidesmodel.h"
 #include "subtitlesettings.h"
+#include "utils/listtext.h"
 #include "utils/fisheyecrop.h"
 #include "utils/pathutils.h"
 #include "utils/textencoding.h"
@@ -1938,7 +1939,7 @@ QUrl LayersModel::getLayersPathAsURL() const {
     return PathUtils::toFileUrl(m_layersPath);
 }
 
-std::string LayersModel::getLayersAsFormattedString(size_t charsPerItem) const {
+std::string LayersModel::getLayersAsFormattedString(int charsPerItem) const {
     std::string fullItemList = "";
     for (int i = 0; i < m_layers.size(); i++) {
         std::string title = std::to_string(i + 1) + ". ";
@@ -1946,15 +1947,7 @@ std::string LayersModel::getLayersAsFormattedString(size_t charsPerItem) const {
         if (m_layers[i].first)
             title += m_layers[i].first->title();
 
-        size_t countChars = title.size();
-        if (countChars < charsPerItem) {
-            title.insert(title.end(), charsPerItem - countChars, ' ');
-        }
-        else if (charsPerItem > 4 && countChars >= charsPerItem) {
-            title.erase(title.end() - (countChars - charsPerItem + 4), title.end());
-            title.insert(title.end(), 3, '.');
-            title.insert(title.end(), 1, ' ');
-        }
+        ListText::fitTitle(title, charsPerItem);
 
         fullItemList += title;
         if (i < m_layers.size() - 1)

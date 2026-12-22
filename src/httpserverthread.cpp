@@ -38,6 +38,7 @@
 #include <QThread>
 #include <QUrl>
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <future>
 #include <optional>
@@ -61,9 +62,10 @@ std::string formatTime(double timeInSeconds, std::string format = "hh:mm:ss/zz")
 
 // Runs fn on the thread of context and waits up to timeoutMs for its result, nullopt on timeout.
 // Unlike a BlockingQueuedConnection it cannot dead-lock while the GUI thread waits for the server
-// to stop. Runs fn directly when already on that thread (control actions dispatched from TCP).
+// to stop, and it stops waiting once stopping is set. Runs fn directly when already on that thread
+// (control actions dispatched from TCP).
 template <typename T>
-std::optional<T> runOnThreadOf(QObject *context, std::function<T()> fn, int timeoutMs = 5000) {
+std::optional<T> runOnThreadOf(QObject *context, std::function<T()> fn, int timeoutMs = 5000, const std::atomic_bool *stopping = nullptr) {
     if (!context)
         return std::nullopt;
     if (QThread::currentThread() == context->thread())
@@ -71,8 +73,11 @@ std::optional<T> runOnThreadOf(QObject *context, std::function<T()> fn, int time
     auto promise = std::make_shared<std::promise<T>>();
     auto future = promise->get_future();
     QMetaObject::invokeMethod(context, [promise, fn = std::move(fn)]() { promise->set_value(fn()); }, Qt::QueuedConnection);
-    if (future.wait_for(std::chrono::milliseconds(timeoutMs)) != std::future_status::ready)
-        return std::nullopt;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+    while (future.wait_for(std::chrono::milliseconds(50)) != std::future_status::ready) {
+        if ((stopping && stopping->load()) || std::chrono::steady_clock::now() >= deadline)
+            return std::nullopt;
+    }
     return future.get();
 }
 
@@ -173,7 +178,7 @@ void HttpServerThread::setupHttpServer() {
             res.set_content("Stop/rewind", "text/plain");
         });
 
-        auto positionGetHandler = [this](const httplib::Request &req, httplib::Response &res) {
+        auto positionGetHandler = onPlayerThread([this](const httplib::Request &req, httplib::Response &res) {
             if (m_mpv) {
                 if (req.has_param("format")) {
                     res.set_content(formatTime(m_mpv->position(), req.get_param_value("format")), "text/plain");
@@ -183,7 +188,7 @@ void HttpServerThread::setupHttpServer() {
             } else {
                 res.set_content("0", "text/plain");
             }
-        };
+        });
         svr.Get("/position", positionGetHandler);
         registerPost("/position", [this, positionGetHandler](const httplib::Request &req, httplib::Response &res) {
             if (req.has_param("set")) {
@@ -199,12 +204,19 @@ void HttpServerThread::setupHttpServer() {
             if (req.has_param("time")) {
                 int timeInSec = 0;
                 if (stringToInt(req.get_param_value("time"), timeInSec)) {
+                    // Read before the seek, which can already have moved the position afterwards.
+                    const auto position = runOnThreadOf<double>(this, [this]() { return m_mpv ? m_mpv->position() : -1.0; }, 5000, &m_stopping);
+                    if (!position) {
+                        res.status = 503;
+                        res.set_content("C-Play did not respond", "text/plain");
+                        return;
+                    }
                     Q_EMIT seekInMedia(timeInSec);
-                    if (m_mpv) {
+                    if (*position >= 0) {
                         if (req.has_param("format")) {
-                            res.set_content(formatTime(m_mpv->position() + timeInSec, req.get_param_value("format")), "text/plain");
+                            res.set_content(formatTime(*position + timeInSec, req.get_param_value("format")), "text/plain");
                         } else {
-                            res.set_content(std::to_string(m_mpv->position() + timeInSec), "text/plain");
+                            res.set_content(std::to_string(*position + timeInSec), "text/plain");
                         }
                     } else {
                         res.set_content("Seeking " + req.get_param_value("time") + " s", "text/plain");
@@ -217,7 +229,7 @@ void HttpServerThread::setupHttpServer() {
             }
         });
 
-        auto remainingHandler = [this](const httplib::Request &req, httplib::Response &res) {
+        auto remainingHandler = onPlayerThread([this](const httplib::Request &req, httplib::Response &res) {
             if (m_mpv) {
                 if (req.has_param("format")) {
                     res.set_content(formatTime(m_mpv->remaining(), req.get_param_value("format")), "text/plain");
@@ -227,11 +239,11 @@ void HttpServerThread::setupHttpServer() {
             } else {
                 res.set_content("0", "text/plain");
             }
-        };
+        });
         svr.Get("/remaining", remainingHandler);
         registerPost("/remaining", remainingHandler);
 
-        auto durationHandler = [this](const httplib::Request &req, httplib::Response &res) {
+        auto durationHandler = onPlayerThread([this](const httplib::Request &req, httplib::Response &res) {
             if (m_mpv) {
                 if (req.has_param("format")) {
                     res.set_content(formatTime(m_mpv->duration(), req.get_param_value("format")), "text/plain");
@@ -241,11 +253,11 @@ void HttpServerThread::setupHttpServer() {
             } else {
                 res.set_content("0", "text/plain");
             }
-        };
+        });
         svr.Get("/duration", durationHandler);
         registerPost("/duration", durationHandler);
 
-        auto autoPlayGetHandler = [this](const httplib::Request &, httplib::Response &res) {
+        auto autoPlayGetHandler = onPlayerThread([this](const httplib::Request &, httplib::Response &res) {
             if (m_mpv) {
                 if (m_mpv->autoPlay()) {
                     res.set_content("1", "text/plain");
@@ -255,7 +267,7 @@ void HttpServerThread::setupHttpServer() {
             } else {
                 res.set_content("0", "text/plain");
             }
-        };
+        });
         svr.Get("/auto_play", autoPlayGetHandler);
         registerPost("/auto_play", [this, autoPlayGetHandler](const httplib::Request &req, httplib::Response &res) {
             if (req.has_param("on")) {
@@ -278,13 +290,13 @@ void HttpServerThread::setupHttpServer() {
             }
         });
 
-        auto speedGetHandler = [this](const httplib::Request &, httplib::Response &res) {
+        auto speedGetHandler = onPlayerThread([this](const httplib::Request &, httplib::Response &res) {
             if (m_mpv) {
                 res.set_content(std::to_string(m_mpv->speed()), "text/plain");
             } else {
                 res.set_content("1", "text/plain");
             }
-        };
+        });
         svr.Get("/speed", speedGetHandler);
         registerPost("/speed", [this, speedGetHandler](const httplib::Request& req, httplib::Response& res) {
             if (req.has_param("factor")) {
@@ -296,13 +308,13 @@ void HttpServerThread::setupHttpServer() {
             speedGetHandler(req, res);
         });
 
-        auto volumeGetHandler = [this](const httplib::Request &, httplib::Response &res) {
+        auto volumeGetHandler = onPlayerThread([this](const httplib::Request &, httplib::Response &res) {
             if (m_mpv) {
                 res.set_content(std::to_string(m_mpv->volume()), "text/plain");
             } else {
                 res.set_content("0", "text/plain");
             }
-        };
+        });
         svr.Get("/volume", volumeGetHandler);
         registerPost("/volume", [this, volumeGetHandler](const httplib::Request &req, httplib::Response &res) {
             if (req.has_param("level")) {
@@ -314,14 +326,14 @@ void HttpServerThread::setupHttpServer() {
             volumeGetHandler(req, res);
         });
 
-        auto fadeDurationHandler = [](const httplib::Request &req, httplib::Response &res) {
+        auto fadeDurationHandler = onPlayerThread([](const httplib::Request &req, httplib::Response &res) {
             double fadeDurationTime = double(PlaybackSettings::fadeDuration()) / 1000.0;
             if (req.has_param("format")) {
                 res.set_content(formatTime(fadeDurationTime, req.get_param_value("format")), "text/plain");
             } else {
                 res.set_content(std::to_string(fadeDurationTime), "text/plain");
             }
-        };
+        });
         svr.Get("/fade_duration", fadeDurationHandler);
         registerPost("/fade_duration", fadeDurationHandler);
 
@@ -345,13 +357,13 @@ void HttpServerThread::setupHttpServer() {
             res.set_content("Fading image up", "text/plain");
         });
 
-        auto syncImageVolumeFadeGetHandler = [this](const httplib::Request &, httplib::Response &res) {
+        auto syncImageVolumeFadeGetHandler = onPlayerThread([this](const httplib::Request &, httplib::Response &res) {
             if (m_mpv) {
                 res.set_content(std::to_string(m_mpv->syncVolumeVisibilityFading()), "text/plain");
             } else {
                 res.set_content("0", "text/plain");
             }
-        };
+        });
         svr.Get("/sync_image_volume_fade", syncImageVolumeFadeGetHandler);
         registerPost("/sync_image_volume_fade", [this, syncImageVolumeFadeGetHandler](const httplib::Request &req, httplib::Response &res) {
             if (req.has_param("value")) {
@@ -366,37 +378,37 @@ void HttpServerThread::setupHttpServer() {
             }
         });
 
-        auto visibilityHandler = [this](const httplib::Request &, httplib::Response &res) {
+        auto visibilityHandler = onPlayerThread([this](const httplib::Request &, httplib::Response &res) {
             if (m_mpv) {
                 res.set_content(std::to_string(m_mpv->visibility()), "text/plain");
             } else {
                 res.set_content("0", "text/plain");
             }
-        };
+        });
         svr.Get("/visibility", visibilityHandler);
         registerPost("/visibility", visibilityHandler);
 
-        auto stereoModeHandler = [this](const httplib::Request &, httplib::Response &res) {
+        auto stereoModeHandler = onPlayerThread([this](const httplib::Request &, httplib::Response &res) {
             if (m_mpv) {
                 res.set_content(std::to_string(m_mpv->stereoscopicMode()), "text/plain");
             } else {
                 res.set_content("0", "text/plain");
             }
-        };
+        });
         svr.Get("/stereo_mode", stereoModeHandler);
         registerPost("/stereo_mode", stereoModeHandler);
 
-        auto gridModeHandler = [this](const httplib::Request &, httplib::Response &res) {
+        auto gridModeHandler = onPlayerThread([this](const httplib::Request &, httplib::Response &res) {
             if (m_mpv) {
                 res.set_content(std::to_string(m_mpv->gridToMapOn()), "text/plain");
             } else {
                 res.set_content("0", "text/plain");
             }
-        };
+        });
         svr.Get("/grid_mode", gridModeHandler);
         registerPost("/grid_mode", gridModeHandler);
 
-        auto backgroundImageGetHandler = [this](const httplib::Request &, httplib::Response &res) {
+        auto backgroundImageGetHandler = onPlayerThread([this](const httplib::Request &, httplib::Response &res) {
             PlayerController *playctrl = qobject_cast<PlayerController *>(parent());
             if (playctrl) {
                 if (playctrl->backgroundVisibility() == 0.f) {
@@ -407,7 +419,7 @@ void HttpServerThread::setupHttpServer() {
             } else {
                 res.set_content("0", "text/plain");
             }
-        };
+        });
         svr.Get("/background_image", backgroundImageGetHandler);
         registerPost("/background_image", [this, backgroundImageGetHandler](const httplib::Request &req, httplib::Response &res) {
             if (req.has_param("on")) {
@@ -430,14 +442,14 @@ void HttpServerThread::setupHttpServer() {
             }
         });
 
-        auto backgroundModeGetHandler = [this](const httplib::Request &, httplib::Response &res) {
+        auto backgroundModeGetHandler = onPlayerThread([this](const httplib::Request &, httplib::Response &res) {
             PlayerController *playctrl = qobject_cast<PlayerController *>(parent());
             if (playctrl) {
                 res.set_content(std::to_string(playctrl->backgroundMode()), "text/plain");
             } else {
                 res.set_content("0", "text/plain");
             }
-        };
+        });
         svr.Get("/background_mode", backgroundModeGetHandler);
         registerPost("/background_mode", [this, backgroundModeGetHandler](const httplib::Request &req, httplib::Response &res) {
             if (req.has_param("mode")) {
@@ -456,14 +468,14 @@ void HttpServerThread::setupHttpServer() {
             }
         });
 
-        auto backgroundColorGetHandler = [this](const httplib::Request &, httplib::Response &res) {
+        auto backgroundColorGetHandler = onPlayerThread([this](const httplib::Request &, httplib::Response &res) {
             PlayerController *playctrl = qobject_cast<PlayerController *>(parent());
             if (playctrl) {
                 res.set_content(playctrl->backgroundColor().toStdString(), "text/plain");
             } else {
                 res.set_content("#000000", "text/plain");
             }
-        };
+        });
         svr.Get("/background_color", backgroundColorGetHandler);
         registerPost("/background_color", [this, backgroundColorGetHandler](const httplib::Request &req, httplib::Response &res) {
             if (req.has_param("color")) {
@@ -484,29 +496,29 @@ void HttpServerThread::setupHttpServer() {
             }
         });
 
-        auto backgroundImageStereoModeHandler = [this](const httplib::Request &, httplib::Response &res) {
+        auto backgroundImageStereoModeHandler = onPlayerThread([this](const httplib::Request &, httplib::Response &res) {
             PlayerController *playctrl = qobject_cast<PlayerController *>(parent());
             if (playctrl) {
                 res.set_content(std::to_string(playctrl->backgroundStereoMode()), "text/plain");
             } else {
                 res.set_content("0", "text/plain");
             }
-        };
+        });
         svr.Get("/background_image_stereo_mode", backgroundImageStereoModeHandler);
         registerPost("/background_image_stereo_mode", backgroundImageStereoModeHandler);
 
-        auto backgroundImageGridModeHandler = [this](const httplib::Request &, httplib::Response &res) {
+        auto backgroundImageGridModeHandler = onPlayerThread([this](const httplib::Request &, httplib::Response &res) {
             PlayerController *playctrl = qobject_cast<PlayerController *>(parent());
             if (playctrl) {
                 res.set_content(std::to_string(playctrl->backgroundGridMode()), "text/plain");
             } else {
                 res.set_content("0", "text/plain");
             }
-        };
+        });
         svr.Get("/background_image_grid_mode", backgroundImageGridModeHandler);
         registerPost("/background_image_grid_mode", backgroundImageGridModeHandler);
 
-        auto foregroundImageGetHandler = [this](const httplib::Request &, httplib::Response &res) {
+        auto foregroundImageGetHandler = onPlayerThread([this](const httplib::Request &, httplib::Response &res) {
             PlayerController *playctrl = qobject_cast<PlayerController *>(parent());
             if (playctrl) {
                 if (playctrl->foregroundVisibility() == 0.f) {
@@ -517,7 +529,7 @@ void HttpServerThread::setupHttpServer() {
             } else {
                 res.set_content("0", "text/plain");
             }
-        };
+        });
         svr.Get("/foreground_image", foregroundImageGetHandler);
         registerPost("/foreground_image", [this, foregroundImageGetHandler](const httplib::Request &req, httplib::Response &res) {
             if (req.has_param("on")) {
@@ -540,56 +552,56 @@ void HttpServerThread::setupHttpServer() {
             }
         });
 
-        auto foregroundImageStereoModeHandler = [this](const httplib::Request &, httplib::Response &res) {
+        auto foregroundImageStereoModeHandler = onPlayerThread([this](const httplib::Request &, httplib::Response &res) {
             PlayerController *playctrl = qobject_cast<PlayerController *>(parent());
             if (playctrl) {
                 res.set_content(std::to_string(playctrl->foregroundStereoMode()), "text/plain");
             } else {
                 res.set_content("0", "text/plain");
             }
-        };
+        });
         svr.Get("/foreground_image_stereo_mode", foregroundImageStereoModeHandler);
         registerPost("/foreground_image_stereo_mode", foregroundImageStereoModeHandler);
 
-        auto foregroundImageGridModeHandler = [this](const httplib::Request &, httplib::Response &res) {
+        auto foregroundImageGridModeHandler = onPlayerThread([this](const httplib::Request &, httplib::Response &res) {
             PlayerController *playctrl = qobject_cast<PlayerController *>(parent());
             if (playctrl) {
                 res.set_content(std::to_string(playctrl->foregroundGridMode()), "text/plain");
             } else {
                 res.set_content("0", "text/plain");
             }
-        };
+        });
         svr.Get("/foreground_image_grid_mode", foregroundImageGridModeHandler);
         registerPost("/foreground_image_grid_mode", foregroundImageGridModeHandler);
 
-        auto eofModeHandler = [this](const httplib::Request &, httplib::Response &res) {
+        auto eofModeHandler = onPlayerThread([this](const httplib::Request &, httplib::Response &res) {
             if (m_mpv) {
                 res.set_content(std::to_string(m_mpv->eofMode()), "text/plain");
             } else {
                 res.set_content("0", "text/plain");
             }
-        };
+        });
         svr.Get("/eof_mode", eofModeHandler);
         registerPost("/eof_mode", eofModeHandler);
 
-        auto loopModeHandler = [this](const httplib::Request &, httplib::Response &res) {
+        auto loopModeHandler = onPlayerThread([this](const httplib::Request &, httplib::Response &res) {
             if (m_mpv) {
                 res.set_content(std::to_string(m_mpv->eofMode()), "text/plain");
             } else {
                 res.set_content("0", "text/plain");
             }
-        };
+        });
         svr.Get("/loop_mode", loopModeHandler);
         registerPost("/loop_mode", loopModeHandler);
 
-        auto viewModeGetHandler = [this](const httplib::Request &, httplib::Response &res) {
+        auto viewModeGetHandler = onPlayerThread([this](const httplib::Request &, httplib::Response &res) {
             PlayerController *playctrl = qobject_cast<PlayerController *>(parent());
             if (playctrl) {
                 res.set_content(std::to_string(playctrl->getViewModeOnClients()), "text/plain");
             } else {
                 res.set_content("0", "text/plain");
             }
-        };
+        });
         svr.Get("/view_mode", viewModeGetHandler);
         registerPost("/view_mode", [this, viewModeGetHandler](const httplib::Request &req, httplib::Response &res) {
             if (req.has_param("mode")) {
@@ -601,17 +613,17 @@ void HttpServerThread::setupHttpServer() {
             viewModeGetHandler(req, res);
         });
 
-        auto mediaTitleHandler = [this](const httplib::Request &, httplib::Response &res) {
+        auto mediaTitleHandler = onPlayerThread([this](const httplib::Request &, httplib::Response &res) {
             if (m_mpv) {
                 res.set_content(m_mpv->mediaTitle().toStdString(), "text/plain");
             } else {
                 res.set_content("", "text/plain");
             }
-        };
+        });
         svr.Get("/media_title", mediaTitleHandler);
         registerPost("/media_title", mediaTitleHandler);
 
-        auto audiotracksHandler = [this](const httplib::Request &req, httplib::Response &res) {
+        auto audiotracksHandler = onPlayerThread([this](const httplib::Request &req, httplib::Response &res) {
             std::string charsPerItem = "";
             std::string removeLoadedFilePrefix = "";
             if (req.has_param("charsPerItem")) {
@@ -621,79 +633,73 @@ void HttpServerThread::setupHttpServer() {
                 removeLoadedFilePrefix = req.get_param_value("removeLoadedFilePrefix");
             }
             res.set_content(getAudioTracksItems(charsPerItem, removeLoadedFilePrefix), "text/plain");
-        };
+        });
         svr.Get("/audiotracks", audiotracksHandler);
         registerPost("/audiotracks", audiotracksHandler);
 
-        auto playingInAudiotracksHandler = [this](const httplib::Request &, httplib::Response &res) {
+        auto playingInAudiotracksHandler = onPlayerThread([this](const httplib::Request &, httplib::Response &res) {
             res.set_content(getPlaylingItemIndexFromAudioTracks(), "text/plain");
-        };
+        });
         svr.Get("/playing_in_audiotracks", playingInAudiotracksHandler);
         registerPost("/playing_in_audiotracks", playingInAudiotracksHandler);
 
         registerPost("/load_from_audiotracks", [this](const httplib::Request &req, httplib::Response &res) {
-            const auto model = m_mpv ? m_mpv->audioTracksModel() : nullptr;
             int index = -1;
-            if (!model || !req.has_param("index") || !stringToInt(req.get_param_value("index"), index)
-                || index < 0 || index >= model->countTracks())
-                return badRequest(res, "Missing or invalid index");
+            if (!readIndex(req, res, 0, [this]() { return m_mpv && m_mpv->audioTracksModel() ? m_mpv->audioTracksModel()->countTracks() : 0; }, index))
+                return;
             Q_EMIT loadFromAudioTracks(index);
             res.set_content("Loading audio track with index: " + std::to_string(index), "text/plain");
         });
 
-        auto playlistHandler = [this](const httplib::Request &req, httplib::Response &res) {
+        auto playlistHandler = onPlayerThread([this](const httplib::Request &req, httplib::Response &res) {
             std::string charsPerItem = "";
             if (req.has_param("charsPerItem")) {
                 charsPerItem = req.get_param_value("charsPerItem");
             }
             res.set_content(getPlayListItems(charsPerItem), "text/plain");
-        };
+        });
         svr.Get("/playlist", playlistHandler);
         registerPost("/playlist", playlistHandler);
 
-        auto playingInPlaylistHandler = [this](const httplib::Request &, httplib::Response &res) {
+        auto playingInPlaylistHandler = onPlayerThread([this](const httplib::Request &, httplib::Response &res) {
             res.set_content(getPlaylingItemIndexFromPlaylist(), "text/plain");
-        };
+        });
         svr.Get("/playing_in_playlist", playingInPlaylistHandler);
         registerPost("/playing_in_playlist", playingInPlaylistHandler);
 
         registerPost("/load_from_playlist", [this](const httplib::Request &req, httplib::Response &res) {
-            const auto model = m_mpv ? m_mpv->getPlayListModel() : nullptr;
             int index = -1;
-            if (!model || !req.has_param("index") || !stringToInt(req.get_param_value("index"), index)
-                || index < 0 || index >= model->getPlayListSize())
-                return badRequest(res, "Missing or invalid index");
+            if (!readIndex(req, res, 0, [this]() { return m_mpv && m_mpv->getPlayListModel() ? m_mpv->getPlayListModel()->getPlayListSize() : 0; }, index))
+                return;
             Q_EMIT loadFromPlaylist(index);
             res.set_content("Loading media with index: " + std::to_string(index), "text/plain");
         });
 
-        auto sectionsHandler = [this](const httplib::Request &req, httplib::Response &res) {
+        auto sectionsHandler = onPlayerThread([this](const httplib::Request &req, httplib::Response &res) {
             std::string charsPerItem = "";
             if (req.has_param("charsPerItem")) {
                 charsPerItem = req.get_param_value("charsPerItem");
             }
             res.set_content(getSectionsItems(charsPerItem), "text/plain");
-        };
+        });
         svr.Get("/sections", sectionsHandler);
         registerPost("/sections", sectionsHandler);
 
-        auto playingInSectionsHandler = [this](const httplib::Request &, httplib::Response &res) {
+        auto playingInSectionsHandler = onPlayerThread([this](const httplib::Request &, httplib::Response &res) {
             res.set_content(getPlaylingItemIndexFromSections(), "text/plain");
-        };
+        });
         svr.Get("/playing_in_sections", playingInSectionsHandler);
         registerPost("/playing_in_sections", playingInSectionsHandler);
 
         registerPost("/load_from_sections", [this](const httplib::Request &req, httplib::Response &res) {
-            const auto model = m_mpv ? m_mpv->getPlaySectionsModel() : nullptr;
             int index = -1;
-            if (!model || !req.has_param("index") || !stringToInt(req.get_param_value("index"), index)
-                || index < -1 || index >= model->getNumberOfSections())
-                return badRequest(res, "Missing or invalid index");
+            if (!readIndex(req, res, -1, [this]() { return m_mpv && m_mpv->getPlaySectionsModel() ? m_mpv->getPlaySectionsModel()->getNumberOfSections() : 0; }, index))
+                return;
             Q_EMIT loadFromSections(index);
             res.set_content("Loading section with index: " + std::to_string(index), "text/plain");
         });
 
-        auto sectionStartTimeHandler = [this](const httplib::Request &req, httplib::Response &res) {
+        auto sectionStartTimeHandler = onPlayerThread([this](const httplib::Request &req, httplib::Response &res) {
             if (m_mpv) {
                 int playingIndex = m_mpv->getPlaySectionsModel()->getPlayingSection();
                 if (playingIndex >= 0) {
@@ -709,11 +715,11 @@ void HttpServerThread::setupHttpServer() {
             } else {
                 res.set_content("0", "text/plain");
             }
-        };
+        });
         svr.Get("/section_start_time", sectionStartTimeHandler);
         registerPost("/section_start_time", sectionStartTimeHandler);
 
-        auto sectionEndTimeHandler = [this](const httplib::Request &req, httplib::Response &res) {
+        auto sectionEndTimeHandler = onPlayerThread([this](const httplib::Request &req, httplib::Response &res) {
             if (m_mpv) {
                 int playingIndex = m_mpv->getPlaySectionsModel()->getPlayingSection();
                 if (playingIndex >= 0) {
@@ -729,11 +735,11 @@ void HttpServerThread::setupHttpServer() {
             } else {
                 res.set_content("0", "text/plain");
             }
-        };
+        });
         svr.Get("/section_end_time", sectionEndTimeHandler);
         registerPost("/section_end_time", sectionEndTimeHandler);
 
-        auto sectionEndModeHandler = [this](const httplib::Request &, httplib::Response &res) {
+        auto sectionEndModeHandler = onPlayerThread([this](const httplib::Request &, httplib::Response &res) {
             if (m_mpv) {
                 int playingIndex = m_mpv->getPlaySectionsModel()->getPlayingSection();
                 if (playingIndex >= 0) {
@@ -745,11 +751,11 @@ void HttpServerThread::setupHttpServer() {
             } else {
                 res.set_content("0", "text/plain");
             }
-        };
+        });
         svr.Get("/section_end_mode", sectionEndModeHandler);
         registerPost("/section_end_mode", sectionEndModeHandler);
 
-        auto playfileJsonHandler = [this](const httplib::Request &, httplib::Response &res) {
+        auto playfileJsonHandler = onPlayerThread([this](const httplib::Request &, httplib::Response &res) {
             if (m_mpv) {
                 QJsonDocument doc;
                 QJsonObject obj = doc.object();
@@ -761,11 +767,11 @@ void HttpServerThread::setupHttpServer() {
             } else {
                 res.set_content("Could not retrieve playlist", "text/plain");
             }
-        };
+        });
         svr.Get("/playfile_json", playfileJsonHandler);
         registerPost("/playfile_json", playfileJsonHandler);
 
-        auto playlistJsonHandler = [this](const httplib::Request &, httplib::Response &res) {
+        auto playlistJsonHandler = onPlayerThread([this](const httplib::Request &, httplib::Response &res) {
             if (m_mpv) {
                 QJsonDocument doc;
                 QJsonObject obj = doc.object();
@@ -775,7 +781,7 @@ void HttpServerThread::setupHttpServer() {
             } else {
                 res.set_content("Could not retrieve playlist", "text/plain");
             }
-        };
+        });
         svr.Get("/playlist_json", playlistJsonHandler);
         registerPost("/playlist_json", playlistJsonHandler);
 
@@ -910,7 +916,7 @@ void HttpServerThread::setupHttpServer() {
             res.set_content("Origin Reset", "text/plain");
         });
 
-        registerPost("/surface_transition", [this](const httplib::Request &req, httplib::Response &res) {
+        registerPost("/surface_transition", onPlayerThread([this](const httplib::Request &req, httplib::Response &res) {
             Q_EMIT runSurfaceTransition();
 
             if (m_mpv) {
@@ -923,9 +929,9 @@ void HttpServerThread::setupHttpServer() {
             } else {
                 res.set_content("0", "text/plain");
             }
-        });
+        }));
 
-        auto slideNameHandler = [this](const httplib::Request&, httplib::Response& res) {
+        auto slideNameHandler = onPlayerThread([this](const httplib::Request&, httplib::Response& res) {
             if (m_slidesModel) {
                 LayersModel* layer = m_slidesModel->selectedSlide();
                 if (layer) {
@@ -938,7 +944,7 @@ void HttpServerThread::setupHttpServer() {
             else {
                 res.set_content("", "text/plain");
             }
-        };
+        });
         svr.Get("/slide_name", slideNameHandler);
         registerPost("/slide_name", slideNameHandler);
 
@@ -994,13 +1000,13 @@ void HttpServerThread::setupHttpServer() {
             }, Qt::QueuedConnection);
         };
 
-        auto slideSkippedGetHandler = [slideFromRequest](const httplib::Request& req, httplib::Response& res) {
+        auto slideSkippedGetHandler = onPlayerThread([slideFromRequest](const httplib::Request& req, httplib::Response& res) {
             std::string error;
             LayersModel* lm = slideFromRequest(req, error);
             res.set_content(lm ? (lm->slideSkipped() ? "1" : "0") : error, "text/plain");
-        };
+        });
         svr.Get("/slide_skipped", slideSkippedGetHandler);
-        registerPost("/slide_skipped", [slideFromRequest, setSlideSkippedQueued, slideSkippedGetHandler](const httplib::Request& req, httplib::Response& res) {
+        registerPost("/slide_skipped", onPlayerThread([slideFromRequest, setSlideSkippedQueued, slideSkippedGetHandler](const httplib::Request& req, httplib::Response& res) {
             if (!req.has_param("on")) {
                 slideSkippedGetHandler(req, res);
                 return;
@@ -1018,8 +1024,8 @@ void HttpServerThread::setupHttpServer() {
             }
             setSlideSkippedQueued(lm, value == 1);
             res.set_content(value == 1 ? "Slide is skipped" : "Slide is not skipped", "text/plain");
-        });
-        registerPost("/slide_skip_toggle", [slideFromRequest, setSlideSkippedQueued](const httplib::Request& req, httplib::Response& res) {
+        }));
+        registerPost("/slide_skip_toggle", onPlayerThread([slideFromRequest, setSlideSkippedQueued](const httplib::Request& req, httplib::Response& res) {
             std::string error;
             LayersModel* lm = slideFromRequest(req, error);
             if (!lm) {
@@ -1029,15 +1035,15 @@ void HttpServerThread::setupHttpServer() {
             const bool skipped = !lm->slideSkipped();
             setSlideSkippedQueued(lm, skipped);
             res.set_content(skipped ? "Slide is skipped" : "Slide is not skipped", "text/plain");
-        });
+        }));
 
-        auto slideVolumeGetHandler = [slideFromRequest](const httplib::Request& req, httplib::Response& res) {
+        auto slideVolumeGetHandler = onPlayerThread([slideFromRequest](const httplib::Request& req, httplib::Response& res) {
             std::string error;
             LayersModel* lm = slideFromRequest(req, error);
             res.set_content(lm ? std::to_string(lm->slideVolume()) : error, "text/plain");
-        };
+        });
         svr.Get("/slide_volume", slideVolumeGetHandler);
-        registerPost("/slide_volume", [slideFromRequest, slideVolumeGetHandler](const httplib::Request& req, httplib::Response& res) {
+        registerPost("/slide_volume", onPlayerThread([slideFromRequest, slideVolumeGetHandler](const httplib::Request& req, httplib::Response& res) {
             if (!req.has_param("level")) {
                 slideVolumeGetHandler(req, res);
                 return;
@@ -1055,9 +1061,9 @@ void HttpServerThread::setupHttpServer() {
             }
             lm->setSlideVolume(level);
             res.set_content(std::to_string(level), "text/plain");
-        });
-        auto slideVolumeFadeHandler = [slideFromRequest](bool up) {
-            return [slideFromRequest, up](const httplib::Request& req, httplib::Response& res) {
+        }));
+        auto slideVolumeFadeHandler = [this, slideFromRequest](bool up) {
+            return onPlayerThread([slideFromRequest, up](const httplib::Request& req, httplib::Response& res) {
                 std::string error;
                 LayersModel* lm = slideFromRequest(req, error);
                 if (!lm) {
@@ -1066,24 +1072,24 @@ void HttpServerThread::setupHttpServer() {
                 }
                 lm->fadeSlideVolume(up);
                 res.set_content(up ? "Fading slide volume up" : "Fading slide volume down", "text/plain");
-            };
+            });
         };
         registerPost("/slide_volume_fade_up", slideVolumeFadeHandler(true));
         registerPost("/slide_volume_fade_down", slideVolumeFadeHandler(false));
 
-        auto slidesHandler = [this](const httplib::Request& req, httplib::Response& res) {
+        auto slidesHandler = onPlayerThread([this](const httplib::Request& req, httplib::Response& res) {
             std::string charsPerItem = "";
             if (req.has_param("charsPerItem")) {
                 charsPerItem = req.get_param_value("charsPerItem");
             }
             res.set_content(getSlideItems(charsPerItem), "text/plain");
-        };
+        });
         svr.Get("/slides", slidesHandler);
         registerPost("/slides", slidesHandler);
 
-        auto playingInSlidesHandler = [this](const httplib::Request&, httplib::Response& res) {
+        auto playingInSlidesHandler = onPlayerThread([this](const httplib::Request&, httplib::Response& res) {
             res.set_content(getPlaylingItemIndexFromSlides(), "text/plain");
-        };
+        });
         svr.Get("/playing_in_slides", playingInSlidesHandler);
         registerPost("/playing_in_slides", playingInSlidesHandler);
 
@@ -1095,26 +1101,22 @@ void HttpServerThread::setupHttpServer() {
         registerPost("/slides_reset_to_start", resetSlidesToStartHandler);
         
         registerPost("/select_from_slides", [this](const httplib::Request& req, httplib::Response& res) {
-            const auto model = m_slidesModel;
             int index = -1;
-            if (!model || !req.has_param("index") || !stringToInt(req.get_param_value("index"), index)
-                || index < 0 || index >= model->numberOfSlides())
-                return badRequest(res, "Missing or invalid index");
+            if (!readIndex(req, res, 0, [this]() { return m_slidesModel ? m_slidesModel->numberOfSlides() : 0; }, index))
+                return;
             Q_EMIT selectFromSlides(index);
             res.set_content("Selecting slide with index: " + std::to_string(index), "text/plain");
         });
 
         registerPost("/load_from_slides", [this](const httplib::Request& req, httplib::Response& res) {
-            const auto model = m_slidesModel;
             int index = -1;
-            if (!model || !req.has_param("index") || !stringToInt(req.get_param_value("index"), index)
-                || index < 0 || index >= model->numberOfSlides())
-                return badRequest(res, "Missing or invalid index");
+            if (!readIndex(req, res, 0, [this]() { return m_slidesModel ? m_slidesModel->numberOfSlides() : 0; }, index))
+                return;
             Q_EMIT loadFromSlides(index);
             res.set_content("Loading slide with index: " + std::to_string(index), "text/plain");
         });
 
-        auto layersHandler = [this](const httplib::Request& req, httplib::Response& res) {
+        auto layersHandler = onPlayerThread([this](const httplib::Request& req, httplib::Response& res) {
             std::string charsPerItem = "";
             if (req.has_param("charsPerItem")) {
                 charsPerItem = req.get_param_value("charsPerItem");
@@ -1136,7 +1138,7 @@ void HttpServerThread::setupHttpServer() {
             else {
                 res.set_content("Missing slide_name or slide_idx parameter", "text/plain");
             }
-        };
+        });
         svr.Get("/layers", layersHandler);
         registerPost("/layers", layersHandler);
 
@@ -1166,7 +1168,7 @@ void HttpServerThread::setupHttpServer() {
         svr.Get("/layer_states", layerStatesHandler);
         registerPost("/layer_states", layerStatesHandler);
 
-        auto layerVolumeGetHandler = [this](const httplib::Request& req, httplib::Response& res) {
+        auto layerVolumeGetHandler = onPlayerThread([this](const httplib::Request& req, httplib::Response& res) {
             LayersModel* layerModel = nullptr;
             int layerIdx = -1;
             std::shared_ptr<BaseLayer> layer;
@@ -1174,9 +1176,9 @@ void HttpServerThread::setupHttpServer() {
             if (layer) {
                 res.set_content(std::to_string(layer->volume()), "text/plain");
             }
-        };
+        });
         svr.Get("/layer_volume", layerVolumeGetHandler);
-        registerPost("/layer_volume", [this](const httplib::Request& req, httplib::Response& res) {
+        registerPost("/layer_volume", onPlayerThread([this](const httplib::Request& req, httplib::Response& res) {
             LayersModel* layerModel = nullptr;
             int layerIdx = -1;
             std::shared_ptr<BaseLayer> layer;
@@ -1193,9 +1195,9 @@ void HttpServerThread::setupHttpServer() {
                 }
                 res.set_content(std::to_string(layer->volume()), "text/plain");
             }
-        });
+        }));
 
-        auto layerVisibilityGetHandler = [this](const httplib::Request& req, httplib::Response& res) {
+        auto layerVisibilityGetHandler = onPlayerThread([this](const httplib::Request& req, httplib::Response& res) {
             LayersModel* layerModel = nullptr;
             int layerIdx = -1;
             std::shared_ptr<BaseLayer> layer;
@@ -1203,9 +1205,9 @@ void HttpServerThread::setupHttpServer() {
             if (layer) {
                 res.set_content(std::to_string(static_cast<int>(layer->alpha()*100.f)), "text/plain");
             }
-        };
+        });
         svr.Get("/layer_visibility", layerVisibilityGetHandler);
-        registerPost("/layer_visibility", [this](const httplib::Request& req, httplib::Response& res) {
+        registerPost("/layer_visibility", onPlayerThread([this](const httplib::Request& req, httplib::Response& res) {
             LayersModel* layerModel = nullptr;
             int layerIdx = -1;
             std::shared_ptr<BaseLayer> layer;
@@ -1222,11 +1224,11 @@ void HttpServerThread::setupHttpServer() {
                 }
                 res.set_content(std::to_string(static_cast<int>(layer->alpha()*100.f)), "text/plain");
             }
-        });
+        }));
 
         // Fades a layer in or out as double-clicking it does, with its entrance or exit effects when it has them.
         auto layerFadeHandler = [this](bool show) {
-            return [this, show](const httplib::Request& req, httplib::Response& res) {
+            return onPlayerThread([this, show](const httplib::Request& req, httplib::Response& res) {
                 LayersModel* layerModel = nullptr;
                 int layerIdx = -1;
                 std::shared_ptr<BaseLayer> layer;
@@ -1254,7 +1256,7 @@ void HttpServerThread::setupHttpServer() {
                     }
                 }, Qt::QueuedConnection);
                 res.set_content(show ? "Fading layer in" : "Fading layer out", "text/plain");
-            };
+            });
         };
         registerPost("/layer_fade_in", layerFadeHandler(true));
         registerPost("/layer_fade_out", layerFadeHandler(false));
@@ -1262,7 +1264,7 @@ void HttpServerThread::setupHttpServer() {
         registerPost("/layer_fade_up", layerFadeHandler(true));
         registerPost("/layer_fade_down", layerFadeHandler(false));
 
-        auto layerPlaneGetHandler = [this](const httplib::Request& req, httplib::Response& res) {
+        auto layerPlaneGetHandler = onPlayerThread([this](const httplib::Request& req, httplib::Response& res) {
             LayersModel* layerModel = nullptr;
             int layerIdx = -1;
             std::shared_ptr<BaseLayer> layer;
@@ -1312,9 +1314,9 @@ void HttpServerThread::setupHttpServer() {
                     }
                     res.set_content(returnString, "text/plain");
             }
-        };
+        });
         svr.Get("/layer_plane", layerPlaneGetHandler);
-        registerPost("/layer_plane", [this](const httplib::Request& req, httplib::Response& res) {
+        registerPost("/layer_plane", onPlayerThread([this](const httplib::Request& req, httplib::Response& res) {
             LayersModel* layerModel = nullptr;
             int layerIdx = -1;
             std::shared_ptr<BaseLayer> layer;
@@ -1433,7 +1435,7 @@ void HttpServerThread::setupHttpServer() {
                     }
                     res.set_content(returnString, "text/plain");
             }
-        });
+        }));
 
 #ifdef WEB_VIEWS_SUPPORT
         setupPresenterRoutes();
@@ -1940,6 +1942,65 @@ void HttpServerThread::registerPost(const std::string &path, httplib::Server::Ha
     svr.Post(path, std::move(handler));
 }
 
+httplib::Server::Handler HttpServerThread::onPlayerThread(httplib::Server::Handler handler) {
+    return [this, handler = std::move(handler)](const httplib::Request &req, httplib::Response &res) {
+        // Control actions from TCP, and handlers that call another one, are already there.
+        if (QThread::currentThread() == thread()) {
+            handler(req, res);
+            return;
+        }
+        // After a timeout, req and res are gone when the player thread gets to the call.
+        struct Call {
+            httplib::Request request;
+            httplib::Response response;
+            std::atomic_bool expired = false;
+        };
+        const auto call = std::make_shared<Call>();
+        call->request.method = req.method;
+        call->request.path = req.path;
+        call->request.params = req.params;
+        const auto done = runOnThreadOf<bool>(this, [handler, call]() {
+            if (call->expired)
+                return false;
+            // An exception must not reach the Qt event loop, which would end C-Play.
+            try {
+                handler(call->request, call->response);
+            } catch (const std::exception &e) {
+                qWarning("HTTP request %s failed: %s", call->request.path.c_str(), e.what());
+                call->response.status = 500;
+                call->response.set_content("Internal error", "text/plain");
+            }
+            return true;
+        }, 5000, &m_stopping);
+        if (!done) {
+            call->expired = true;
+            res.status = 503;
+            res.set_content("C-Play did not respond", "text/plain");
+            return;
+        }
+        res.status = call->response.status;
+        res.body = std::move(call->response.body);
+        for (const auto &[name, value] : call->response.headers) {
+            res.headers.erase(name);
+            res.set_header(name, value);
+        }
+    };
+}
+
+bool HttpServerThread::readIndex(const httplib::Request &req, httplib::Response &res, int minimum, std::function<int()> countItems, int &index) {
+    const auto count = runOnThreadOf<int>(this, std::move(countItems), 5000, &m_stopping);
+    if (!count) {
+        res.status = 503;
+        res.set_content("C-Play did not respond", "text/plain");
+        return false;
+    }
+    if (!req.has_param("index") || !stringToInt(req.get_param_value("index"), index) || index < minimum || index >= *count) {
+        badRequest(res, "Missing or invalid index");
+        return false;
+    }
+    return true;
+}
+
 QJsonObject HttpServerThread::executeControlAction(const QString &path, const QJsonObject &parameters) {
     const auto it = m_postHandlers.find(path.toStdString());
     if (it == m_postHandlers.end() || !m_mpv || !m_slidesModel)
@@ -1960,6 +2021,7 @@ QJsonObject HttpServerThread::executeControlAction(const QString &path, const QJ
 }
 
 void HttpServerThread::terminate() {
+    m_stopping = true;
     if (m_eventFeed) m_eventFeed->stop();
     {
         QMutexLocker lock(&mutex);

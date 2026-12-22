@@ -10,6 +10,8 @@
 
 #include <QMutex>
 #include <QJsonObject>
+#include <atomic>
+#include <functional>
 #include <map>
 #include <QSize>
 #include <QThread>
@@ -95,6 +97,13 @@ protected:
 
 private:
     void registerPost(const std::string &path, httplib::Server::Handler handler);
+    // Runs handler on the player (GUI) thread, which owns the models and controllers it reads, and
+    // waits for its reply. 503 when C-Play does not respond in time. The handler only gets the
+    // request's method, path and parameters.
+    httplib::Server::Handler onPlayerThread(httplib::Server::Handler handler);
+    // Reads the "index" parameter, valid from minimum up to the count that countItems returns on
+    // the player thread. Otherwise replies with the error and returns false.
+    bool readIndex(const httplib::Request &req, httplib::Response &res, int minimum, std::function<int()> countItems, int &index);
     std::map<std::string, httplib::Server::Handler> m_postHandlers;
 
     const std::string getAudioTracksItems(std::string charsPerItemStr = "", std::string removeLoadedFilePrefix = "");
@@ -135,6 +144,8 @@ private:
     QMutex mutex;
     QWaitCondition condition;
     bool abort = false;
+    // Ends the waits for the player thread, which is itself waiting for the server to stop.
+    std::atomic_bool m_stopping{false};
 };
 
 #endif // HTTPSERVERTHREAD_H

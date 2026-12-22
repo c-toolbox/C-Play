@@ -7,6 +7,7 @@
  */
 
 #include "tracksmodel.h"
+#include "utils/listtext.h"
 #include "_debug.h"
 #include "track.h"
 #include "utils/utf8path.h"
@@ -148,14 +149,7 @@ std::string TracksModel::getListAsFormattedString(std::string removePrefix, int 
         }
         std::replace(title.begin(), title.end(), '_', ' ');
 
-        size_t countChars = title.size();
-        if (countChars < static_cast<size_t>(charsPerItem)) {
-            title.insert(title.end(), charsPerItem - countChars, ' ');
-        } else if (charsPerItem > 4 && countChars >= static_cast<size_t>(charsPerItem)) {
-            title.erase(title.end() - (countChars - charsPerItem + 4), title.end());
-            title.insert(title.end(), 3, '.');
-            title.insert(title.end(), 1, ' ');
-        }
+        ListText::fitTitle(title, charsPerItem);
         std::string itemText = title;
         fullItemList += itemText;
         if (i < m_tracks->size() - 1)

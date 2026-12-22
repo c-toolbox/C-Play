@@ -14,6 +14,7 @@
 #ifdef WEB_LAYER
 #include "layers/weblayer.h"
 #endif
+#include "utils/listtext.h"
 #include "utils/autosave.h"
 #include "utils/documentvalidation.h"
 #include "utils/jsonfile.h"
@@ -1497,7 +1498,7 @@ QUrl SlidesModel::getSlidesPathAsURL() const {
     return PathUtils::toFileUrl(m_slidesPath);
 }
 
-std::string SlidesModel::getSlidesAsFormattedString(size_t charsPerItem) const {
+std::string SlidesModel::getSlidesAsFormattedString(int charsPerItem) const {
     std::string fullItemList = "";
     for (int i = 0; i < m_slides.size(); i++) {
         std::string title = std::to_string(i + 1) + ". ";
@@ -1505,15 +1506,7 @@ std::string SlidesModel::getSlidesAsFormattedString(size_t charsPerItem) const {
         if (m_slides[i])
             title += m_slides[i]->getLayersName().toStdString();
 
-        size_t countChars = title.size();
-        if (countChars < charsPerItem) {
-            title.insert(title.end(), charsPerItem - countChars, ' ');
-        }
-        else if (charsPerItem > 4 && countChars >= charsPerItem) {
-            title.erase(title.end() - (countChars - charsPerItem + 4), title.end());
-            title.insert(title.end(), 3, '.');
-            title.insert(title.end(), 1, ' ');
-        }
+        ListText::fitTitle(title, charsPerItem);
 
         fullItemList += title;
         if (i < m_slides.size() - 1)

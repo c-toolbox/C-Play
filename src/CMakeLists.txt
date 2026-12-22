@@ -151,6 +151,7 @@ set(SOURCE_FILES
     utils/autosave.h
     utils/documenttypes.h
     utils/controlnumbers.h
+    utils/listtext.h
     utils/documentvalidation.h
     utils/jsonfile.h
     utils/rowmove.h
