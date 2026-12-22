@@ -163,7 +163,11 @@ MpvObject {
         }
         if (root.hostWindow.startupMedia !== "") {
             loadingStartupFile = true;
-            root.hostWindow.openMediaFile(root.hostWindow.startupMedia, false, PlaylistSettings.loadSiblings);
+            // Opened by the user in Explorer: ask for its mapping as File > Open does.
+            if (ConfigModel.startupFileFromExplorer && root.hostWindow.startupMedia === ConfigModel.startupFile)
+                root.hostWindow.openFile(CPlay.pathToUrl(root.hostWindow.startupMedia));
+            else
+                root.hostWindow.openMediaFile(root.hostWindow.startupMedia, false, PlaylistSettings.loadSiblings);
             // The load above runs synchronously, so onPlaylistModelChanged()/onPlaySectionsModelChanged()
             // have already run if they were triggered - clear the startup flag either way so later
             // loads are not affected.

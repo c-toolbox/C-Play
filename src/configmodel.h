@@ -187,6 +187,8 @@ class ConfigModel final : public QObject {
     Q_PROPERTY(QString mpvConfFolder READ mpvConfFolder NOTIFY commandLineChanged)
     Q_PROPERTY(QString mpvApiOverride READ mpvApiOverride NOTIFY commandLineChanged)
     Q_PROPERTY(QString startupFile READ startupFile NOTIFY commandLineChanged)
+    // The startup file was opened by the user in Explorer, not given with --loadfile.
+    Q_PROPERTY(bool startupFileFromExplorer READ startupFileFromExplorer NOTIFY commandLineChanged)
     Q_PROPERTY(bool allowDirectRendering READ allowDirectRendering NOTIFY commandLineChanged)
     Q_PROPERTY(QString screenshotPath READ screenshotPath NOTIFY commandLineChanged)
     Q_PROPERTY(QString screenshotPrefix READ screenshotPrefix NOTIFY commandLineChanged)
@@ -206,7 +208,8 @@ public:
     // been parsed (they are consumed after loadCluster in main()).
     void setCPlayCommandLineOptions(const QString& mpvConfFolder, const QString& mpvApiOverride,
                                     const QString& logLevel, const QString& logFile,
-                                    const QString& startupFile, bool allowDirectRendering);
+                                    const QString& startupFile, bool startupFileFromExplorer,
+                                    bool allowDirectRendering);
 
     // Called from main() after Engine::create(), when ClusterManager knows
     // which node this process runs as and whether it is the master.
@@ -245,6 +248,7 @@ public:
     QString mpvConfFolder() const;
     QString mpvApiOverride() const;
     QString startupFile() const;
+    bool startupFileFromExplorer() const;
     bool allowDirectRendering() const;
     QString screenshotPath() const;
     QString screenshotPrefix() const;
@@ -290,6 +294,7 @@ private:
     QString m_logLevel;
     QString m_logFile;
     QString m_startupFile;
+    bool m_startupFileFromExplorer = false;
     bool m_allowDirectRendering = false;
 
     ConfigNodeModel* m_nodesModel = nullptr;

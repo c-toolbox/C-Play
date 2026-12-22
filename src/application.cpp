@@ -114,6 +114,7 @@
 #include "webrtc/moviepreviewstreamer.h"
 #endif
 #include <QMimeDatabase>
+#include <QProcess>
 #include <QOffscreenSurface>
 #include <QOpenGLContext>
 #include <QPointer>
@@ -144,7 +145,6 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
-#include "utils/windowsfileassociations.h"
 #endif
 
 #include <bit>
@@ -842,9 +842,9 @@ int Application::getFadeDurationSetting() {
     return PlaybackSettings::fadeDuration();
 }
 
-bool Application::registerFileTypes() {
+bool Application::openFileAssociations() {
 #ifdef Q_OS_WIN
-    return WindowsFileOpen::setFileAssociations(true, QCoreApplication::applicationFilePath());
+    return QProcess::startDetached(QCoreApplication::applicationDirPath() + QStringLiteral("/file-associations.exe"), {});
 #else
     return false;
 #endif

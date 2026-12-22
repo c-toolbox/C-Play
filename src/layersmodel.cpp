@@ -13,6 +13,7 @@
 #include "presentationsettings.h"
 #include "slidesmodel.h"
 #include "subtitlesettings.h"
+#include "utils/documenttypes.h"
 #include "utils/listtext.h"
 #include "utils/fisheyecrop.h"
 #include "utils/pathutils.h"
@@ -1062,7 +1063,8 @@ int LayersModel::getLayerTypeBasedOnMime(QUrl fileUrl) {
     QMimeType type = db.mimeTypeForUrl(fileUrl);
     QString typeName = type.name();
 
-    if (typeName.startsWith(QStringLiteral("video/"))) {
+    if (typeName.startsWith(QStringLiteral("video/"))
+        || (fileUrl.isLocalFile() && DocumentTypes::isVideoFile(QFileInfo(fileUrl.toLocalFile())))) {
         return BaseLayer::LayerType::VIDEO;
     }
     else if (typeName.startsWith(QStringLiteral("audio/"))) {

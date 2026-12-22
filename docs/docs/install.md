@@ -24,9 +24,25 @@ Both copies need Explorer support and must run on the same Windows desktop with 
 
 The Windows installer selects **Register C-Play file types for this user** by default. You can clear it on render nodes.
 
-For a ZIP installation, extract the full package and double-click **`C-Play-File-Associations.exe`** beside `C-Play.exe`. The tool registers the player in that folder without starting it. Run the tool again if you move the folder or want to switch to a different copy.
+For a ZIP installation, extract the full package and double-click **`file-associations.exe`** beside `C-Play.exe`. Check the file types you want and click **OK**. This registers the player in that folder without starting it. Run the tool again if you move the folder or want to switch to a different copy. **File → File Associations...** in C-Play opens the same window.
 
-If another app already opens these files, choose **Yes** when the tool offers to open Windows **Default apps**, then select **C-Play** for the extensions you want. You can also reach this page from **File → Set C-Play as Default App...** in C-Play.
+If another app already opens some of the files, choose **Yes** when the tool offers to open Windows **Default apps**, then select **C-Play** for those extensions. Windows does not let apps make that change for you.
+
+### Open videos with C-Play
+
+`file-associations.exe` also lists common video files. None of them is checked until you choose it:
+
+| Format | Extensions |
+| --- | --- |
+| MP4, QuickTime, 3GPP | `.mp4`, `.m4v`, `.mov`, `.3gp` |
+| Matroska, WebM, Ogg | `.mkv`, `.webm`, `.ogv` |
+| MXF, AVI | `.mxf`, `.avi` |
+| MPEG and DVD | `.mpg`, `.mpeg`, `.m2v`, `.vob`, `.ts`, `.m2ts`, `.mts` |
+| Windows Media, Flash | `.wmv`, `.asf`, `.flv` |
+
+C-Play is then listed under **Open with** in Explorer for the checked files. To open them with a double-click, also choose C-Play in **Default apps**. The installer can open the same window: select **Choose video files to open with C-Play** on its components page.
+
+A video opened from Explorer behaves as with **File → Open**. C-Play asks for the stereo and grid mode if that is turned on in the settings, and the video stays paused until you start it. The codec inside the file must be one that the included mpv and FFmpeg can decode.
 
 The older extensions `.cplay_file`, `.cplay_list` and `.cplay_playlist` are also supported. Movie view cue lists (`.cplaycue`) open in the [movie view](/remote-control/web-views).
 

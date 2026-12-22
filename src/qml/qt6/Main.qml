@@ -299,7 +299,8 @@ Kirigami.ApplicationWindow {
         while (mpv.startupComplete && pendingFileOpens.length > 0) {
             if (slides.busyIndicator && isPresentationFile(pendingFileOpens[0]))
                 return;
-            openFile(pendingFileOpens.shift());
+            // As a url, like a file from the file dialog: a url property would misread the path.
+            openFile(CPlay.pathToUrl(pendingFileOpens.shift()));
         }
     }
 
@@ -311,11 +312,16 @@ Kirigami.ApplicationWindow {
         }
         mpv.pause = true;
         mpv.position = 0;
+        let playlistRow = -1;
         if (loadSiblings) {
             // get video files from same folder as the opened file
             mpv.playlistModel.getVideos(path);
+            playlistRow = mpv.playlistModel.getPlayingVideo();
         }
         mpv.loadFile(path, true, guessGridMode === true);
+        // Loading a file on its own clears the current row, which next and previous go from.
+        if (playlistRow >= 0)
+            mpv.playlistModel.setPlayingVideo(playlistRow);
     }
 
     function saveCPlayFile(path) {
@@ -391,6 +397,9 @@ Kirigami.ApplicationWindow {
             openFileValuesDialogLabel.text = CPlay.player.returnFileName(path.toString());
             newMediaFileToOpen = path;
             openFileValuesDialog.loadSiblings = PlaylistSettings.loadSiblings;
+            // Another file opened from Explorer can arrive while the dialog is showing.
+            if (openFileValuesDialog.visible)
+                openFileValuesDialog.presetLayout();
             openFileValuesDialog.open();
             // A file with a remembered layout keeps it instead of a guess from the video size.
             openFileValuesDialog.probeLayout(path.toString(), fromDrop === true && !openFileValuesDialog.layoutRemembered);
@@ -1608,7 +1617,9 @@ Kirigami.ApplicationWindow {
             }
         }
 
-        onVisibleChanged: {
+        onVisibleChanged: presetLayout()
+
+        function presetLayout() {
             probedFile = "";
             probingGrid = false;
             gridSuggested = false;

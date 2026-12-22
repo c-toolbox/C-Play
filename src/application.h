@@ -258,7 +258,7 @@ public:
     Q_INVOKABLE void activateColorScheme(const QString &name);
     Q_INVOKABLE void configureShortcuts();
     Q_INVOKABLE void updateAboutOtherText(const QString &mpvVersion, const QString &ffmpegVersion);
-    Q_INVOKABLE bool registerFileTypes();
+    Q_INVOKABLE bool openFileAssociations();
     Q_INVOKABLE QString mpvOptionsPath(const QString &name, const QString &suffix);
     // Global mpv configurations: the folders in data/mpv-conf (each with an all.json), and
     // the one loaded at startup (from --mpvconf, else the saved PlaybackSettings choice).

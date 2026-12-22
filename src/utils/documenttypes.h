@@ -4,6 +4,8 @@
 
 #include "../../data/images/filetypes/ids.h"
 
+#include <QFileInfo>
+#include <QMimeDatabase>
 #include <QString>
 
 namespace DocumentTypes {
@@ -41,6 +43,51 @@ inline const Type *fromSuffix(const QString &suffix) {
             return &entry.type;
     }
     return nullptr;
+}
+
+// Video files that can be opened with C-Play from Explorer, each chosen by the user in
+// file-associations.exe. They keep their normal icons in the app.
+struct VideoFormat {
+    const char *suffix;
+    const char *description;
+};
+
+inline constexpr VideoFormat VideoFormats[] = {
+    {"mp4", "MP4 Video"},
+    {"m4v", "MP4 Video"},
+    {"mov", "QuickTime Video"},
+    {"mkv", "Matroska Video"},
+    {"webm", "WebM Video"},
+    {"avi", "AVI Video"},
+    {"mxf", "MXF Video"},
+    {"ts", "MPEG Transport Stream"},
+    {"m2ts", "MPEG Transport Stream"},
+    {"mts", "MPEG Transport Stream"},
+    {"mpg", "MPEG Video"},
+    {"mpeg", "MPEG Video"},
+    {"m2v", "MPEG Video"},
+    {"vob", "DVD Video"},
+    {"wmv", "Windows Media Video"},
+    {"asf", "Windows Media Video"},
+    {"flv", "Flash Video"},
+    {"ogv", "Ogg Video"},
+    {"3gp", "3GPP Video"}
+};
+
+inline bool isVideoSuffix(const QString &suffix) {
+    for (const auto &format : VideoFormats) {
+        if (suffix.compare(QLatin1String(format.suffix), Qt::CaseInsensitive) == 0)
+            return true;
+    }
+    return false;
+}
+
+// Qt's MIME database names .mxf "application/mxf" and does not know the transport streams
+// (.ts is also Qt Linguist and TypeScript, .mts a 3D model), so the suffix counts as well.
+inline bool isVideoFile(const QFileInfo &file) {
+    const QMimeType mime = QMimeDatabase().mimeTypeForFile(file);
+    return mime.name().startsWith(QStringLiteral("video/"))
+        || (isVideoSuffix(file.suffix()) && !mime.inherits(QStringLiteral("text/plain")));
 }
 
 } // namespace DocumentTypes

@@ -236,12 +236,14 @@ void ConfigModel::setCPlayCommandLineOptions(const QString& mpvConfFolder,
                                              const QString& logLevel,
                                              const QString& logFile,
                                              const QString& startupFile,
+                                             bool startupFileFromExplorer,
                                              bool allowDirectRendering) {
     m_mpvConfFolder = mpvConfFolder;
     m_mpvApiOverride = mpvApiOverride;
     m_logLevel = logLevel;
     m_logFile = logFile;
     m_startupFile = startupFile;
+    m_startupFileFromExplorer = startupFileFromExplorer;
     m_allowDirectRendering = allowDirectRendering;
     Q_EMIT commandLineChanged();
 }
@@ -412,6 +414,10 @@ QString ConfigModel::mpvApiOverride() const {
 
 QString ConfigModel::startupFile() const {
     return m_startupFile;
+}
+
+bool ConfigModel::startupFileFromExplorer() const {
+    return m_startupFileFromExplorer;
 }
 
 bool ConfigModel::allowDirectRendering() const {

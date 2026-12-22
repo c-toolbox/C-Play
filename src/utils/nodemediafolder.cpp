@@ -6,6 +6,7 @@
  */
 
 #include "nodemediafolder.h"
+#include "documenttypes.h"
 #include "nodeidentityconfig.h"
 #include "pathutils.h"
 
@@ -14,7 +15,6 @@
 
 #include <QDir>
 #include <QFileInfo>
-#include <QMimeDatabase>
 #include <QSet>
 
 /*static*/ const QString NodeMediaFolder::kDefaultFolder = QStringLiteral("default");
@@ -78,7 +78,6 @@ std::string NodeMediaFolder::buildMapJson(const QString& mediaFile) {
         knownIds.insert(QString::fromStdString(id).toLower());
 
     nlohmann::json nodes = nlohmann::json::object();
-    const QMimeDatabase mimeTypes;
     const QDir root(folder);
     const auto nodeDirs = root.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name | QDir::IgnoreCase);
     for (const QFileInfo& nodeDir : nodeDirs) {
@@ -91,7 +90,7 @@ std::string NodeMediaFolder::buildMapJson(const QString& mediaFile) {
             if (isAudioFile(file.fileName())) {
                 entry.audio.push_back(QDir::cleanPath(file.absoluteFilePath()).toStdString());
             } else if (file.completeBaseName().compare(baseName, Qt::CaseInsensitive) == 0
-                       && mimeTypes.mimeTypeForFile(file, QMimeDatabase::MatchExtension).name().startsWith(QStringLiteral("video/"))) {
+                       && DocumentTypes::isVideoFile(file)) {
                 videoCandidates.append(QDir::cleanPath(file.absoluteFilePath()));
             }
         }

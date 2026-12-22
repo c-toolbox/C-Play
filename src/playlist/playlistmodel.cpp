@@ -14,6 +14,7 @@
 #include "playlistitem.h"
 #include "worker.h"
 #include "utils/autosave.h"
+#include "utils/documenttypes.h"
 #include "utils/jsonfile.h"
 #include "utils/listtext.h"
 #include "utils/rowmove.h"
@@ -26,7 +27,6 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QMimeDatabase>
 #include <QSet>
 #include <QTimer>
 #include <QUrl>
@@ -592,9 +592,7 @@ void PlayListModel::getVideos(QString path) {
         while (it.hasNext()) {
             QString file = it.next();
             QFileInfo fileInfo(file);
-            QMimeDatabase db;
-            QMimeType type = db.mimeTypeForFile(file);
-            if (fileInfo.exists() && type.name().startsWith(QStringLiteral("video/"))) {
+            if (fileInfo.exists() && DocumentTypes::isVideoFile(fileInfo)) {
                 videoFiles.append(fileInfo.absoluteFilePath());
             }
         }

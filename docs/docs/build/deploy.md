@@ -55,19 +55,24 @@ For a ZIP distribution, use the generated `CPlay_Pack_Zip.bat` script and verify
 
 ## Windows file associations
 
-The Windows build places `C-Play-File-Associations.exe` beside `C-Play.exe` in both packages. Keep it with the player and its Qt Core runtime. NSIS selects **Register C-Play file types for this user** by default. The helper stays installed even if that option is cleared.
+The Windows build places `file-associations.exe` beside `C-Play.exe` in both packages. Keep it with the player and its Qt Core runtime. NSIS selects **Register C-Play file types for this user** by default. The helper stays installed even if that option is cleared.
 
-Double-click the helper to register the adjacent player and optionally open Windows Default apps. For a scripted deployment, use the same silent commands as the installer and uninstaller.
+Double-click the helper to choose the file types for the adjacent player and optionally open Windows Default apps. For a scripted deployment, use the same silent commands as the installer and uninstaller.
 
 ```powershell
 # Register this folder for the current Windows user.
-.\C-Play-File-Associations.exe --register-file-types
+.\file-associations.exe --register-file-types
+
+# Also register these video files.
+.\file-associations.exe --register-file-types mp4 mkv mov
 
 # Before removing a portable copy, remove only registrations still pointing to it.
-.\C-Play-File-Associations.exe --unregister-file-types
+.\file-associations.exe --unregister-file-types
 ```
 
-Both commands also work with `C-Play.exe`. Windows preserves existing user choices for other apps.
+`--register-file-types` always registers C-Play's own files and keeps the video files chosen earlier, also when they were registered for another folder. Without video extensions, both commands also work with `C-Play.exe`. Windows preserves existing user choices for other apps.
+
+The video formats are listed in `src/utils/documenttypes.h`. A format added there appears in the helper and is accepted when Explorer opens it.
 
 Explorer reads the document icons from `C-Play.exe`. After replacing a portable build, run the helper again to refresh the icons. To change the artwork, edit and run `tools/windows/generate-file-icons.ps1` on Windows, then rebuild the player with the updated icons in `data/images/filetypes/`. Keep the resource IDs in `ids.h` stable across releases.
 

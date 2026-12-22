@@ -8,7 +8,7 @@ set(CPLAY_VERSION_MAJOR 2)
 set(CPLAY_VERSION_MINOR 5)
 set(CPLAY_VERSION_PATCH 0)
 set(CPLAY_VERSION_PR_NAME "Beta")
-set(CPLAY_VERSION_PR_VERS 6)
+set(CPLAY_VERSION_PR_VERS 7)
 
 qt_add_executable(${TARGET_NAME})
 set_compile_options(${TARGET_NAME})
@@ -438,11 +438,17 @@ if(WIN32)
         utils/windowsfileopen.cpp utils/windowsfileopen.h ${CPLAY_ASSOCIATION_SOURCES})
     # This utility only needs Qt Core and Windows. It also works when the player
     # and its graphics or media dependencies cannot start.
-    set(CPLAY_ASSOCIATION_TOOL C-Play-File-Associations)
+    set(CPLAY_ASSOCIATION_TOOL file-associations)
     qt_add_executable(${CPLAY_ASSOCIATION_TOOL} WIN32
-        fileassociations.cpp ../data/images/icon.rc ${CPLAY_ASSOCIATION_SOURCES})
+        fileassociations.cpp ../data/images/icon.rc ../data/windows/file-associations.rc
+        ${CPLAY_ASSOCIATION_SOURCES})
     set_target_properties(${CPLAY_ASSOCIATION_TOOL} PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
-    target_link_libraries(${CPLAY_ASSOCIATION_TOOL} PRIVATE Qt6::Core shell32 user32)
+    target_link_libraries(${CPLAY_ASSOCIATION_TOOL} PRIVATE Qt6::Core comctl32 shell32 shlwapi user32)
+    if(MSVC)
+        target_sources(${CPLAY_ASSOCIATION_TOOL} PRIVATE ../data/windows/file-associations.manifest)
+    else()
+        target_sources(${CPLAY_ASSOCIATION_TOOL} PRIVATE ../data/windows/file-associations-manifest.rc)
+    endif()
     # UTF-8 as the process code page (Windows 10 1903 and later): narrow-string Windows and
     # C runtime calls in C-Play and its libraries (SGCT mesh, blend and overlay paths among
     # them) then accept paths with characters such as å, ä and ö.

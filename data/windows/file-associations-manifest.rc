@@ -1,0 +1,3 @@
+// The manifest of file-associations.exe for MinGW builds (MSVC links it itself).
+// 1 = CREATEPROCESS_MANIFEST_RESOURCE_ID, 24 = RT_MANIFEST
+1 24 "file-associations.manifest"

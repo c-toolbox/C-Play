@@ -251,14 +251,10 @@ Menu {
     }
     MenuItem {
         visible: Qt.platform.os === "windows"
-        text: qsTr("Set C-Play as Default App...")
+        text: qsTr("File Associations...")
         onTriggered: {
-            if (!CPlay.registerFileTypes()) {
-                root.hostWindow.displayOverlay.message(qsTr("Could not register C-Play file types"));
-                return;
-            }
-            if (!Qt.openUrlExternally("ms-settings:defaultapps?registeredAppUser=C-Play"))
-                root.hostWindow.displayOverlay.message(qsTr("Choose C-Play in Windows Settings → Apps → Default apps"));
+            if (!CPlay.openFileAssociations())
+                root.hostWindow.displayOverlay.message(qsTr("Could not start file-associations.exe"));
         }
     }
     MenuItem {

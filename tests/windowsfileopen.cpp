@@ -6,6 +6,7 @@
 
 #include <QCoreApplication>
 #include <QFile>
+#include <QFileInfo>
 #include <QMap>
 #include <QProcess>
 #include <QSettings>
@@ -32,7 +33,7 @@ void testRegistration() {
     const QString exe = QStringLiteral("C:\\Program Files\\C-Play\\C-Play.exe");
     test.setValue(QStringLiteral("Classes/.cplaypres/."), QStringLiteral("OtherApp"));
     machine.setValue(QStringLiteral("Classes/.cplay_list/."), QStringLiteral("SystemApp"));
-    registerFileTypes(test, machine, exe);
+    registerFileTypes(test, machine, exe, documentSuffixes());
     check(test.value(QStringLiteral("RegisteredApplications/C-Play")).toString()
           == QStringLiteral("Software\\C-Play\\Capabilities"), "Default apps entry missing");
     check(test.value(QStringLiteral("C-Play/Capabilities/FileAssociations/.cplaypres")).toString()
@@ -53,10 +54,10 @@ void testRegistration() {
     check(test.contains(QStringLiteral("Classes/CPlay.cplaymulti/shell/open/command/.")), "removed newer version");
     check(!test.contains(QStringLiteral("Classes/.cplayfile/.")) &&
           !test.contains(QStringLiteral("Classes/.cplaypres/OpenWithProgids/CPlay.cplaypres")), "stale associations");
-    registerFileTypes(test, machine, exe);
+    registerFileTypes(test, machine, exe, documentSuffixes());
     // Re-register from a portable folder, then uninstall the first copy.
     const QString portable = QStringLiteral("D:\\Shows åäö #2\\C-Play.exe");
-    registerFileTypes(test, machine, portable);
+    registerFileTypes(test, machine, portable, registeredSuffixes(test));
     unregisterFileTypes(test, exe);
     test.beginGroup(QStringLiteral("C-Play/Capabilities/FileAssociations"));
     const QStringList extensions = test.childKeys();
@@ -93,6 +94,66 @@ void testRegistration() {
     check(!test.contains(QStringLiteral("RegisteredApplications/C-Play")), "stale Default apps entry");
 }
 
+// Videos are only registered when the user chooses them.
+void testVideoSelection() {
+    QTemporaryDir dir;
+    check(dir.isValid(), "temporary directory failed");
+    QSettings test(dir.filePath(QStringLiteral("user.ini")), QSettings::IniFormat);
+    QSettings machine(dir.filePath(QStringLiteral("machine.ini")), QSettings::IniFormat);
+    const QString exe = QStringLiteral("C:\\C-Play\\C-Play.exe");
+    const QString otherOpenWith = QStringLiteral("Classes/.mp4/OpenWithProgids/Other.mp4");
+    machine.setValue(QStringLiteral("Classes/.mp4/."), QStringLiteral("Other.mp4"));
+    test.setValue(otherOpenWith, QString());
+    registerFileTypes(test, machine, exe, documentSuffixes());
+    check(registeredSuffixes(test) == documentSuffixes() &&
+          !test.contains(QStringLiteral("Classes/.mkv/OpenWithProgids/CPlay.mkv")), "registered a video by default");
+
+    registerFileTypes(test, machine, exe, documentSuffixes() + QStringList{QStringLiteral("mp4"), QStringLiteral("mxf")});
+    check(test.value(QStringLiteral("C-Play/Capabilities/FileAssociations/.mp4")).toString()
+          == QStringLiteral("CPlay.mp4"), "video missing in Default apps");
+    check(test.contains(QStringLiteral("Classes/.mp4/OpenWithProgids/CPlay.mp4")), "video missing in Open with");
+    check(!test.contains(QStringLiteral("Classes/.mp4/.")), "overrode the video's app");
+    check(test.value(QStringLiteral("Classes/.mxf/.")).toString() == QStringLiteral("CPlay.mxf"),
+          "unclaimed video missing its handler");
+    check(test.value(QStringLiteral("Classes/CPlay.mp4/DefaultIcon/.")).toString()
+          == QStringLiteral("\"") + exe + QStringLiteral("\",0"), "video does not use the application icon");
+
+    // An update to another folder keeps the chosen videos, and clearing one removes only that.
+    const QString updated = QStringLiteral("D:\\C-Play\\C-Play.exe");
+    registerFileTypes(test, machine, updated, registeredSuffixes(test));
+    check(test.value(QStringLiteral("Classes/CPlay.mp4/shell/open/command/.")).toString()
+          == QStringLiteral("\"") + updated + QStringLiteral("\" \"%1\""), "video left with the old player");
+    registerFileTypes(test, machine, updated, {QStringLiteral("mxf")});
+    check(registeredSuffixes(test) == QStringList{QStringLiteral("mxf")}, "wrong types after changing the selection");
+    check(test.contains(otherOpenWith) &&
+          !test.contains(QStringLiteral("Classes/.mp4/OpenWithProgids/CPlay.mp4")), "wrong apps in Open with");
+    registerFileTypes(test, machine, updated, {});
+    check(!test.contains(QStringLiteral("RegisteredApplications/C-Play")) && test.contains(otherOpenWith),
+          "wrong cleanup after clearing the selection");
+}
+
+void testVideoFiles() {
+    QTemporaryDir dir;
+    check(dir.isValid(), "temporary directory failed");
+    const auto isVideo = [&dir](const char *name, const QByteArray &content) {
+        const QString path = dir.filePath(QString::fromLatin1(name));
+        QFile file(path);
+        check(file.open(QIODevice::WriteOnly) && file.write(content) == content.size(), "temporary file failed");
+        file.close();
+        return DocumentTypes::isVideoFile(QFileInfo(path));
+    };
+    const QByteArray binary = QByteArray::fromHex("47400010000001b00d00").repeated(100);
+    for (const auto &format : DocumentTypes::VideoFormats) {
+        const QByteArray name = QByteArray("clip.") + format.suffix;
+        check(isVideo(name.constData(), binary) && isVideo(name.toUpper().constData(), binary), name.constData());
+        check(supports(QString::fromLatin1(name.toUpper())), "video refused from Explorer");
+    }
+    check(!isVideo("strings.ts", "<?xml version=\"1.0\"?>\n<!DOCTYPE TS>\n<TS version=\"2.1\"></TS>\n") &&
+          !isVideo("script.ts", "export const answer: number = 42;\n") &&
+          !isVideo("notes.txt", "text") && !isVideo("sound.wav", "RIFF") && !isVideo("data.bin", binary),
+          "other file taken for a video");
+}
+
 void sendDocument(QCoreApplication &app, const QString &exe, const wchar_t *name,
                   const QString &path, Receiver *starting = nullptr) {
     QProcess sender;
@@ -127,6 +188,10 @@ void testForward(QCoreApplication &app, const wchar_t *name) {
     Receiver first(name), second(name);
     check(first.forward(path) == Result::Start, "cold launch failed");
     sendDocument(app, exe, name, path, &first);
+    const QString video = dir.filePath(QStringLiteral("Vidéo #2.MP4"));
+    check(QFile(video).open(QIODevice::WriteOnly), "temporary file failed");
+    first.beginMasterStartup();
+    sendDocument(app, exe, name, video, &first);
     first.beginMasterStartup(); // Ordinary launch without a document.
     sendDocument(app, exe, name, path, &first);
 
@@ -158,6 +223,8 @@ int main(int argc, char **argv) {
         const auto name = L"org.ctoolbox.cplay.Test-" + std::to_wstring(GetCurrentProcessId());
         testForward(app, name.c_str());
         testRegistration();
+        testVideoSelection();
+        testVideoFiles();
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';
         return 1;

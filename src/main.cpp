@@ -2388,6 +2388,7 @@ static void dataTransferStatus(bool connected, int clientIndex) {
 
 int main(int argc, char *argv[]) {
     QString startupFile;
+    bool startupFileFromExplorer = false;
     std::vector<std::string> arg;
 #ifdef Q_OS_WIN
     Q_UNUSED(argc)
@@ -2411,7 +2412,7 @@ int main(int argc, char *argv[]) {
         if (WindowsFileOpen::supports(argument)) {
             const QFileInfo file(argument);
             if (!file.isFile()) {
-                MessageBoxW(nullptr, L"The selected C-Play file cannot be found.", L"C-Play", MB_ICONERROR);
+                MessageBoxW(nullptr, L"The selected file cannot be found.", L"C-Play", MB_ICONERROR);
                 return EXIT_FAILURE;
             }
             startupFile = file.absoluteFilePath();
@@ -2419,7 +2420,8 @@ int main(int argc, char *argv[]) {
             case WindowsFileOpen::Result::Forwarded:
                 return EXIT_SUCCESS;
             case WindowsFileOpen::Result::Failed:
-                MessageBoxW(nullptr, L"Could not open the file in the running C-Play window.",
+                MessageBoxW(nullptr, L"The running C-Play window could not open the file.\n\n"
+                            L"An older version may not support this file type. Restart it with an updated build.",
                             L"C-Play", MB_ICONERROR);
                 return EXIT_FAILURE;
             case WindowsFileOpen::Result::Start:
@@ -2432,6 +2434,7 @@ int main(int argc, char *argv[]) {
                 }
                 break;
             }
+            startupFileFromExplorer = true;
             // Explorer may supply the document's directory as the working directory.
             if (!QDir::setCurrent(QFileInfo(WindowsFileOpen::executablePath()).absolutePath()))
                 return EXIT_FAILURE;
@@ -2585,6 +2588,7 @@ int main(int argc, char *argv[]) {
         QString::fromStdString(logLevel),
         QString::fromStdString(logFilePath),
         startupFile,
+        startupFileFromExplorer,
         allowDirectRendering);
 
     Engine::Callbacks callbacks;

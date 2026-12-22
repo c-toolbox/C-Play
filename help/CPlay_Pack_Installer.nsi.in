@@ -84,6 +84,11 @@ section "Register C-Play file types for this user"
 		MessageBox MB_ICONEXCLAMATION|MB_OK "Could not register C-Play file types. Run ${ASSOCIATION_TOOL} in the installation folder to try again." /SD IDOK
 	${EndIf}
 sectionEnd
+
+# Not selected by default, so a silent installation never opens the window.
+section /o "Choose video files to open with C-Play (MP4, MKV, ...)"
+	ExecWait '"$INSTDIR\${ASSOCIATION_TOOL}"'
+sectionEnd
  
 # Uninstaller
  
