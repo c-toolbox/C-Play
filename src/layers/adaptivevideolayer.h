@@ -95,6 +95,8 @@ public:
     void releaseTextureForRead(unsigned int texId) override;
     int width() const override;
     int height() const override;
+    int taggedStereoMode() const override;
+    bool taggedRightEyeFirst() const override;
 
     // Serialization (time/pause sync - same format as MpvLayer/MdkLayer)
     void encodeTypeAlways(std::vector<std::byte>& data) override;

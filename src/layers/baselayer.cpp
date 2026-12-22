@@ -9,6 +9,7 @@
 #include "gridsettings.h"
 #include "baselayer.h"
 #include <capture/nodecaptureinventory.h>
+#include <utils/stereotag.h>
 #include <utils/texturesubdivision.h>
 #include <layers/imagelayer.h>
 #ifdef VIDEO_LAYER
@@ -125,7 +126,8 @@ bool BaseLayer::masterPlaceholderBackground(std::string& hex) const {
     return s_placeholderBackground;
 }
 
-int BaseLayer::guessGridModeFromSize(int width, int height, int currentGridMode) {
+int BaseLayer::guessGridModeFromSize(int width, int height, int currentGridMode, int stereoMode) {
+    StereoTag::toEyeSize(stereoMode, width, height);
     if (width <= 0 || height <= 0)
         return currentGridMode;
     if (width == height)
@@ -2039,6 +2041,10 @@ void BaseLayer::setStereoMode(uint8_t s) {
         updatePlane();
     }
     setNeedSync();
+}
+
+bool BaseLayer::stereoEyesSwapped() const {
+    return taggedRightEyeFirst() && renderStereoMode() > 0 && renderStereoMode() == taggedStereoMode();
 }
 
 uint8_t BaseLayer::eyeMode() const {

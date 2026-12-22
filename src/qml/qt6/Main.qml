@@ -393,8 +393,7 @@ Kirigami.ApplicationWindow {
             openFileValuesDialog.loadSiblings = PlaylistSettings.loadSiblings;
             openFileValuesDialog.open();
             // A file with a remembered layout keeps it instead of a guess from the video size.
-            if (fromDrop === true && !openFileValuesDialog.layoutRemembered)
-                openFileValuesDialog.probeGridMode(path.toString());
+            openFileValuesDialog.probeLayout(path.toString(), fromDrop === true && !openFileValuesDialog.layoutRemembered);
         }
         else{
             loadNotice.expect(path);
@@ -427,6 +426,7 @@ Kirigami.ApplicationWindow {
         // Opened from the recent list as before, without the folder's other videos.
         openFileValuesDialog.loadSiblings = false;
         openFileValuesDialog.open();
+        openFileValuesDialog.probeLayout(newMediaFileToOpen.toString(), false);
     }
 
     Connections {
@@ -1443,22 +1443,37 @@ Kirigami.ApplicationWindow {
         property bool probingGrid: false
         property bool gridSuggested: false
         property bool gridChosenByUser: false
+        // The stereo mode the file is tagged with (-1: none, or not known yet). It is preselected
+        // unless a mode was picked by hand or remembered from the last time.
+        property int taggedStereo: -1
+        property bool probingStereo: false
+        property bool stereoChosenByUser: false
         // The modes are preset from the layout last shown for the file, not the defaults.
         property bool layoutRemembered: false
         // Ok also loads the other videos in the file's folder (File > Open, not the recent list).
         property bool loadSiblings: true
 
-        function probeGridMode(path) {
+        function probeLayout(path, guessGridMode) {
             probedFile = path;
-            probingGrid = true;
-            mpv.probeGridModeForFile(path);
+            probingGrid = guessGridMode;
+            probingStereo = true;
+            mpv.probeLayoutForFile(path, guessGridMode);
         }
 
         Connections {
-            function onGridModeProbed(file, guessedGridMode) {
+            function onLayoutProbed(file, guessedGridMode, taggedStereoMode) {
                 if (!openFileValuesDialog.visible || file !== openFileValuesDialog.probedFile)
                     return;
                 openFileValuesDialog.probingGrid = false;
+                openFileValuesDialog.probingStereo = false;
+                for (let i = 0; i < stereoscopicModeList.count; ++i) {
+                    if (stereoscopicModeList.get(i).value === taggedStereoMode) {
+                        if (!openFileValuesDialog.stereoChosenByUser && !openFileValuesDialog.layoutRemembered)
+                            stereoscopicMode.currentIndex = i;
+                        openFileValuesDialog.taggedStereo = taggedStereoMode;
+                        break;
+                    }
+                }
                 if (guessedGridMode < 0)
                     return;
                 for (let i = 0; i < gridModeList.count; ++i) {
@@ -1532,6 +1547,17 @@ Kirigami.ApplicationWindow {
                         value: 3
                     }
                 }
+
+                onActivated: openFileValuesDialog.stereoChosenByUser = true
+            }
+            Label {
+                Layout.columnSpan: 2
+                Layout.fillWidth: true
+                visible: openFileValuesDialog.taggedStereo > 0
+                font.italic: true
+                wrapMode: Text.WordWrap
+                text: openFileValuesDialog.taggedStereo === 1 ? qsTr("The file is tagged as 3D (side-by-side).")
+                                                              : qsTr("The file is tagged as 3D (top-bottom).")
             }
             Label {
                 Layout.alignment: Qt.AlignRight
@@ -1587,6 +1613,8 @@ Kirigami.ApplicationWindow {
             probingGrid = false;
             gridSuggested = false;
             gridChosenByUser = false;
+            taggedStereo = -1;
+            stereoChosenByUser = false;
             const layout = visible ? mpv.recentMediaLayout(window.newMediaFileToOpen.toString()) : ({});
             layoutRemembered = layout.stereo !== undefined && layout.grid !== undefined;
             const presetStereo = layoutRemembered ? layout.stereo : CPlay.player.backgroundStereoMode();
@@ -1610,7 +1638,12 @@ Kirigami.ApplicationWindow {
                 return;
             loadNotice.expect(window.newMediaFileToOpen);
             window.openMediaFile(window.newMediaFileToOpen.toString(), true, loadSiblings);
-            mpv.stereoscopicMode = stereoscopicModeList.get(stereoscopicMode.currentIndex).value;
+            const stereo = stereoscopicModeList.get(stereoscopicMode.currentIndex).value;
+            // Accepted before the file was read: its 3D tag may still replace the preset.
+            if (probingStereo && !stereoChosenByUser && !layoutRemembered)
+                mpv.setDefaultStereoscopicMode(stereo);
+            else
+                mpv.stereoscopicMode = stereo;
             mpv.gridToMapOn = gridModeList.get(gridMode.currentIndex).value;
             // the timer scrolls the playlist to the playing file
             // once the table view rows are loaded

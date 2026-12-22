@@ -203,6 +203,7 @@ struct MpvObject::SecondDeck {
     mpv_render_context *gl = nullptr;
     MpvGlSync::FenceTracker fences;
     QOpenGLFramebufferObject *fbo = nullptr;
+    StereoTag::FrameFit frameFit;
     std::vector<MpvView*> previews;
     QSize size;
     bool initFailed = false, rendered = false;
@@ -1169,9 +1170,52 @@ int MpvObject::stereoscopicMode() {
 }
 
 void MpvObject::setStereoscopicMode(int value) {
+    // Chosen by the user, a playlist or a C-Play file: stronger than the tag of the video.
+    m_stereoTagWait = StereoTagWait::None;
+    m_stereoModeBeforeTag = -1;
+    applyStereoscopicMode(value);
+}
+
+void MpvObject::setDefaultStereoscopicMode(int value) {
+    m_stereoModeBeforeTag = -1;
+    applyStereoscopicMode(value);
+}
+
+void MpvObject::applyStereoscopicMode(int value) {
     SyncHelper::instance().updateMpv([&](auto& v) { v.stereoscopicMode = value; });
     Q_EMIT stereoscopicModeChanged();
     rememberMediaLayout();
+}
+
+std::optional<StereoTag::Tag> MpvObject::updateStereoTag() {
+    const auto tag = StereoTag::read(mpv);
+    if (!tag)
+        return std::nullopt;
+    m_frameFit.apply(mpv, *tag);
+    if (m_stereoTagWait == StereoTagWait::Started)
+        applyStereoTag(*tag);
+    return tag;
+}
+
+void MpvObject::applyStereoTag(const StereoTag::Tag &tag) {
+    m_stereoTagWait = StereoTagWait::None;
+    int mode = tag.stereoMode;
+    if (mode >= 0) {
+        if (m_stereoModeBeforeTag < 0)
+            m_stereoModeBeforeTag = stereoscopicMode();
+        sgct::Log::Info(std::format("The video is tagged as stereoscopic 3D: {}, {} eye first",
+            mode == BaseLayer::SBS_3D ? "side-by-side" : "top-bottom", tag.rightEyeFirst ? "right" : "left"));
+    } else if (m_stereoModeBeforeTag >= 0) {
+        // The mode still comes from the tag of an earlier video.
+        mode = m_stereoModeBeforeTag;
+        m_stereoModeBeforeTag = -1;
+    } else {
+        return;
+    }
+    if (mode != stereoscopicMode())
+        applyStereoscopicMode(mode);
+    if (m_playSectionsModel->currentEditItem())
+        m_playSectionsModel->currentEditItem()->setStereoVideo(mode);
 }
 
 int MpvObject::gridToMapOn() {
@@ -1570,6 +1614,7 @@ void MpvObject::resetFileSelection() {
     m_playSectionsModel->clear();
     m_guessGridModeOnVideoReconfig = false;
     m_gridGuessPlaylistItem.clear();
+    m_stereoTagWait = StereoTagWait::None;
 
     // Reset list file start/end times when loading a standalone file
     m_startTime = -1.0;
@@ -1642,6 +1687,7 @@ void MpvObject::loadFile(const QString &file, bool updateLastPlayedFile, bool gu
         setAudioId(-1);
         m_playSectionsModel->setCurrentEditItemIsEdited(true);
         command(QStringList() << QStringLiteral("loadfile") << fileToLoad, true);
+        m_stereoTagWait = StereoTagWait::Loading;
         m_guessGridModeOnVideoReconfig = guessGridMode && PresentationSettings::guessGridModeOnDragAndDrop();
         setRotate(QVector3D(GridSettings::surfaceRotateX(), GridSettings::surfaceRotateY(), GridSettings::surfaceRotateZ()));
 
@@ -1670,6 +1716,8 @@ void MpvObject::loadMultiVideo(const QString &jsonPath, bool updateLastPlayedFil
     m_layoutRememberFile.clear();
     m_guessGridModeOnVideoReconfig = false;
     m_gridGuessPlaylistItem.clear();
+    // The composition has its own modes; the tag of its master preview says nothing about them.
+    m_stereoTagWait = StereoTagWait::None;
 
     // Set m_loadedFileStructure so setLoadedAsCurrentEditItem() (called from
     // MPV_EVENT_FILE_LOADED after the master file loads) creates the PlayListItem
@@ -1834,20 +1882,23 @@ void MpvObject::loadMultiVideo(const QString &jsonPath, bool updateLastPlayedFil
 #endif
 }
 
-void MpvObject::probeGridModeForFile(const QString &file) {
+void MpvObject::probeLayoutForFile(const QString &file, bool guessGridMode) {
     QString path = PathUtils::toLocalPath(file);
-    if (!PresentationSettings::guessGridModeOnDragAndDrop() || !QFileInfo::exists(path)) {
-        Q_EMIT gridModeProbed(file, -1);
+    if (!QFileInfo::exists(path)) {
+        Q_EMIT layoutProbed(file, -1, -1);
         return;
     }
+    guessGridMode = guessGridMode && PresentationSettings::guessGridModeOnDragAndDrop();
 
     QPointer<MpvObject> self(this);
-    std::thread([self, file, path]() {
-        int w = 0, h = 0;
-        const int gridMode = MediaSizeProbe::probe(path, w, h) ? BaseLayer::guessGridModeFromSize(w, h, -1) : -1;
-        QMetaObject::invokeMethod(QCoreApplication::instance(), [self, file, gridMode]() {
+    std::thread([self, file, path, guessGridMode]() {
+        int w = 0, h = 0, stereoMode = -1;
+        int gridMode = -1;
+        if (MediaSizeProbe::probe(path, w, h, stereoMode) && guessGridMode)
+            gridMode = BaseLayer::guessGridModeFromSize(w, h, -1, stereoMode);
+        QMetaObject::invokeMethod(QCoreApplication::instance(), [self, file, gridMode, stereoMode]() {
             if (self)
-                Q_EMIT self->gridModeProbed(file, gridMode);
+                Q_EMIT self->layoutProbed(file, gridMode, stereoMode);
         }, Qt::QueuedConnection);
     }).detach();
 }
@@ -2223,6 +2274,8 @@ void MpvObject::deckTick() {
             deck.rangeEnd = std::isfinite(to) ? to : 0.;
             deck.seekable = read("seekable").toBool() && deck.rangeEnd > deck.rangeStart;
             deck.restarted = true;
+            if (const auto tag = StereoTag::read(deck.handle))
+                deck.frameFit.apply(deck.handle, *tag);
             {
                 std::lock_guard lock(m_renderMutex);
                 deck.size = size;
@@ -2299,6 +2352,7 @@ bool MpvObject::takeVideo(int id, int play) {
         std::swap(mpv_gl, deck.gl);
         std::swap(mpv_fbo, deck.fbo);
         std::swap(m_mpvFences, deck.fences);
+        std::swap(m_frameFit, deck.frameFit);
         m_videoWidth = deck.size.width();
         m_videoHeight = deck.size.height();
         m_pendingVideoWidth = m_pendingVideoHeight = 0;
@@ -2342,6 +2396,11 @@ bool MpvObject::takeVideo(int id, int play) {
     applyItem(deck.data, true);
     m_playlistModel->setPlayingVideo(deck.index);
     m_playSectionsModel->updateCurrentEditItem(*deck.item);
+    // Its first frame is decoded already, so no event will bring the tag.
+    if (m_stereoTagWait != StereoTagWait::None) {
+        if (const auto tag = StereoTag::read(mpv))
+            applyStereoTag(*tag);
+    }
     if (deck.item->guessGridModeOnLoad() && !deck.data.useListGridMode()
         && PresentationSettings::guessGridModeOnDragAndDrop()) {
         m_gridGuessPlaylistItem = deck.item;
@@ -2521,6 +2580,8 @@ void MpvObject::applyItem(const PlayListItemData& itemData, bool updateLastPlaye
 
         if (itemData.stereoVideo() >= 0)
             setStereoscopicMode(itemData.stereoVideo());
+        else
+            m_stereoTagWait = StereoTagWait::Loading;
 
         if (itemData.saveOrientation() && itemData.gridToMapOn() >= 2) {
             if (itemData.gridToMapOn() > 2) {
@@ -2920,7 +2981,9 @@ void MpvObject::applyGuessedGridMode() {
     }
     m_guessGridModeOnVideoReconfig = false;
 
-    const int guessedGridMode = BaseLayer::guessGridModeFromSize((int)w, (int)h, gridToMapOn());
+    const auto tag = StereoTag::read(mpv);
+    const int guessedGridMode = BaseLayer::guessGridModeFromSize((int)w, (int)h, gridToMapOn(),
+                                                                 tag ? tag->stereoMode : -1);
     setGridToMapOn(guessedGridMode);
 
     // Remember the guess on the playlist item, so it is not guessed again on the next play.
@@ -2951,6 +3014,8 @@ void MpvObject::eventHandler() {
         }
         case MPV_EVENT_START_FILE: {
             m_fboReady = false;
+            if (m_stereoTagWait == StereoTagWait::Loading)
+                m_stereoTagWait = StereoTagWait::Started;
             Q_EMIT fileStarted();
             break;
         }
@@ -2977,11 +3042,18 @@ void MpvObject::eventHandler() {
             }
             break;
         }
+        case MPV_EVENT_PLAYBACK_RESTART: {
+            // A video of the same format as the one before can come without a reconfig event.
+            updateStereoTag();
+            break;
+        }
         case MPV_EVENT_VIDEO_RECONFIG: {
-            // Retrieve the new video size.
+            const auto tag = updateStereoTag();
+            // Retrieve the new video size. The display size of a packed frame says nothing.
+            const bool packed = tag && tag->packed;
             int64_t w, h;
-            if (mpv_get_property(mpv, "dwidth", MPV_FORMAT_INT64, &w) >= 0 &&
-                mpv_get_property(mpv, "dheight", MPV_FORMAT_INT64, &h) >= 0 &&
+            if (mpv_get_property(mpv, packed ? "width" : "dwidth", MPV_FORMAT_INT64, &w) >= 0 &&
+                mpv_get_property(mpv, packed ? "height" : "dheight", MPV_FORMAT_INT64, &h) >= 0 &&
                 w > 0 && h > 0) {
                 {
                     std::lock_guard<std::recursive_mutex> lock(m_renderMutex);

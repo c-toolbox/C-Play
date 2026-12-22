@@ -1093,11 +1093,13 @@ int LayersModel::addLayerBasedOnMime(QUrl fileUrl) {
 
     QFileInfo fileInfo(filePath);
     const int layerIdx = addLayer(fileInfo.baseName(), type, filePath, PresentationSettings::defaultStereoModeForLayers(), PresentationSettings::defaultGridModeForLayers());
-    if (layerIdx >= 0
-        && PresentationSettings::guessGridModeOnDragAndDrop()
-        && (type == BaseLayer::LayerType::IMAGE || type == BaseLayer::LayerType::VIDEO)) {
+    const bool guessGridMode = PresentationSettings::guessGridModeOnDragAndDrop()
+        && (type == BaseLayer::LayerType::IMAGE || type == BaseLayer::LayerType::VIDEO);
+    // A stereoscopic 3D tag is no guess: videos are checked for it either way.
+    if (layerIdx >= 0 && (guessGridMode || type == BaseLayer::LayerType::VIDEO)) {
         BaseLayer *layer = rowLayer(layerIdx);
-        layer->setShouldPreLoad(true);
+        if (guessGridMode)
+            layer->setShouldPreLoad(true);
         m_draggedLayersAwaitingGridGuess.insert(layer);
     }
 
@@ -3347,14 +3349,19 @@ void LayersModel::guessGridModeForDraggedLayer(int layerIdx, BaseLayer *layer) {
 
     // A master placeholder (stream received on the nodes only) or a no-signal image has
     // its own size, which says nothing about the media.
-    if (!PresentationSettings::guessGridModeOnDragAndDrop() || !layer->sizeIsFromMedia())
+    if (!layer->sizeIsFromMedia())
         return;
 
-    const uint8_t guessedGridMode = static_cast<uint8_t>(
-        BaseLayer::guessGridModeFromSize(layer->width(), layer->height(), layer->gridMode()));
+    const int taggedStereoMode = layer->taggedStereoMode();
+    const uint8_t stereoMode = taggedStereoMode >= 0 ? static_cast<uint8_t>(taggedStereoMode) : layer->stereoMode();
+    const uint8_t guessedGridMode = PresentationSettings::guessGridModeOnDragAndDrop()
+        ? static_cast<uint8_t>(BaseLayer::guessGridModeFromSize(layer->width(), layer->height(),
+                                                                layer->gridMode(), taggedStereoMode))
+        : layer->gridMode();
 
     Q_UNUSED(layerIdx)
-    if (guessedGridMode != layer->gridMode()) {
+    if (guessedGridMode != layer->gridMode() || stereoMode != layer->stereoMode()) {
+        layer->setStereoMode(stereoMode);
         layer->setGridMode(guessedGridMode);
         updateLayerRow(layer);
         setLayersNeedsSave(true);

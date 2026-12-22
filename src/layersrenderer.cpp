@@ -516,6 +516,11 @@ struct GlUniformSetter {
 
 void LayersRenderer::renderLayer(const sgct::RenderData& data, const BaseLayer* layer, sgct::FrustumMode currentEye, float angle,
                                  const BaseLayer* fxSource) {
+    // The shaders read the left eye from the left or the top half.
+    if (layer->stereoEyesSwapped()) {
+        currentEye = currentEye == sgct::FrustumMode::StereoRight ? sgct::FrustumMode::StereoLeft
+                                                                  : sgct::FrustumMode::StereoRight;
+    }
     const float alpha = layer->renderAlpha() * globalAlpha;
     const glm::vec3 rot = layer->renderRotate();
     const glm::vec3 trans = layer->renderTranslate();

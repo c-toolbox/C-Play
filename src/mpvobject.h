@@ -20,6 +20,7 @@
 #include "qthelper.h"
 #include "tracksmodel.h"
 #include "utils/framesynccontroller.h"
+#include "utils/stereotag.h"
 #include <atomic>
 #include <client.h>
 #include <memory>
@@ -515,9 +516,13 @@ public:
     Q_INVOKABLE QString checkAndCorrectPath(const QString &filePath, const QStringList &searchPaths);
     // guessGridMode: set the grid from the video size once it is known (a dropped media file).
     Q_INVOKABLE void loadFile(const QString &file, bool updateLastPlayedFile = true, bool guessGridMode = false);
-    // Probes the video size of file off the GUI thread and emits gridModeProbed() with the
-    // grid mode guessed from it, or -1 when the size gives no hint or guessing is turned off.
-    Q_INVOKABLE void probeGridModeForFile(const QString &file);
+    // Reads the stereoscopic 3D tag of file off the GUI thread and emits layoutProbed() with
+    // the stereo mode it stands for, or -1 when the file has none. guessGridMode: also with
+    // the grid mode guessed from the video size, or -1 when the size gives no hint or guessing
+    // is turned off.
+    Q_INVOKABLE void probeLayoutForFile(const QString &file, bool guessGridMode);
+    // Sets a stereo mode nobody chose for the file being loaded: its 3D tag still replaces it.
+    Q_INVOKABLE void setDefaultStereoscopicMode(int value);
     // The stereo and grid mode last shown for a recent media file: {stereo, grid}, or an
     // empty map when none is remembered for it.
     Q_INVOKABLE QVariantMap recentMediaLayout(const QString &file) const;
@@ -617,7 +622,7 @@ Q_SIGNALS:
     void sectionLoaded(int);
     void endFile(QString reason);
     void playlistLoadFailed(QString path);
-    void gridModeProbed(QString file, int gridMode);
+    void layoutProbed(QString file, int gridMode, int stereoMode);
     void watchPercentageChanged();
     void loggingEnabledChanged();
     void performanceMetricsEnabledChanged();
@@ -752,6 +757,17 @@ private:
     int m_videoHeight = 0;
     int m_pendingVideoWidth = 0;
     int m_pendingVideoHeight = 0;
+    // The stereoscopic 3D tag of the video (StereoTag). A file loaded without a stereo mode of
+    // its own waits for its tag, which is known once its first frame is decoded.
+    enum class StereoTagWait { None, Loading, Started };
+    StereoTagWait m_stereoTagWait = StereoTagWait::None;
+    // The mode a tag replaced, for the next file that has neither a tag nor a mode. -1: none.
+    int m_stereoModeBeforeTag = -1;
+    StereoTag::FrameFit m_frameFit;
+    // Fits the video to the render target and applies its tag. Returns the tag, if known yet.
+    std::optional<StereoTag::Tag> updateStereoTag();
+    void applyStereoTag(const StereoTag::Tag &tag);
+    void applyStereoscopicMode(int value);
     // Armed when a dropped media file is loaded, consumed by the first video reconfig.
     bool m_guessGridModeOnVideoReconfig = false;
     QPointer<PlayListItem> m_gridGuessPlaylistItem;

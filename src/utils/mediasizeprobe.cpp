@@ -6,13 +6,15 @@
  */
 
 #include "mediasizeprobe.h"
+#include "stereotag.h"
 
 #include <QElapsedTimer>
 #include <client.h>
 
-bool MediaSizeProbe::probe(const QString &file, int &width, int &height, int timeoutMs) {
+bool MediaSizeProbe::probe(const QString &file, int &width, int &height, int &stereoMode, int timeoutMs) {
     width = 0;
     height = 0;
+    stereoMode = -1;
 
     mpv_handle *mpv = mpv_create();
     if (!mpv)
@@ -42,6 +44,13 @@ bool MediaSizeProbe::probe(const QString &file, int &width, int &height, int tim
             mpv_event *event = mpv_wait_event(mpv, waitSec > 0.0 ? waitSec : 0.0);
             if (event->event_id == MPV_EVENT_END_FILE || event->event_id == MPV_EVENT_SHUTDOWN)
                 break;
+            if (found) {
+                if (const auto tag = StereoTag::read(mpv)) {
+                    stereoMode = tag->stereoMode;
+                    break;
+                }
+                continue;
+            }
             if (event->event_id != MPV_EVENT_FILE_LOADED)
                 continue;
             // Before a frame is decoded, width/height are the size the container reports.
@@ -52,6 +61,7 @@ bool MediaSizeProbe::probe(const QString &file, int &width, int &height, int tim
                 width = static_cast<int>(w);
                 height = static_cast<int>(h);
                 found = true;
+                continue;
             }
             break;
         }

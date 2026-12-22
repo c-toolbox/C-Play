@@ -36,6 +36,38 @@ Kirigami.ApplicationWindow {
     // Set by a click on "Add new layer"; from then on the warning follows the fields as they are filled in.
     property bool showMissingProperties: false
 
+    // The stereo mode a video file is tagged with is preselected, unless one was picked by hand.
+    property bool stereoChosenByUser: false
+    property bool stereoFromTag: false
+    readonly property string videoFileToProbe: visible && layerCoreProps.typeComboBox.currentText === "Video"
+        ? layerCoreProps.fileForLayer.text : ""
+    onVideoFileToProbeChanged: {
+        if (videoFileToProbe !== "")
+            hostWindow.video.probeLayoutForFile(videoFileToProbe, false);
+    }
+
+    Connections {
+        function onLayoutProbed(file, guessedGridMode, taggedStereoMode) {
+            if (file !== root.videoFileToProbe || root.stereoChosenByUser)
+                return;
+            // The entries of the combo box are in the order of their values.
+            if (taggedStereoMode >= 0)
+                layerCoreProps.stereoscopicModeForLayer.currentIndex = taggedStereoMode;
+            else if (root.stereoFromTag)
+                layerCoreProps.stereoscopicModeForLayer.currentIndex = PresentationSettings.defaultStereoModeForLayers;
+            root.stereoFromTag = taggedStereoMode >= 0;
+        }
+
+        target: root.hostWindow.video
+    }
+    Connections {
+        function onActivated() {
+            root.stereoChosenByUser = true;
+        }
+
+        target: layerCoreProps.stereoscopicModeForLayer
+    }
+
     // Moves a just-added layer to the top of the list when the presentation setting asks for it,
     // makes it the selected layer in the layers list, and returns the row the layer ends up on
     // (-1 stays -1 when adding failed).
@@ -110,6 +142,8 @@ Kirigami.ApplicationWindow {
     onVisibilityChanged: {
         // Cleared on close too, so the warning (and the extra height) is gone before the next open.
         showMissingProperties = false;
+        stereoChosenByUser = false;
+        stereoFromTag = false;
         if (visible) {
             layerCoreProps.resetValues();
         } else {

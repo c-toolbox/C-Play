@@ -18,6 +18,7 @@
 #include <render_gl.h>
 #include <functional>
 #include "utils/framesynccontroller.h"
+#include "utils/stereotag.h"
 
 namespace cplay::audio {
 class JackAudioInput;
@@ -103,6 +104,11 @@ public:
         int fboHeight = 0;
         int pendingWidth = 0;
         int pendingHeight = 0;
+        // Stereoscopic 3D tag of the loaded file. Written by the mpv event thread, read by the
+        // render thread. frameFit belongs to the mpv event thread.
+        std::atomic_int taggedStereoMode = -1;
+        std::atomic_bool taggedRightEyeFirst = false;
+        StereoTag::FrameFit frameFit;
         bool fboCreated = false;
         unsigned int fboId = 0;
         int reconfigs = 0;
@@ -210,6 +216,9 @@ public:
 
     double duration();
     double remaining();
+
+    int taggedStereoMode() const override { return m_data.taggedStereoMode; }
+    bool taggedRightEyeFirst() const override { return m_data.taggedRightEyeFirst; }
 
     bool hasAudio() const;
     int audioId();

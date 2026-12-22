@@ -8,7 +8,7 @@ set(CPLAY_VERSION_MAJOR 2)
 set(CPLAY_VERSION_MINOR 5)
 set(CPLAY_VERSION_PATCH 0)
 set(CPLAY_VERSION_PR_NAME "Beta")
-set(CPLAY_VERSION_PR_VERS 5)
+set(CPLAY_VERSION_PR_VERS 6)
 
 qt_add_executable(${TARGET_NAME})
 set_compile_options(${TARGET_NAME})
@@ -155,6 +155,7 @@ set(SOURCE_FILES
     utils/documentvalidation.h
     utils/jsonfile.h
     utils/rowmove.h
+    utils/stereotag.h
     utils/domegrid.cpp
     utils/domegrid.h
     utils/synctestpattern.cpp

@@ -82,6 +82,21 @@ The available stereoscopic modes are:
 This option can be changed for the current video in the master header UI:
 ![Stereo Mode UI](/assets/ui/stereoMode.png)
 
+#### Videos tagged as 3D
+
+A Matroska or WebM file (`.mkv`, `.webm`) can carry a tag that says it is stereoscopic 3D, and how the two eyes are packed. C-Play 2.5 and newer reads this tag, for the main video as well as for video layers, and shows the file with the matching mode:
+
+| Tag in the file | Stereoscopic mode |
+|-----------------|-------------------|
+| Side by side, left or right eye first | 3D (side-by-side) |
+| Top - bottom, left or right eye first | 3D (top-bottom) |
+
+If the file is tagged with the right eye first, the eyes are swapped so that each eye still gets its own image.
+
+A mode you have chosen yourself goes before the tag: one picked in the header or when opening the file, one saved in a `.cplayfile` or playlist, or the one a recent file was last shown with. If a tagged file still opens in 2D, pick the 3D mode once and it is remembered. The next video without a tag or a mode of its own goes back to the mode that was used before the tagged one.
+
+Other packings, such as row interleaved or checkerboard, have no matching mode in C-Play. For files without a tag, and for 3D tags in MP4 files, which mpv 0.36 does not read, choose the mode yourself.
+
 ### YouTube 360 3D videos
 
 As an example, Google has a cubemap based format for 360 videos, called equi-angular cubemap, which is often used for 360 3D videos downloaded from YouTube. With such a video, you would need to specify user defined settings in C-Play as:

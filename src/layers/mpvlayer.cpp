@@ -280,6 +280,18 @@ static void resolveStreamPage(MpvLayer::mpvData& vd) {
     }
 }
 
+// Reads the stereoscopic 3D tag of the file and fits its frames. False while mpv has no video.
+static bool updateStereoTag(MpvLayer::mpvData &vd, bool &packed) {
+    const auto tag = StereoTag::read(vd.handle);
+    if (!tag)
+        return false;
+    vd.frameFit.apply(vd.handle, *tag);
+    vd.taggedStereoMode = tag->stereoMode;
+    vd.taggedRightEyeFirst = tag->rightEyeFirst;
+    packed = tag->packed;
+    return true;
+}
+
 void on_mpv_events(MpvLayer::mpvData &vd, BaseLayer::RenderParams) {
     while (vd.handle) {
         const bool generalLoggingEnabled = SyncHelper::instance().variables.generalLoggingEnabled.load();
@@ -331,10 +343,13 @@ void on_mpv_events(MpvLayer::mpvData &vd, BaseLayer::RenderParams) {
             break;
         }
         case MPV_EVENT_VIDEO_RECONFIG: {
-            // Retrieve the new video size.
+            // Before updateRendering below: the first frame drawn must be fitted already.
+            bool packed = false;
+            updateStereoTag(vd, packed);
+            // Retrieve the new video size. The display size of a packed frame says nothing.
             int64_t w, h;
-            if (mpv_get_property(vd.handle, "dwidth", MPV_FORMAT_INT64, &w) >= 0 &&
-                mpv_get_property(vd.handle, "dheight", MPV_FORMAT_INT64, &h) >= 0 &&
+            if (mpv_get_property(vd.handle, packed ? "width" : "dwidth", MPV_FORMAT_INT64, &w) >= 0 &&
+                mpv_get_property(vd.handle, packed ? "height" : "dheight", MPV_FORMAT_INT64, &h) >= 0 &&
                 w > 0 && h > 0) {
                 vd.pendingWidth = static_cast<int>(w);
                 vd.pendingHeight = static_cast<int>(h);
@@ -342,6 +357,12 @@ void on_mpv_events(MpvLayer::mpvData &vd, BaseLayer::RenderParams) {
                 vd.updateRendering = (vd.reconfigs > vd.reconfigsBeforeUpdate);
                 mpv::qt::set_property_async(vd.handle, QStringLiteral("time-pos"), vd.timePos);
             }
+            break;
+        }
+        case MPV_EVENT_PLAYBACK_RESTART: {
+            // A video of the same format as the one before can come without a reconfig event.
+            bool packed = false;
+            updateStereoTag(vd, packed);
             break;
         }
         case MPV_EVENT_PROPERTY_CHANGE: {
@@ -352,6 +373,8 @@ void on_mpv_events(MpvLayer::mpvData &vd, BaseLayer::RenderParams) {
                     auto vm = videoParams.toMap();
                     vd.pendingWidth = vm[QStringLiteral("w")].toInt();
                     vd.pendingHeight = vm[QStringLiteral("h")].toInt();
+                    bool packed = false;
+                    updateStereoTag(vd, packed);
                 }
             } else if (strcmp(prop->name, "paused-for-cache") == 0) {
                 if (vd.relayingAudio() && prop->format == MPV_FORMAT_FLAG)
@@ -1299,6 +1322,8 @@ void MpvLayer::loadFile(std::string filePath, bool reload) {
         m_data.loadFailed = false;
         m_data.intentionalStop = false;
         m_data.hasVideo = true;
+        m_data.taggedStereoMode = -1;
+        m_data.taggedRightEyeFirst = false;
 
         // Re-apply global settings first, then the layer-specific options,
         // so options persist across file loads (mpv may reset them per file).

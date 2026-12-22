@@ -425,6 +425,16 @@ int AdaptiveVideoLayer::height() const {
     return sub ? sub->height() : 0;
 }
 
+int AdaptiveVideoLayer::taggedStereoMode() const {
+    const BaseLayer* sub = activeSubLayer();
+    return sub ? sub->taggedStereoMode() : -1;
+}
+
+bool AdaptiveVideoLayer::taggedRightEyeFirst() const {
+    const BaseLayer* sub = activeSubLayer();
+    return sub && sub->taggedRightEyeFirst();
+}
+
 void AdaptiveVideoLayer::encodeTypeAlways(std::vector<std::byte>& data) {
     // Same wire format as MpvLayer/MdkLayer (mediaShouldPause, timeToSet/position, timeIsDirty).
     if (BaseLayer* sub = activeSubLayer())

@@ -132,8 +132,9 @@ public:
     typedef void* (*gl_adress_func_v2)(const char* name, void* ctx);
     static std::string typeDescription(BaseLayer::LayerType e);
     // Grid mode suggested by the media size (square is a dome master, 2:1 is
-    // equirectangular), or currentGridMode when the size says nothing.
-    static int guessGridModeFromSize(int width, int height, int currentGridMode);
+    // equirectangular), or currentGridMode when the size says nothing. With a stereoMode
+    // (side-by-side or top-bottom) the size of one eye decides.
+    static int guessGridModeFromSize(int width, int height, int currentGridMode, int stereoMode = No_2D);
     static BaseLayer *createLayer(bool isMaster, int layerType, gl_adress_func_v1 opa1, gl_adress_func_v2 opa2, std::string strId = "", uint32_t numID = 0);
 
     struct RenderParams {
@@ -499,6 +500,14 @@ public:
     // of its duplicates while each one can also be faded on its own.
     float parentAlpha() const;
     void setParentAlpha(float a);
+
+    // The stereo mode the loaded media is tagged with, or -1 when it has no usable tag.
+    virtual int taggedStereoMode() const { return -1; }
+    // The tag puts the right eye in the left or the top half.
+    virtual bool taggedRightEyeFirst() const { return false; }
+    // The eyes trade places when rendering: only while the layer is shown in the tagged mode,
+    // so picking another mode by hand overrides the whole tag.
+    bool stereoEyesSwapped() const;
 
     uint8_t eyeMode() const;
     void setEyeMode(uint8_t e);

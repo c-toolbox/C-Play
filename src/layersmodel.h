@@ -753,6 +753,7 @@ private:
     int plainFadeOutMs() const;
     int introStopAfter(int startMs) const;
     void clearAllAnimStates();
+    // Sets the stereo mode a dropped layer's video is tagged with, and guesses its grid mode.
     void guessGridModeForDraggedLayer(int layerIdx, BaseLayer *layer);
 
     Layers m_layers;
