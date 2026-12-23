@@ -197,11 +197,18 @@ Q_DECLARE_METATYPE(CapturePresetsModel*)
 class ApplicationEventFilter : public QObject{
     Q_OBJECT
 
+public:
+    // True while a key is held down long enough to repeat.
+    bool keyIsRepeating() const { return m_keyIsRepeating; }
+
 Q_SIGNALS:
     void applicationInteraction();
 
 protected:
     bool eventFilter(QObject* obj, QEvent* event) override;
+
+private:
+    bool m_keyIsRepeating = false;
 };
 
 class Application : public QObject {
@@ -290,6 +297,8 @@ public:
     // For actions whose shortcut is a modifier held while clicking (e.g. listMarkRange = Shift):
     // the number of modifiers in the best shortcut of the action that is held right now, 0 if none is.
     Q_INVOKABLE int heldActionModifierCount(const QString &name);
+    // Tells a shortcut triggered by a held key from one triggered by a new key press.
+    Q_INVOKABLE bool keyIsRepeating() const;
     // Autosaved presentations, playlists and C-Play files (see utils/autosave.h) for the File menu,
     // newest first within each type. Each entry has type ("cplaypres", "cplaylist" or "cplayfile"),
     // path and text.

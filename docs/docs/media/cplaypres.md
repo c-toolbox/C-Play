@@ -29,11 +29,20 @@ The slides panel toolbar (first and second row):
 | ![](/assets/icons/task-complete-lime.svg) / ![](/assets/icons/address-book-new-crimson.svg) | Pre-load layers toggle (lime = on, crimson = off) |
 | ![](/assets/icons/table.svg) | Slide visibility table view |
 | ![](/assets/icons/chronometer.svg) | [Presentation timeline](#-presentation-timeline-c-play-v242-and-newer): all slides and layers over time (C-Play v2.4.2 and newer) |
-| ![](/assets/icons/list-add.svg) | Add slide to bottom of list |
+| ![](/assets/icons/edit-duplicate.svg) | [Duplicate](#duplicate-a-slide) the selected slide |
+| ![](/assets/icons/list-add.svg) | Add a slide after the selected slide (last when *Master* is selected) and select it |
 | ![](/assets/icons/list-remove.svg) | Remove selected slide |
 | ![](/assets/icons/pan-up-symbolic.svg) | Move selected slide up |
 | ![](/assets/icons/pan-down-symbolic.svg) | Move selected slide down |
 | ![](/assets/icons/backgroundtool.svg) | Master slide (permanent layers, behind or above all slides) |
+
+When the presentation has unsaved changes, C-Play asks whether to save them before it opens another presentation, starts a new one or closes. The question is not asked when C-Play is closed with the `/quit` command or another presentation is opened from the [presenter view](/remote-control/web-views), which asks by itself.
+
+#### Duplicate a slide
+
+Select a slide and click ![](/assets/icons/edit-duplicate.svg), or right-click the slide and choose **Duplicate slide**. The copy is placed after the slide and selected. It has the same layers, timeline, effects, notes and other slide settings, but starts hidden and unlocked.
+
+A layer that is kept visible for more slides is not copied. It stays visible through the copy instead, so a background video keeps playing and is not shown twice. In the same way, a slide added between two slides that share such a layer shows it too, and the later slides keep it.
 
 #### Layers toolbar
 

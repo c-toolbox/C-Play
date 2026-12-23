@@ -28,6 +28,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -1012,22 +1013,46 @@ SlideVisibilityModel* SlidesModel::visibilityModel() {
     return m_visibilityModel;
 }
 
-int SlidesModel::addSlide() {
+namespace {
+// The 3D view and the node sync iterate their own copy of the slide list, so the last reference
+// to a removed slide can be dropped on their threads. A slide has a timer, which must be stopped
+// on the GUI thread: destroyed elsewhere, its next tick is sent to a deleted slide (crash).
+void deleteSlideOnOwnThread(LayersModel *slide) {
+    if (slide->thread() == QThread::currentThread())
+        delete slide;
+    else
+        slide->deleteLater();
+}
+}
+
+void SlidesModel::insertSlideRow(int row, const QSharedPointer<LayersModel> &slide) {
+    std::lock_guard<std::recursive_mutex> lock(m_slidesMutex);
+    beginInsertRows(QModelIndex(), row, row);
+    m_slides.insert(row, slide);
+    // Slide indices at or after the row move down one (negative values are "none" markers).
+    for (int *idx : {&m_selectedSlideIdx, &m_previousSelectedSlideIdx, &m_triggeredSlideIdx, &m_previousTriggeredSlideIdx,
+                     &m_slideToPasteIdx, &m_autoAdvanceSlide}) {
+        if (*idx >= row)
+            *idx += 1;
+    }
+    endInsertRows();
+}
+
+void SlidesModel::insertNewSlide(int row) {
     {
         std::lock_guard<std::recursive_mutex> lock(m_slidesMutex);
-        beginInsertRows(QModelIndex(), m_slides.size(), m_slides.size());
-        m_slides.push_back(QSharedPointer<LayersModel>(new LayersModel(this)));
+        const QSharedPointer<LayersModel> slide(new LayersModel(this), &deleteSlideOnOwnThread);
+        insertSlideRow(row, slide);
         setSlidesNeedsSave(true);
         setNeedSync();
-        endInsertRows();
 
-        connect(m_slides[m_slides.size() - 1].get(), &LayersModel::layersModelChanged, this, &SlidesModel::slideContentChanged);
-        connect(m_slides[m_slides.size() - 1].get(), &LayersModel::layersNeedsSaveChanged, this, &SlidesModel::setLayersNeedsSave);
-        connect(m_slides[m_slides.size() - 1].get(), &LayersModel::timelineChanged, this, &SlidesModel::scheduleMovePoseUpdate);
-        connect(m_slides[m_slides.size() - 1].get(), &LayersModel::layerVisibilitySpanChanged, this, &SlidesModel::updateReferenceOutroFades);
-        connect(m_slides[m_slides.size() - 1].get(), &LayersModel::autoAdvanceMsChanged, this, &SlidesModel::updateAutoAdvance);
+        LayersModel *lm = slide.get();
+        connect(lm, &LayersModel::layersModelChanged, this, &SlidesModel::slideContentChanged);
+        connect(lm, &LayersModel::layersNeedsSaveChanged, this, &SlidesModel::setLayersNeedsSave);
+        connect(lm, &LayersModel::timelineChanged, this, &SlidesModel::scheduleMovePoseUpdate);
+        connect(lm, &LayersModel::layerVisibilitySpanChanged, this, &SlidesModel::updateReferenceOutroFades);
+        connect(lm, &LayersModel::autoAdvanceMsChanged, this, &SlidesModel::updateAutoAdvance);
 
-        LayersModel *lm = m_slides[m_slides.size() - 1].get();
         // A step started or ended, the timeline moved (also jumps and seeks), or the steps or
         // the exit of the triggered slide changed.
         const auto stepsChanged = [this, lm]() {
@@ -1059,10 +1084,119 @@ int SlidesModel::addSlide() {
             }
         });
     }
+}
 
+int SlidesModel::addSlide() {
+    insertNewSlide(static_cast<int>(m_slides.size()));
     Q_EMIT slideModelChanged();
+    return static_cast<int>(m_slides.size()) - 1;
+}
 
-    return m_slides.size() - 1;
+std::vector<std::shared_ptr<BaseLayer>> SlidesModel::layersKeptTo(int lastVisible, int row) const {
+    std::vector<std::shared_ptr<BaseLayer>> kept;
+    std::lock_guard<std::recursive_mutex> lock(m_slidesMutex);
+    for (int i = 0; i < row && i < m_slides.size(); ++i) {
+        if (!m_slides[i])
+            continue;
+        for (const auto &entry : m_slides[i]->getLayers()) {
+            const auto &layer = entry.first;
+            if (layer && layer->keepVisibilityForNumSlides() > 0 && i + layer->keepVisibilityForNumSlides() >= lastVisible)
+                kept.push_back(layer);
+        }
+    }
+    return kept;
+}
+
+int SlidesModel::addSlideAfter(int i) {
+    if (i < 0 || i >= m_slides.size() - 1)
+        return addSlide();
+
+    const int row = i + 1;
+    // Layers kept from a slide before the new one to a slide after it stay visible through
+    // it, so every slide still shows the same layers.
+    const auto kept = layersKeptTo(row, row);
+    insertNewSlide(row);
+    for (const auto &layer : kept)
+        layer->setKeepVisibilityForNumSlides(layer->keepVisibilityForNumSlides() + 1);
+    Q_EMIT slideModelChanged();
+    return row;
+}
+
+int SlidesModel::duplicateSlide(int i) {
+    const QSharedPointer<LayersModel> source = slideShared(i);
+    if (!source)
+        return -1;
+
+    // No relative paths, as when undoing a removal.
+    QJsonObject data;
+    source->encodeToJSON(data, QStringList());
+    // Not longer than the name field of the slide list, which would cut it.
+    const QString suffix = tr(" copy");
+    data.insert(QStringLiteral("name"), QString(source->getLayersName().left(24 - suffix.size()).trimmed() + suffix));
+    // Hidden, also when the source is the live slide.
+    data.insert(QStringLiteral("visibility"), 0);
+    // Not locked, so the copy can be edited and removed.
+    data.remove(QStringLiteral("lockableLayers"));
+    // Own thumbnail, as a new capture is written to the file of the slide.
+    data.remove(QStringLiteral("thumbnailFile"));
+    data.remove(QStringLiteral("thumbnail"));
+    // The layers visible in the source from earlier slides just stay as they are in the copy.
+    data.remove(QStringLiteral("referenceAnimations"));
+
+    const QJsonArray sourceLayers = data.value(QStringLiteral("layers")).toArray();
+    QJsonArray layers;
+    // Render order names of the source's layers in the copy: own layers are "L<index>",
+    // layers of earlier slides "R<slides back>:<index>" (see LayersModel::encodeToJSON).
+    QHash<QString, QString> renderNames;
+    for (int l = 0; l < sourceLayers.size(); ++l) {
+        QJsonObject layer = sourceLayers.at(l).toObject();
+        const QString name = QStringLiteral("L%1").arg(l);
+        if (layer.value(QStringLiteral("keepVisibilityForNumSlides")).toInt() > 0) {
+            renderNames.insert(name, QStringLiteral("R1:%1").arg(l));
+            continue;
+        }
+        renderNames.insert(name, QStringLiteral("L%1").arg(layers.size()));
+        layer.insert(QStringLiteral("visibility"), 0);
+        layers.append(layer);
+    }
+    data.insert(QStringLiteral("layers"), layers);
+
+    QJsonArray sourceOrder = data.value(QStringLiteral("renderOrder")).toArray();
+    // Not written for a slide with only own layers, which are in render order.
+    if (sourceOrder.isEmpty()) {
+        for (int l = 0; l < sourceLayers.size(); ++l)
+            sourceOrder.append(QStringLiteral("L%1").arg(l));
+    }
+    QJsonArray order;
+    for (const auto &value : std::as_const(sourceOrder)) {
+        const QString name = value.toString();
+        const QStringList reference = name.mid(1).split(QLatin1Char(':'));
+        if (name.startsWith(QLatin1Char('R')) && reference.size() == 2)
+            order.append(QStringLiteral("R%1:%2").arg(reference[0].toInt() + 1).arg(reference[1]));
+        else if (renderNames.contains(name))
+            order.append(renderNames.value(name));
+    }
+    data.insert(QStringLiteral("renderOrder"), order);
+
+    const int row = i + 1;
+    const auto kept = layersKeptTo(i, row);
+    const auto keptAfterSource = layersKeptTo(row, row);
+    insertNewSlide(row);
+    for (const auto &layer : kept)
+        layer->setKeepVisibilityForNumSlides(layer->keepVisibilityForNumSlides() + 1);
+
+    const QSharedPointer<LayersModel> copy = m_slides[row];
+    copy->decodeFromJSON(data, QStringList());
+    if (!source->thumbnail().isEmpty())
+        copy->setThumbnail(source->thumbnail());
+    Q_EMIT slideModelChanged();
+    // The default fade out of a layer that was last shown by the source moves to the copy.
+    for (const auto &layer : kept) {
+        if (std::find(keptAfterSource.cbegin(), keptAfterSource.cend(), layer) == keptAfterSource.cend())
+            updateReferenceOutroFades(layer.get());
+    }
+    updateSlide(row);
+    return row;
 }
 
 struct SlidesModel::RemovalStep {
@@ -1187,18 +1321,7 @@ bool SlidesModel::undoRemove() {
         for (auto it = step->slides.crbegin(); it != step->slides.crend(); ++it) {
             if (!it->slide)
                 continue;
-            {
-                std::lock_guard<std::recursive_mutex> lock(m_slidesMutex);
-                const int row = std::clamp(it->row, 0, static_cast<int>(m_slides.size()));
-                beginInsertRows(QModelIndex(), row, row);
-                m_slides.insert(row, it->slide);
-                // Slide indices at or after the row move down one (negative values are "none" markers).
-                for (int *idx : {&m_selectedSlideIdx, &m_previousSelectedSlideIdx, &m_triggeredSlideIdx, &m_previousTriggeredSlideIdx}) {
-                    if (*idx >= row)
-                        *idx += 1;
-                }
-                endInsertRows();
-            }
+            insertSlideRow(std::clamp(it->row, 0, static_cast<int>(m_slides.size())), it->slide);
             QJsonObject data = it->data;
             it->slide->decodeFromJSON(data, QStringList());
             restored = true;
@@ -1496,6 +1619,10 @@ QString SlidesModel::getSlidesPath() const {
 
 QUrl SlidesModel::getSlidesPathAsURL() const {
     return PathUtils::toFileUrl(m_slidesPath);
+}
+
+bool SlidesModel::hasPresentationFile() const {
+    return !m_slidesPath.isEmpty() && !Autosave::isAutosave(m_slidesPath);
 }
 
 std::string SlidesModel::getSlidesAsFormattedString(int charsPerItem) const {

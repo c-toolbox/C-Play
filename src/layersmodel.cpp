@@ -1838,8 +1838,11 @@ LayersTypeModel *LayersModel::layersTypeModel() {
 }
 
 void LayersModel::setLayersName(QString name) {
+    const bool renamed = m_layersName != name;
     m_layersName = name;
     Q_EMIT layersNameChanged();
+    if (renamed && !m_decodingLayers)
+        setLayersNeedsSave(true);
 }
 
 QString LayersModel::getLayersName() const {
@@ -1905,8 +1908,11 @@ QString LayersModel::getLayersNameShort(int maxChars) const {
 }
 
 void LayersModel::setLayersCanBeLocked(bool locked) {
+    const bool changed = m_layersCanBeLocked != locked;
     m_layersCanBeLocked = locked;
     Q_EMIT layersCanBeLockedChanged();
+    if (changed && !m_decodingLayers)
+        setLayersNeedsSave(true);
 }
 
 bool LayersModel::getLayersCanBeLocked() const {

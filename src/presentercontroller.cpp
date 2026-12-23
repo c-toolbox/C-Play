@@ -147,7 +147,7 @@ QJsonObject PresenterController::state() const {
     // one is shown, otherwise the one after the shown slide.
     int next = -1;
     if (selected != triggered)
-        next = selected < count - 1 ? selected : -1;
+        next = selected < count ? selected : -1;
     else
         next = m_slides->nextNotSkippedSlideIdx(triggered);
 

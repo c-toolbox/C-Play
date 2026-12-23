@@ -173,6 +173,12 @@ bool ApplicationEventFilter::eventFilter(QObject* obj, QEvent* event)
             Q_EMIT applicationInteraction();
         }
     }
+    // Sent for every key press before the shortcuts are looked up.
+    if (event->type() == QEvent::ShortcutOverride)
+        m_keyIsRepeating = static_cast<QKeyEvent *>(event)->isAutoRepeat();
+    else if ((event->type() == QEvent::KeyRelease && !static_cast<QKeyEvent *>(event)->isAutoRepeat())
+             || event->type() == QEvent::ApplicationStateChange)
+        m_keyIsRepeating = false;
     return QObject::eventFilter(obj, event);
 }
 
@@ -781,6 +787,10 @@ QAction *Application::actionForShortcut(const QKeySequence &sequence) const {
         }
     }
     return nullptr;
+}
+
+bool Application::keyIsRepeating() const {
+    return m_appEventFilter && m_appEventFilter->keyIsRepeating();
 }
 
 int Application::heldActionModifierCount(const QString &name) {

@@ -207,7 +207,7 @@ This endpoint controls stereo display on the cluster. It does not select the mas
 |----------|--------|--------|-------------|---------|
 | `/slide_name` | GET, POST | — | Get current slide name | Slide name, or empty string |
 | `/slide_previous` | POST | — | Step back through animation click steps, or go to the previous slide | `"Previous slide"` |
-| `/slide_next` | POST | — | Play the next pending animation click step, or go to the next slide | `"Next slide"` |
+| `/slide_next` | POST | — | Play the next pending animation click step, or go to the next slide. During a slide fade, the fade ends at once first | `"Next slide"` |
 | `/slides` | GET, POST | `charsPerItem=` *(optional)* | Get formatted slide list | Text list |
 | `/playing_in_slides` | GET, POST | — | Current slide index (`-1` = master) | Index |
 | `/select_from_slides` | POST | `index=` *(required)* | Select slide (pre-loads layers) | Confirmation or error |

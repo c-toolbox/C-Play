@@ -62,6 +62,7 @@ Kirigami.ApplicationWindow {
             resizeForGridMode();
             return;
         }
+        // The boxes round to whole cm, so they only write to the layer when the user edits them.
         planeWidthBox.value = root.layerItem.layerPlaneWidth;
         planeHeightBox.value = root.layerItem.layerPlaneHeight;
         planeDistanceBox.value = root.layerItem.layerPlaneDistance;
@@ -357,7 +358,7 @@ Kirigami.ApplicationWindow {
                         stepSize: 1
                         to: 2000
 
-                        onValueChanged: root.layerItem.layerPlaneWidth = value
+                        onValueModified: root.layerItem.layerPlaneWidth = value
                     }
                     Connections {
                         function onLayerValueChanged() {
@@ -390,7 +391,7 @@ Kirigami.ApplicationWindow {
                         stepSize: 1
                         to: 2000
 
-                        onValueChanged: root.layerItem.layerPlaneHeight = value
+                        onValueModified: root.layerItem.layerPlaneHeight = value
                     }
                     Connections {
                         function onLayerValueChanged() {
@@ -422,7 +423,7 @@ Kirigami.ApplicationWindow {
                         stepSize: 1
                         to: 2000
 
-                        onValueChanged: root.layerItem.layerPlaneDistance = value
+                        onValueModified: root.layerItem.layerPlaneDistance = value
                     }
                     Connections {
                         function onLayerValueChanged() {
@@ -598,7 +599,7 @@ Kirigami.ApplicationWindow {
                         stepSize: 1
                         to: GridSettings.plane_Horizontal_Range_CM
 
-                        onValueChanged: root.layerItem.layerPlaneHorizontal = value
+                        onValueModified: root.layerItem.layerPlaneHorizontal = value
                     }
                     Label {
                         Layout.alignment: Qt.AlignLeft
@@ -654,7 +655,7 @@ Kirigami.ApplicationWindow {
                         stepSize: 1
                         to: GridSettings.plane_Vertical_Range_CM
 
-                        onValueChanged: root.layerItem.layerPlaneVertical = value
+                        onValueModified: root.layerItem.layerPlaneVertical = value
                     }
                     Label {
                         Layout.alignment: Qt.AlignLeft

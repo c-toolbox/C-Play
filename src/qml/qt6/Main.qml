@@ -245,7 +245,32 @@ Kirigami.ApplicationWindow {
         }
     }
 
+    // What to do once the unsaved changes of the open presentation are saved or discarded.
+    property var afterUnsavedPresentation: null
+    // Set when quitting no longer has to ask about them.
+    property bool quitWithoutSaving: false
+
+    // Calls proceed at once when the open presentation has no unsaved changes, and otherwise
+    // when the user has saved or discarded them. Not called when the user cancels.
+    function confirmUnsavedPresentation(proceed) {
+        if (!CPlay.slides.slidesNeedsSave) {
+            proceed();
+            return;
+        }
+        afterUnsavedPresentation = proceed;
+        // Later, as callers can move the focus back to the video, which the dialog needs.
+        Qt.callLater(unsavedPresentationDialog.open);
+    }
+
     onClosing: function(close) {
+        if (!quitWithoutSaving && !nodesShutDown && CPlay.slides.slidesNeedsSave) {
+            close.accepted = false;
+            confirmUnsavedPresentation(function() {
+                window.quitWithoutSaving = true;
+                window.close();
+            });
+            return;
+        }
         if (!forceClose && (LoggingSettings.generalLoggingEnabled || LoggingSettings.performanceMetricsEnabled || LoggingSettings.nodeTelemetryEnabled)) {
             // Don't close yet; ask whether to turn logging off for next start. The nodes keep
             // running until the user has answered (see Application::quitApp).
@@ -460,7 +485,10 @@ Kirigami.ApplicationWindow {
     }
 
     Connections {
+        // A remote control command: nobody may be at this computer to answer the question
+        // about unsaved changes, which are autosaved.
         function onQuitCPlay() {
+            window.quitWithoutSaving = true;
             actions.quitApplicationAction.trigger();
         }
 
@@ -1691,6 +1719,31 @@ Kirigami.ApplicationWindow {
             width: parent.width
             wrapMode: Text.WordWrap
         }
+    }
+
+    Dialog {
+        id: unsavedPresentationDialog
+        title: qsTr("Unsaved changes")
+        modal: true
+        width: 420
+        closePolicy: Popup.CloseOnEscape
+        standardButtons: Dialog.Save | Dialog.Discard | Dialog.Cancel
+
+        Label {
+            width: parent.width
+            text: CPlay.slides.slidesName !== ""
+                  ? qsTr("The presentation \"%1\" has unsaved changes. Save them first?").arg(CPlay.slides.slidesName)
+                  : qsTr("The presentation has unsaved changes. Save them first?")
+            textFormat: Text.PlainText
+            wrapMode: Text.WordWrap
+        }
+
+        onAccepted: slides.savePresentation(window.afterUnsavedPresentation)
+        onDiscarded: {
+            close();
+            window.afterUnsavedPresentation();
+        }
+        onRejected: mpv.focus = true
     }
 
     Dialog {

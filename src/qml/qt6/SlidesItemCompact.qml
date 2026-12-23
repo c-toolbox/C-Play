@@ -109,11 +109,17 @@ ItemDelegate {
     }
     
     Menu {
-        id: pasteLayerMenu
+        id: slideMenu
 
-        MenuItem { 
+        MenuItem {
+            text: qsTr("Duplicate slide")
+            icon.name: "edit-duplicate"
+            onTriggered: root.panel.duplicateSlide(root.index)
+        }
+        MenuItem {
             action: root.panel.hostWindow.playerActions.layerPasteAction
             visible: root.panel.hostWindow.playerActions.layerPasteAction.enabled
+            height: visible ? implicitHeight : 0
         }
     }
     
@@ -128,10 +134,9 @@ ItemDelegate {
             implicitWidth: parent.width
             acceptedButtons: Qt.RightButton
             onClicked: {
-                if(CPlay.slides.copyIsAvailable()){
-                    pasteLayerMenu.popup();
+                slideMenu.popup();
+                if(CPlay.slides.copyIsAvailable())
                     CPlay.slides.slideToPaste = root.index;
-                }
             }
 
             Kirigami.IconTitleSubtitle {

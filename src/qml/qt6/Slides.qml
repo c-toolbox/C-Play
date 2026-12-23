@@ -272,9 +272,16 @@ Rectangle {
         target: slidesViewItem.model
     }
 
-    function restoreSlideNavigation() {
-        CPlay.action("slidePrevious").enabled = true;
-        CPlay.action("slideNext").enabled = true;
+    // Ends a running plain slide fade at once, so Next and Previous can step on from it.
+    // Returns false for the repeats of a held key: they wait for the fade to end by itself,
+    // or holding the key would run through the whole presentation.
+    function finishSlideFade() {
+        if (!slideFade.running)
+            return true;
+        if (CPlay.keyIsRepeating())
+            return false;
+        slideFade.complete();
+        return true;
     }
 
     // The list can discard both the live row and the next row while the presenter
@@ -287,12 +294,8 @@ Rectangle {
         onRunningChanged: {
             if (running) {
                 CPlay.slides.pauseLayerUpdate = true;
-                CPlay.action("slidePrevious").enabled = false;
-                CPlay.action("slideNext").enabled = false;
-            } else {
-                slidesRoot.restoreSlideNavigation();
-                if (!slidesRoot.busyIndicator)
-                    CPlay.slides.pauseLayerUpdate = false;
+            } else if (!slidesRoot.busyIndicator) {
+                CPlay.slides.pauseLayerUpdate = false;
             }
         }
     }
@@ -360,7 +363,16 @@ Rectangle {
         });
     }
 
+    // Opens presentationToLoad, after asking about unsaved changes in the open presentation.
     function openCPlayPresentation() {
+        const path = presentationToLoad;
+        slidesRoot.hostWindow.confirmUnsavedPresentation(function() {
+            slidesRoot.presentationToLoad = path;
+            slidesRoot.loadCPlayPresentation();
+        });
+    }
+
+    function loadCPlayPresentation() {
         // Once the deck has been cleared, finish applying the staged presentation.
         if (loadPresentation.running) {
             slidesRoot.hostWindow.displayOverlay.message(qsTr("A presentation is already loading"));
@@ -370,6 +382,49 @@ Rectangle {
         CPlay.slides.pauseLayerUpdate = true;
         slidesRoot.hostWindow.video.focus = true
         Qt.callLater(clearAndLoadPresentation);
+    }
+
+    function startNewPresentation() {
+        CPlay.slides.pauseLayerUpdate = true;
+        slidesRoot.busyIndicator = true;
+        Qt.callLater(slidesRoot.clearSlides);
+    }
+
+    function savePresentationFile(path) {
+        if (CPlay.slides.saveAsJSONFile(path))
+            return true;
+        slidesRoot.hostWindow.displayOverlay.message(qsTr("Could not save presentation %1").arg(path));
+        return false;
+    }
+
+    // Asks where to save. onSaved (or null) is called when the presentation has been saved.
+    property var onPresentationSaved: null
+    function savePresentationAs(onSaved) {
+        onPresentationSaved = onSaved;
+        saveCPlayPresentationDialog.currentFile = CPlay.slides.getSlidesPathAsURL();
+        openFileDialog(saveCPlayPresentationDialog);
+    }
+
+    // Saves to the file of the presentation, or asks where to when it has none.
+    function savePresentation(onSaved) {
+        if (!CPlay.slides.hasPresentationFile())
+            savePresentationAs(onSaved);
+        else if (savePresentationFile(CPlay.slides.getSlidesPath()))
+            onSaved();
+    }
+
+    // Selects a slide that was just added, as clicking its row does.
+    function selectAddedSlide(idx) {
+        if (idx < 0)
+            return;
+        // The list applies an insert later, and would then move the selection set here.
+        slidesViewItem.forceLayout();
+        CPlay.slides.selectedSlideIdx = idx;
+        CPlay.slides.slideToPaste = idx;
+    }
+
+    function duplicateSlide(idx) {
+        selectAddedSlide(CPlay.slides.duplicateSlide(idx));
     }
 
     CPlayFileDialog {
@@ -397,10 +452,10 @@ Rectangle {
         title: "Save C-Play Presentation"
 
         onAccepted: {
-            const path = saveCPlayPresentationDialog.selectedFile.toString();
-            if (!CPlay.slides.saveAsJSONFile(path))
-                slidesRoot.hostWindow.displayOverlay.message(qsTr("Could not save presentation %1").arg(path));
+            const saved = slidesRoot.savePresentationFile(saveCPlayPresentationDialog.selectedFile.toString());
             slidesRoot.hostWindow.video.focus = true;
+            if (saved && slidesRoot.onPresentationSaved)
+                slidesRoot.onPresentationSaved();
         }
         onRejected: slidesRoot.hostWindow.video.focus = true
     }
@@ -438,7 +493,10 @@ Rectangle {
                     enabled: !slidesRoot.hostWindow.layerEditor.visible
 
                     onClicked: {
-                        clearSlidesDialog.open();
+                        if (CPlay.slides.slidesNeedsSave)
+                            slidesRoot.hostWindow.confirmUnsavedPresentation(slidesRoot.startNewPresentation);
+                        else
+                            clearSlidesDialog.open();
                     }
 
                     ToolTip {
@@ -452,11 +510,7 @@ Rectangle {
                             text: "Confirm clearing of all slides and start new presentation."
                         }
 
-                        onAccepted: {
-                            CPlay.slides.pauseLayerUpdate = true;
-                            slidesRoot.busyIndicator = true;
-                            Qt.callLater(slidesRoot.clearSlides);
-                        }
+                        onAccepted: slidesRoot.startNewPresentation()
                     }
                 }
                 Button {
@@ -464,10 +518,7 @@ Rectangle {
                     icon.color: CPlay.slides.slidesNeedsSave ? "orange" : "lime"
                     icon.name: "system-save-session"
 
-                    onClicked: {
-                        saveCPlayPresentationDialog.currentFile = CPlay.slides.getSlidesPathAsURL();
-                        slidesRoot.openFileDialog(saveCPlayPresentationDialog);
-                    }
+                    onClicked: slidesRoot.savePresentationAs(null)
 
                     ToolTip {
                         text: qsTr("Save presentation")
@@ -523,6 +574,18 @@ Rectangle {
                         text: qsTr("Presentation timeline: all slides and layers over time")
                     }
                 }
+                Button {
+                    icon.name: "edit-duplicate"
+                    enabled: slidesViewItem.currentIndex >= 0
+
+                    onClicked: {
+                        slidesRoot.duplicateSlide(slidesViewItem.currentIndex);
+                    }
+
+                    ToolTip {
+                        text: qsTr("Duplicate selected slide")
+                    }
+                }
                 Item {
                     // spacer item
                     Layout.fillWidth: true
@@ -537,11 +600,11 @@ Rectangle {
                     icon.name: "list-add"
 
                     onClicked: {
-                        CPlay.slides.addSlide();
+                        slidesRoot.selectAddedSlide(CPlay.slides.addSlideAfter(CPlay.slides.selectedSlideIdx));
                     }
 
                     ToolTip {
-                        text: qsTr("Add slide to bottom of list")
+                        text: slidesViewItem.currentIndex >= 0 ? qsTr("Add slide after the selected slide") : qsTr("Add slide to bottom of list")
                     }
                 }
                 Button {
@@ -790,9 +853,10 @@ Rectangle {
                     slidesRoot.hostWindow.playerActions.slideNextAction.trigger();
                 }
 
+                // From the presenter view, which has asked about unsaved changes itself.
                 function onOpenPresentationRequested(path) {
                     slidesRoot.presentationToLoad = path;
-                    slidesRoot.openCPlayPresentation();
+                    slidesRoot.loadCPlayPresentation();
                 }
 
                 target: CPlay.slides
@@ -875,7 +939,6 @@ Rectangle {
             }
             syncAfterLoad.stop();
             startAfterLoad.stop();
-            slidesRoot.restoreSlideNavigation();
             loadPresentation.start();
         }
     }
@@ -887,7 +950,6 @@ Rectangle {
 
         onTriggered: {
             CPlay.slides.clearSlides();
-            slidesRoot.restoreSlideNavigation();
             restoreUpdateAfterRemove.start();
         }
     }
@@ -902,7 +964,6 @@ Rectangle {
                 slidesRoot.hostWindow.recordRemoval("slides");
             slidesRoot.slidesToRemove = [];
             slidesRoot.clearMarked();
-            slidesRoot.restoreSlideNavigation();
             restoreUpdateAfterRemove.start();
         }
     }

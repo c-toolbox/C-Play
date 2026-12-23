@@ -215,6 +215,12 @@ public:
     PresentationTimelineModel *timelineModel() const { return m_timelineModel; }
 
     Q_INVOKABLE int addSlide();
+    // Adds a slide after slide i, or last when i is the master (-1). Returns its index.
+    Q_INVOKABLE int addSlideAfter(int i);
+    // Adds a hidden copy of slide i after it and returns its index, -1 if there is no slide i.
+    // Layers that stay visible after slide i are not copied: they stay visible through the
+    // copy too, which shows the same content without a second instance of them.
+    Q_INVOKABLE int duplicateSlide(int i);
     Q_INVOKABLE void removeSlide(int i);
     // Removes the slides in rows as one step that undoRemove() can put back.
     // Slides with lockable layers are kept. Returns false when nothing was removed.
@@ -268,6 +274,8 @@ public:
     Q_INVOKABLE void setSlidesPath(QString path);
     Q_INVOKABLE QString getSlidesPath() const;
     Q_INVOKABLE QUrl getSlidesPathAsURL() const;
+    // False for a presentation that was never saved, and for an opened autosave.
+    Q_INVOKABLE bool hasPresentationFile() const;
     std::string getSlidesAsFormattedString(int charsPerItem = 18) const;
 
     Q_INVOKABLE QString makePathRelativeTo(const QString &filePath, const QStringList &pathsToConsider);
@@ -367,6 +375,12 @@ public:
 private:
     friend class PresentationTimelineModel;
     void setNeedSync();
+    // Inserts a slide and keeps the slide indices (selected, triggered...) on their slides.
+    void insertSlideRow(int row, const QSharedPointer<LayersModel> &slide);
+    // Inserts a new, connected slide at row.
+    void insertNewSlide(int row);
+    // Layers of slides before row that stay visible to slide lastVisible or later.
+    std::vector<std::shared_ptr<BaseLayer>> layersKeptTo(int lastVisible, int row) const;
     // Starts or stops watching the triggered slide for its auto-advance.
     void updateAutoAdvance();
     void onAutoAdvanceTick();

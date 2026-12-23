@@ -717,6 +717,8 @@ QtObject {
         onTriggered: {
             const offerWeb = !skipWebStep;
             skipWebStep = false;
+            if(!root.hostWindow.slidesPanel.finishSlideFade())
+                return;
             // Pages with own steps (Web layers with slide keys) step back first; the slide
             // steps when none of them used the key (webSlideStep below).
             if(enabled && offerWeb && CPlay.slides.selectedSlideIdx === CPlay.slides.triggeredSlideIdx && CPlay.slides.offerStepToWebLayers(false))
@@ -758,6 +760,8 @@ QtObject {
         onTriggered: {
             const offerWeb = !skipWebStep;
             skipWebStep = false;
+            if(!root.hostWindow.slidesPanel.finishSlideFade())
+                return;
             // Pages with own steps (Web layers with slide keys) step first; the slide steps
             // when none of them used the key (webSlideStep below).
             if(enabled && offerWeb && CPlay.slides.selectedSlideIdx === CPlay.slides.triggeredSlideIdx && CPlay.slides.offerStepToWebLayers(true))
@@ -773,7 +777,7 @@ QtObject {
                     CPlay.slides.triggeredSlideIdx = nextIdx;
                 }
             }
-            else if(enabled && (CPlay.slides.selectedSlideIdx < CPlay.slides.numberOfSlides() - 1)){
+            else if(enabled && (CPlay.slides.selectedSlideIdx < CPlay.slides.numberOfSlides())){
                 root.hostWindow.layersPanel.layersView.currentIndex = -1;
                 CPlay.slides.slideFadeTime = PresentationSettings.fadeDurationToNextSlide;
                 CPlay.slides.triggeredSlideIdx = CPlay.slides.selectedSlideIdx;
