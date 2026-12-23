@@ -66,7 +66,7 @@ Choose **Audio** and browse to an audio file, such as WAV, MP3, FLAC, OGG, or M4
 
 ### PDF
 
-Choose **PDF** and browse to a PDF document. Open Inspect view to select the page to display, then position and map it like a still image. Use separate layers or slides for pages that need independent placement or timing. PDF support must be included in the build.
+Choose **PDF** and browse to a PDF document. Open Inspect view to select the page to display, then position and map it like a still image. Use separate layers or slides for pages that need independent placement or timing. To get a slide for every page of a document at once, see [Import a PDF as slides](/media/cplaypres#import-a-pdf-as-slides). PDF support must be included in the build.
 
 ### Text
 

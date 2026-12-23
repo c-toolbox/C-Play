@@ -221,6 +221,12 @@ public:
     // Layers that stay visible after slide i are not copied: they stay visible through the
     // copy too, which shows the same content without a second instance of them.
     Q_INVOKABLE int duplicateSlide(int i);
+    // Pages in a PDF file: 0 when it could not be read, -1 when it needs a password.
+    Q_INVOKABLE int pdfPageCount(const QString &path) const;
+    // Adds one hidden slide per page of a PDF file after slide i, or last when i is the master
+    // (-1). The pages use gridMode, or the placement and look of the layer in templateRow of the
+    // selected slide (-1: none). Returns the index of the first page, -1 if none could be added.
+    Q_INVOKABLE int addPdfSlides(const QString &path, int i, int gridMode, int templateRow);
     Q_INVOKABLE void removeSlide(int i);
     // Removes the slides in rows as one step that undoRemove() can put back.
     // Slides with lockable layers are kept. Returns false when nothing was removed.
@@ -379,6 +385,9 @@ private:
     void insertSlideRow(int row, const QSharedPointer<LayersModel> &slide);
     // Inserts a new, connected slide at row.
     void insertNewSlide(int row);
+    // Inserts count new slides after slide i, or last when i is the master (-1). Returns the
+    // index of the first one. slideModelChanged is left to the caller.
+    int insertSlidesAfter(int i, int count);
     // Layers of slides before row that stay visible to slide lastVisible or later.
     std::vector<std::shared_ptr<BaseLayer>> layersKeptTo(int lastVisible, int row) const;
     // Starts or stops watching the triggered slide for its auto-advance.
@@ -468,6 +477,8 @@ private:
     int m_slideToPasteIdx = -1;
     bool m_slidesNeedsSave = false;
     bool m_pauseLayerUpdate = false;
+    // While many slides are added: slideModelChanged, which updates all slides, is sent once after.
+    bool m_addingSlides = false;
     bool m_preloadLayers = false;
     bool m_movePoseUpdatePending = false;
     QString m_slidesName;

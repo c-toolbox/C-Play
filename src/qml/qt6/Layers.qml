@@ -558,8 +558,12 @@ Rectangle {
                         layersRoot.hostWindow.slidesPanel.savePresentationButton.clicked();
                     }
 
+                    TapHandler {
+                        acceptedButtons: Qt.RightButton
+                        onTapped: layersRoot.hostWindow.slidesPanel.savePresentationAs(null)
+                    }
                     ToolTip {
-                        text: qsTr("Save presentation")
+                        text: qsTr("Save presentation (right click: save as a new file)")
                     }
                 }
                 Button {

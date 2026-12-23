@@ -12,6 +12,7 @@
 #include <cpp/poppler-document.h>
 #include <cpp/poppler-image.h>
 #include <map>
+#include <mutex>
 
 class PdfDocumentManager {
 public:
@@ -29,6 +30,8 @@ private:
     };
 
     static PdfDocumentManager* _instance;
+    // Layers are added on the GUI thread and cleaned up on the render thread.
+    std::mutex m_mutex;
     std::map<std::string, PDFDocument> m_documents;
 };
 
@@ -63,12 +66,15 @@ public:
     int numPages() const;
     void setNumPages(int np);
 
+    // Pages in a PDF file: 0 when it could not be read, -1 when it needs a password.
+    static int pagesInFile(const std::string& filepath);
+
     void encodeTypeCore(std::vector<std::byte>&);
     void decodeTypeCore(const std::vector<std::byte>&, unsigned int&);
 
 private:
-    int m_page;
-    int m_numPages;
+    int m_page = 1;
+    int m_numPages = 1;
     PdfData m_pdfData;
 
     bool loadDocument(std::string filepath);

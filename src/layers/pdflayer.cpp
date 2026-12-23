@@ -29,11 +29,9 @@ auto loadPageAsync = [](PdfLayer::PdfData& data) {
         sgct::Log::Error(std::format("PDF rendering of page {} in {} failed.", data.page, data.filepath));
     }
 
-    data.pageDone = true;
-    while (!data.uploadDone) {
-    }
     delete pr;
     delete p;
+    data.pageDone = true;
     data.threadDone = true;
 };
 
@@ -54,6 +52,7 @@ PdfDocumentManager& PdfDocumentManager::instance() {
 }
 
 poppler::document* PdfDocumentManager::getDocument(std::string filepath) {
+    std::lock_guard<std::mutex> lock(m_mutex);
     auto it = m_documents.find(filepath);
 
     if (it == m_documents.end()) {
@@ -80,6 +79,7 @@ poppler::document* PdfDocumentManager::getDocument(std::string filepath) {
 }
 
 void PdfDocumentManager::trashDocument(std::string filepath) {
+    std::lock_guard<std::mutex> lock(m_mutex);
     auto it = m_documents.find(filepath);
     if (it != m_documents.end()) {
         it->second.retrievals -= 1;
@@ -104,9 +104,6 @@ PdfLayer::~PdfLayer() {
 
 void PdfLayer::cleanup() {
     if (m_pdfData.trd) {
-        m_pdfData.uploadDone = true;
-        while (!m_pdfData.threadDone) {
-        }
         m_pdfData.trd->join();
         m_pdfData.trd.reset();
     }
@@ -194,13 +191,22 @@ int PdfLayer::numPages() const {
 }
 
 void PdfLayer::setNumPages(int np) {
-    if (m_page >= np) {
+    if (m_page > np) {
         sgct::Log::Info("Page number out of page count, resetting to first page");
         m_page = 1;
     }
 
     m_numPages = np;
     setNeedSync();
+}
+
+int PdfLayer::pagesInFile(const std::string& filepath) {
+    const poppler::document* document = PdfDocumentManager::instance().getDocument(filepath);
+    if (!document)
+        return 0;
+    const int pages = document->is_locked() ? -1 : document->pages();
+    PdfDocumentManager::instance().trashDocument(filepath);
+    return pages;
 }
 
 void PdfLayer::encodeTypeCore(std::vector<std::byte>& data) {
@@ -250,6 +256,8 @@ void PdfLayer::handleAsyncPageRender() {
             }
             publishTextureFence();
             sgct::Log::Info(std::format("Page {} in {} loaded with width {} and height {}.", m_pdfData.page, m_pdfData.filepath, renderData.width, renderData.height));
+            // The texture has the page now: do not keep a second copy of every page shown.
+            m_pdfData.img = poppler::image();
             m_pdfData.textureReady = true;
             m_pdfData.uploadDone = true;
         }

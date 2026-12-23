@@ -25,7 +25,7 @@ The slides panel toolbar (first and second row):
 |------|--------|
 | ![](/assets/icons/document-open.svg) | Open a saved presentation |
 | ![](/assets/icons/document-replace.svg) | New presentation (clear all slides) |
-| ![](/assets/icons/system-save-session-lime.svg) / ![](/assets/icons/system-save-session-orange.svg) | Save presentation (lime = saved, orange = unsaved changes) |
+| ![](/assets/icons/system-save-session-lime.svg) / ![](/assets/icons/system-save-session-orange.svg) | [Save the presentation](#save-a-presentation) (lime = saved, orange = unsaved changes). Right-click to save it as a new file |
 | ![](/assets/icons/task-complete-lime.svg) / ![](/assets/icons/address-book-new-crimson.svg) | Pre-load layers toggle (lime = on, crimson = off) |
 | ![](/assets/icons/table.svg) | Slide visibility table view |
 | ![](/assets/icons/chronometer.svg) | [Presentation timeline](#-presentation-timeline-c-play-v242-and-newer): all slides and layers over time (C-Play v2.4.2 and newer) |
@@ -36,6 +36,10 @@ The slides panel toolbar (first and second row):
 | ![](/assets/icons/pan-down-symbolic.svg) | Move selected slide down |
 | ![](/assets/icons/backgroundtool.svg) | Master slide (permanent layers, behind or above all slides) |
 
+#### Save a presentation
+
+The save button writes to the file of the open presentation, without asking. C-Play asks where to save when the presentation has no file yet, and when it was opened from **File → Open Autosaved**. To save it as a new file, right-click the button or choose **File → Save Presentation As...**.
+
 When the presentation has unsaved changes, C-Play asks whether to save them before it opens another presentation, starts a new one or closes. The question is not asked when C-Play is closed with the `/quit` command or another presentation is opened from the [presenter view](/remote-control/web-views), which asks by itself.
 
 #### Duplicate a slide
@@ -44,6 +48,19 @@ Select a slide and click ![](/assets/icons/edit-duplicate.svg), or right-click t
 
 A layer that is kept visible for more slides is not copied. It stays visible through the copy instead, so a background video keeps playing and is not shown twice. In the same way, a slide added between two slides that share such a layer shows it too, and the later slides keep it.
 
+#### Import a PDF as slides
+
+**File → Import PDF as Slides...** adds one slide for each page of a PDF document. To bring in a PowerPoint presentation, export it to PDF first. Animations, videos and speaker notes are not part of the PDF.
+
+The new slides are placed after the selected slide, or last when *Master* is selected. They start hidden, and each has one [PDF layer](/media/layers#pdf) named after the file. All pages get the same placement:
+
+* **Grid mode of the pages** uses the standard placement of new layers with that grid mode (see [Grid settings](/settings/grid)).
+* **Place the pages like the selected layer** copies the grid mode, position, size, region of interest and post process effects of the selected layer to every page.
+
+To place the pages exactly where you want them, add one page as a PDF layer, position it, keep it selected and import the PDF with the second option. Then remove the slide you used as the example.
+
+As for any PDF layer, the PDF file must also be available on the nodes. Each page that has been shown or preloaded uses graphics memory, about 36 MB for a widescreen PowerPoint slide at the standard 300 DPI. For long documents, lower the [DPI for rendering PDF pages](/settings/presentation#pdf-rendering-requires-poppler-support) and leave **Pre-load layers** off.
+
 #### Layers toolbar
 
 The layers panel toolbar (first and second row):
@@ -51,7 +68,7 @@ The layers panel toolbar (first and second row):
 | Icon | Action |
 |------|--------|
 | ![](/assets/icons/document-open.svg) | Open presentation |
-| ![](/assets/icons/system-save-session-lime.svg) / ![](/assets/icons/system-save-session-orange.svg) | Save presentation |
+| ![](/assets/icons/system-save-session-lime.svg) / ![](/assets/icons/system-save-session-orange.svg) | Save the presentation. Right-click to save it as a new file |
 | ![](/assets/icons/layer-top.svg) | Move selected layer to top |
 | ![](/assets/icons/layer-bottom.svg) | Move selected layer to bottom |
 | ![](/assets/icons/trash-empty-crimson.svg) | Clear all layers |

@@ -391,8 +391,10 @@ Rectangle {
     }
 
     function savePresentationFile(path) {
-        if (CPlay.slides.saveAsJSONFile(path))
+        if (CPlay.slides.saveAsJSONFile(path)) {
+            slidesRoot.hostWindow.displayOverlay.message(qsTr("Saved presentation %1").arg(CPlay.slides.slidesName));
             return true;
+        }
         slidesRoot.hostWindow.displayOverlay.message(qsTr("Could not save presentation %1").arg(path));
         return false;
     }
@@ -406,10 +408,11 @@ Rectangle {
     }
 
     // Saves to the file of the presentation, or asks where to when it has none.
+    // onSaved (or null) is called when the presentation has been saved.
     function savePresentation(onSaved) {
         if (!CPlay.slides.hasPresentationFile())
             savePresentationAs(onSaved);
-        else if (savePresentationFile(CPlay.slides.getSlidesPath()))
+        else if (savePresentationFile(CPlay.slides.getSlidesPath()) && onSaved)
             onSaved();
     }
 
@@ -518,10 +521,14 @@ Rectangle {
                     icon.color: CPlay.slides.slidesNeedsSave ? "orange" : "lime"
                     icon.name: "system-save-session"
 
-                    onClicked: slidesRoot.savePresentationAs(null)
+                    onClicked: slidesRoot.savePresentation(null)
 
+                    TapHandler {
+                        acceptedButtons: Qt.RightButton
+                        onTapped: slidesRoot.savePresentationAs(null)
+                    }
                     ToolTip {
-                        text: qsTr("Save presentation")
+                        text: qsTr("Save presentation (right click: save as a new file)")
                     }
                 }
                 Button {

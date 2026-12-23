@@ -413,6 +413,7 @@ BaseLayer::BaseLayer() {
     m_existOnMasterOnly = false;
     m_shouldUpdate = false;
     m_shouldUpdateFrame = false;
+    m_shouldPreLoad = false;
     m_hasInitialized = false;
     m_keepVisibilityForNumSlides = 0;
     m_identifier = 0;

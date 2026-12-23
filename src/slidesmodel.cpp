@@ -11,6 +11,9 @@
 #include "presentationsettings.h"
 #include "presentationtimelinemodel.h"
 #include "layers/baselayer.h"
+#ifdef PDF_SUPPORT
+#include "layers/pdflayer.h"
+#endif
 #ifdef WEB_LAYER
 #include "layers/weblayer.h"
 #endif
@@ -34,6 +37,7 @@
 #include <QJsonObject>
 #include <QPointer>
 #include <QSaveFile>
+#include <QScopedValueRollback>
 #include <QTimer>
 #include <QThread>
 
@@ -1107,19 +1111,89 @@ std::vector<std::shared_ptr<BaseLayer>> SlidesModel::layersKeptTo(int lastVisibl
     return kept;
 }
 
-int SlidesModel::addSlideAfter(int i) {
-    if (i < 0 || i >= m_slides.size() - 1)
-        return addSlide();
-
-    const int row = i + 1;
-    // Layers kept from a slide before the new one to a slide after it stay visible through
-    // it, so every slide still shows the same layers.
-    const auto kept = layersKeptTo(row, row);
-    insertNewSlide(row);
+int SlidesModel::insertSlidesAfter(int i, int count) {
+    const int last = static_cast<int>(m_slides.size());
+    const int row = i < 0 || i >= last ? last : i + 1;
+    // Layers kept from a slide before the new ones to a slide after them stay visible through
+    // them, so every slide still shows the same layers.
+    std::vector<std::shared_ptr<BaseLayer>> kept;
+    if (row < last)
+        kept = layersKeptTo(row, row);
+    for (int n = 0; n < count; ++n)
+        insertNewSlide(row + n);
     for (const auto &layer : kept)
-        layer->setKeepVisibilityForNumSlides(layer->keepVisibilityForNumSlides() + 1);
+        layer->setKeepVisibilityForNumSlides(layer->keepVisibilityForNumSlides() + count);
+    return row;
+}
+
+int SlidesModel::addSlideAfter(int i) {
+    const int row = insertSlidesAfter(i, 1);
     Q_EMIT slideModelChanged();
     return row;
+}
+
+namespace {
+// The name field of the slide list cuts longer names.
+constexpr int kMaxSlideNameLength = 24;
+
+// name with suffix at its end, shortened to fit.
+QString slideNameWithSuffix(const QString &name, const QString &suffix) {
+    return name.left(kMaxSlideNameLength - suffix.size()).trimmed() + suffix;
+}
+}
+
+int SlidesModel::pdfPageCount(const QString &path) const {
+#ifdef PDF_SUPPORT
+    return PdfLayer::pagesInFile(PathUtils::toLocalPath(path).toStdString());
+#else
+    Q_UNUSED(path)
+    return 0;
+#endif
+}
+
+int SlidesModel::addPdfSlides(const QString &path, int i, int gridMode, int templateRow) {
+#ifdef PDF_SUPPORT
+    const QString file = PathUtils::toLocalPath(path);
+    const int pages = pdfPageCount(file);
+    if (pages <= 0)
+        return -1;
+
+    std::shared_ptr<BaseLayer> placement;
+    if (const LayersModel *selected = selectedSlide(); selected && templateRow >= 0) {
+        const auto rows = selected->renderOrderShared();
+        if (templateRow < static_cast<int>(rows.size()))
+            placement = rows[templateRow];
+    }
+
+    // Nothing loads until every layer has its page.
+    const bool paused = pauseLayerUpdate();
+    setPauseLayerUpdate(true);
+    QScopedValueRollback<bool> adding(m_addingSlides, true);
+    const QString title = QFileInfo(file).completeBaseName();
+    const int first = insertSlidesAfter(i, pages);
+    for (int page = 1; page <= pages; ++page) {
+        const QSharedPointer<LayersModel> target = m_slides[first + page - 1];
+        target->setLayersName(slideNameWithSuffix(title, QStringLiteral(" %1").arg(page)));
+        const int row = target->addLayer(title, BaseLayer::PDF, file, BaseLayer::No_2D, gridMode);
+        const auto layer = std::dynamic_pointer_cast<PdfLayer>(target->layerShared(0));
+        if (row < 0 || !layer)
+            continue;
+        layer->setPage(page);
+        if (placement)
+            target->overwriteLayerProperties(placement.get(), row);
+        // Shown with its slide, whatever the default visibility of new layers is.
+        layer->setAlpha(0.f);
+    }
+    setPauseLayerUpdate(paused);
+    Q_EMIT slideModelChanged();
+    return first;
+#else
+    Q_UNUSED(path)
+    Q_UNUSED(i)
+    Q_UNUSED(gridMode)
+    Q_UNUSED(templateRow)
+    return -1;
+#endif
 }
 
 int SlidesModel::duplicateSlide(int i) {
@@ -1130,9 +1204,7 @@ int SlidesModel::duplicateSlide(int i) {
     // No relative paths, as when undoing a removal.
     QJsonObject data;
     source->encodeToJSON(data, QStringList());
-    // Not longer than the name field of the slide list, which would cut it.
-    const QString suffix = tr(" copy");
-    data.insert(QStringLiteral("name"), QString(source->getLayersName().left(24 - suffix.size()).trimmed() + suffix));
+    data.insert(QStringLiteral("name"), slideNameWithSuffix(source->getLayersName(), tr(" copy")));
     // Hidden, also when the source is the live slide.
     data.insert(QStringLiteral("visibility"), 0);
     // Not locked, so the copy can be edited and removed.
@@ -1540,7 +1612,8 @@ void SlidesModel::clearAllForShutdown() {
 }
 
 void SlidesModel::slideContentChanged() {
-    Q_EMIT slideModelChanged();
+    if (!m_addingSlides)
+        Q_EMIT slideModelChanged();
 }
 
 void SlidesModel::copyLayer() {

@@ -241,6 +241,26 @@ Menu {
         action: root.hostWindow.playerActions["saveAsCPlayFileAction"]
     }
     MenuItem {
+        text: qsTr("Save Presentation")
+        icon.name: "system-save-session"
+        enabled: !root.hostWindow.slidesPanel.busyIndicator
+        onTriggered: root.hostWindow.slidesPanel.savePresentation(null)
+    }
+    MenuItem {
+        text: qsTr("Save Presentation As...")
+        icon.name: "document-save-as"
+        enabled: !root.hostWindow.slidesPanel.busyIndicator
+        onTriggered: root.hostWindow.slidesPanel.savePresentationAs(null)
+    }
+    MenuItem {
+        visible: CPlay.hasPdf
+        height: visible ? implicitHeight : 0
+        text: qsTr("Import PDF as Slides...")
+        icon.name: "document-import"
+        enabled: !root.hostWindow.slidesPanel.busyIndicator
+        onTriggered: root.hostWindow.pdfImport.chooseFile()
+    }
+    MenuItem {
         text: qsTr("Multi-Video Composer...")
         icon.name: "view-split-left-right"
         onTriggered: WindowHelpers.showWindow(root.hostWindow.videoComposer)

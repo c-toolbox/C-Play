@@ -48,6 +48,7 @@ Kirigami.ApplicationWindow {
     readonly property alias textureWindow: floatingTextureWindow
     readonly property alias loadingNotice: loadNotice
     readonly property alias saveFileWindow: saveAsCPlayFileWindow
+    readonly property alias pdfImport: pdfImportDialog
     readonly property alias layerGrid: layerViewGridParams
     readonly property alias playlistItemWindow: viewPlaylistItemWindow
     readonly property alias floatingLayer: floatingLayerViewItem
@@ -627,10 +628,6 @@ Kirigami.ApplicationWindow {
             floatingOverlayImage.opacity = (floatingOverlayImage.source !== "" ? 1 : 0);
         }
 
-        Osd {
-            id: osd
-
-        }
         DropArea {
             id: dropAreaMpv
 
@@ -1228,6 +1225,13 @@ Kirigami.ApplicationWindow {
         }
     }
 
+    Osd {
+        id: osd
+
+        x: mpv.x
+        y: mpv.y
+        z: 100   // above the video / 3D view
+    }
     // Confirms a file opened with Open File, dropped on the master view or loaded from the
     // playlist was loaded (unless turned off in the settings), and warns
     // when nothing is shown because the media visibility is 0%. Centered at the top of the main
@@ -1744,6 +1748,11 @@ Kirigami.ApplicationWindow {
             window.afterUnsavedPresentation();
         }
         onRejected: mpv.focus = true
+    }
+
+    PdfImportDialog {
+        id: pdfImportDialog
+        hostWindow: window
     }
 
     Dialog {
