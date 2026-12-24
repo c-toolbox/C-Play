@@ -1354,10 +1354,14 @@ void Application::updateAboutOtherText(const QString &mpvVersion, const QString 
         const QString routed = cplay::vkengine::config().routing == "all"
                                    ? QStringLiteral("all local video files")
                                    : codecs.join(QStringLiteral(", "));
-        // "FFmpeg n9.1-dev-2787-g72eb8909e, libplacebo, Vulkan" -> "9.1"
-        QString vkFFmpegVersion = QString::fromUtf8(vkApi->version_string()).section(QLatin1Char(','), 0, 0);
-        vkFFmpegVersion = vkFFmpegVersion.section(QLatin1Char(' '), 1, 1).section(QLatin1Char('-'), 0, 0);
+        // "FFmpeg n9.1-dev-2787-g72eb8909e, libplacebo, Vulkan" -> "9.1". Builds of FFmpeg's main
+        // branch name no release ("FFmpeg N-127957-g107bd0125, ..."): shown as they are.
+        const QString vkFFmpegId = QString::fromUtf8(vkApi->version_string())
+                                       .section(QLatin1Char(','), 0, 0).section(QLatin1Char(' '), 1, 1);
+        QString vkFFmpegVersion = vkFFmpegId.section(QLatin1Char('-'), 0, 0);
         vkFFmpegVersion.removeIf([](QChar c) { return c.isLetter(); });
+        if (vkFFmpegVersion.isEmpty())
+            vkFFmpegVersion = vkFFmpegId;
         otherText += QStringLiteral("FFmpeg ") + vkFFmpegVersion + QStringLiteral(" + libplacebo for Vulkan playback of ")
                      + routed + QStringLiteral(".\n");
     } else {

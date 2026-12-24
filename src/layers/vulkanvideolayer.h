@@ -166,6 +166,7 @@ private:
     // OpenGL interop
     cplay::glinterop::Functions m_gl;
     bool m_glInteropLoaded = false;
+    bool m_glInteropFailed = false; // OpenGL could not import the images: host memory from now on
     struct InteropImage {
         unsigned int memory = 0;
         unsigned int ready = 0;

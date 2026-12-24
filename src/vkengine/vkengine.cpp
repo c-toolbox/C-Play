@@ -934,6 +934,8 @@ struct cpvk_player {
     bool paused = true;
     bool clockWaiting = true;  // frozen until the first frame after open/seek is decoded
     bool clockEof = false;
+    // The decoder ran to the end of the file in a mode that does not loop: it waits for a seek.
+    bool decoderAtEnd = false;
     // Target of the last paused cpvk_seek, < 0 = none. Synced callers repeat the paused
     // position every frame; seeking again to it would restart the timeline each time, so
     // the target frame would never be presented. Cleared whenever the clock may move.
@@ -979,13 +981,24 @@ struct cpvk_player {
         clockBase = secondsNow();
         for (;;) {
             auto it = gens.find(clockGen);
-            if (it == gens.end() || it->second.end < 0.0 || pos < it->second.end)
+            if (it == gens.end() || it->second.end < 0.0 || (pos < it->second.end && !clockEof))
                 break;
             if (eofMode == CPVK_EOF_LOOP) {
+                // Stopped at the end, then switched to loop: the last frame stays until playback
+                // goes on, as in mpv.
+                if (clockEof && paused)
+                    break;
                 auto next = gens.find(clockGen + 1);
                 const double start = next != gens.end() ? next->second.start : (loopEnabled ? loopA : 0.0);
+                if (next == gens.end() && decoderAtEnd) {
+                    // The mode changed after the decoder reached the end, so no next pass is coming.
+                    restartTimeline(start);
+                    cv.notify_all();
+                    return;
+                }
+                clockEof = false;
                 const double over = pos - it->second.end;
-                pos = start + std::min(over, frameDur);
+                pos = start + std::clamp(over, 0.0, frameDur);
                 gens.erase(gens.begin(), gens.upper_bound(clockGen));
                 ++clockGen;
                 if (gens.find(clockGen) == gens.end())
@@ -1035,6 +1048,7 @@ struct cpvk_player {
         clockGen = 0;
         clockWaiting = true;
         clockEof = false;
+        decoderAtEnd = false;
         gens.clear();
         gens[0].start = position;
         freeReadySlots();
@@ -1062,8 +1076,18 @@ struct cpvk_player {
     }
 
     void fail(const std::string &message) {
-        logMessage(CPVK_LOG_ERROR, "%s", message.c_str());
         std::lock_guard<std::mutex> lock(m);
+        failLocked(message);
+    }
+
+    // Needs m. Once the caller opened another file or closed this one, the status belongs to
+    // that: the interrupted I/O of the file being left is not a failure of the next one.
+    void failLocked(const std::string &message) {
+        if (aborting()) {
+            logMessage(CPVK_LOG_DEBUG, "Left the file: %s", message.c_str());
+            return;
+        }
+        logMessage(CPVK_LOG_ERROR, "%s", message.c_str());
         failed = true;
         error = message;
     }
@@ -1302,9 +1326,7 @@ struct cpvk_player {
                                err.c_str());
                     interopCopyOnly = true;
                     if (!restartInteropLocked(cpvk::Interop::Mode::Copy, outWidth, outHeight, outFormat, err)) {
-                        failed = true;
-                        error = "OpenGL interop images failed: " + err;
-                        logMessage(CPVK_LOG_ERROR, "%s", error.c_str());
+                        failLocked("OpenGL interop images failed: " + err);
                         return false;
                     }
                     slot->state = Slot::Writing;
@@ -1442,6 +1464,8 @@ struct cpvk_player {
         uint32_t mySerial = 0;
         {
             std::lock_guard<std::mutex> lock(m);
+            if (aborting())
+                return; // the status belongs to the next file already (cpvk_seek uses its duration)
             duration = source.duration;
             fps = source.fps;
             frameDur = source.frameDur;
@@ -1631,6 +1655,9 @@ struct cpvk_player {
                 std::lock_guard<std::mutex> lock(m);
                 gens[gen].end = lastEnd;
                 decodeEof = true;
+                // Not after an empty loop range (loopRestart() above): restarting it would not end.
+                if (!loopMode && mySerial == serial)
+                    decoderAtEnd = true;
                 continue;
             }
             if (ret < 0) {

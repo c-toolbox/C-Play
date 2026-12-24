@@ -309,8 +309,8 @@ bool VulkanVideoLayer::createPlayer() {
                 sgct::Log::Warning("Vulkan engine: no GL_EXT_memory_object_win32/GL_EXT_semaphore_win32, frames go through host memory");
         }
         if (m_glInteropLoaded) {
-            config.gpu_interop = 1;
-            m_gl.deviceUuid(config.device_uuid);
+            config.gpu_interop = m_glInteropFailed ? 0 : 1;
+            m_gl.deviceUuid(config.device_uuid); // selects the OpenGL GPU, also without interop
         }
     }
     m_player = api->create(&config);
@@ -898,7 +898,7 @@ bool VulkanVideoLayer::importInteropImages() {
                                      "restarting the file with host memory frames", error));
         deleteTextures();
         // A new player without interop; the file reopens on the next tick.
-        m_glInteropLoaded = false;
+        m_glInteropFailed = true;
         destroyPlayer();
         m_engineOpened = false;
         return false;

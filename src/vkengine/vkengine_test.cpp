@@ -466,6 +466,10 @@ int main(int argc, char **argv) {
 
     const auto t0 = std::chrono::steady_clock::now();
     cpvk_open(p, path);
+    // Another open while the first one still creates the Vulkan device: the interrupted open must
+    // not count as a failure of the new file (waitOpened() below).
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    cpvk_open(p, path);
     std::vector<std::vector<uint8_t>> buffers;
     if (external) {
         cpvk_status st{};
@@ -592,6 +596,30 @@ int main(int argc, char **argv) {
         s = status(p);
         check(s.eof && s.paused, "paused at end");
         check(std::fabs(s.position - s.duration) < 0.1, "position at the end");
+
+        // The decoder idles at the end, so nothing but the mode change starts the next pass.
+        std::printf("-- loop mode after stopping at the end\n");
+        cpvk_set_eof_mode(p, CPVK_EOF_LOOP);
+        r = renderFor(p, 0.3);
+        s = status(p);
+        check(r.frames == 0 && std::fabs(s.position - s.duration) < 0.1, "the last frame stays while paused");
+        cpvk_set_paused(p, 0);
+        r = renderFor(p, 1.0);
+        s = status(p);
+        std::printf("  frames %d, first pts %.3f, position %.3f\n", r.frames, r.firstPts, s.position);
+        check(r.frames > 5 && r.firstPts < 0.1 && !s.eof && !s.paused, "plays on from the start");
+
+        std::printf("-- loop mode just before the end, the decoder is there already\n");
+        cpvk_set_eof_mode(p, CPVK_EOF_CONTINUE);
+        cpvk_set_paused(p, 1);
+        cpvk_seek(p, s.duration - 1.5 / std::max(1.0, s.fps));
+        renderFor(p, 0.4);
+        cpvk_set_eof_mode(p, CPVK_EOF_LOOP);
+        cpvk_set_paused(p, 0);
+        r = renderFor(p, 1.0);
+        s = status(p);
+        std::printf("  frames %d, position %.3f\n", r.frames, s.position);
+        check(r.frames > 5 && !s.eof, "loops over the end");
     }
 
     std::printf("-- reopen\n");
