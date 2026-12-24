@@ -166,6 +166,8 @@ public:
         float fov = 180.f;
         glm::vec3 orientation = glm::vec3(0.f); // yaw, pitch, roll
         glm::vec4 crop = glm::vec4(0.f);        // left, right, bottom, top
+
+        bool operator==(const FisheyeCrop &) const = default;
     };
     // Field of view of the dome mesh fisheye-crop layers are drawn on. It is wider than a
     // dome, so crops that reach past 90 degrees from the fisheye axis are covered.
@@ -186,6 +188,30 @@ public:
         glm::vec2 specifiedSize = glm::vec2(0);
         glm::vec2 actualSize = glm::vec2(0);
         std::unique_ptr<PlaneGrid> mesh = nullptr;
+    };
+
+    // Where and how large the layer is shown: everything that moving, resizing, turning or
+    // cropping it changes (see placement()).
+    struct Placement {
+        uint8_t gridMode = 0;
+        glm::vec3 rotate = glm::vec3(0.f);
+        bool roiEnabled = false;
+        glm::vec4 roi = glm::vec4(0.f, 0.f, 1.f, 1.f);
+        FisheyeCrop fisheyeCrop;
+        double azimuth = 0.0;
+        double elevation = 0.0;
+        double roll = 0.0;
+        double distance = 0.0;
+        double horizontal = 0.0;
+        double vertical = 0.0;
+        bool circular = false;
+        bool circularModeInitialized = false;
+        double centreDegrees = 180.0;
+        double widthDegrees = 20.0;
+        uint8_t aspectRatioConsideration = 1;
+        glm::vec2 size = glm::vec2(0.f);
+
+        bool operator==(const Placement &) const = default;
     };
 
     BaseLayer();
@@ -534,6 +560,10 @@ public:
 
     const FisheyeCrop &fisheyeCrop() const;
     void setFisheyeCrop(const FisheyeCrop &c);
+
+    // The stored placement, without animation, to compare and put back when undoing an edit.
+    Placement placement() const;
+    void setPlacement(const Placement &p);
     // Enabled, and the layer uses the Dome grid.
     bool fisheyeCropActive() const;
     // Rotation from the crop mesh (a dome mesh of FisheyeCropMeshFov) to the dome.

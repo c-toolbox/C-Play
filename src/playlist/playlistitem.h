@@ -281,6 +281,11 @@ public:
     void setData(PlayListItemData d);
     void updateToNewFile(const QString &path);
     void loadDetailsFromDisk();
+
+    // Where the files named in the C-Play file playFile are searched for.
+    static QStringList searchPathsFor(const QString &playFile);
+    // The media files named in playFile that are not found, as written there. Loading leaves them out.
+    static QStringList missingFilesIn(const QString &playFile, const QStringList &searchPaths);
     bool hasDescriptionFile();
 
     // Set for media files dropped on the playlist: the grid mode is guessed from the

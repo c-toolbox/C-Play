@@ -646,19 +646,11 @@ bool MpvObject::nodesLoadTimedOut() const {
 }
 
 static void nodeMainVideoFiles(const QString& mediaFile, std::string& file, std::string& map) {
-    // _NODE file: one replacement file for all nodes. Must exist on the master's own disk.
-    QFileInfo mediaFileInfo(mediaFile);
-    QString nodeSeparateMediaFile = mediaFile;
-    nodeSeparateMediaFile.replace(mediaFileInfo.fileName(), mediaFileInfo.baseName() + QStringLiteral("_NODE.") + mediaFileInfo.completeSuffix());
-    file = (QFileInfo::exists(nodeSeparateMediaFile) ? nodeSeparateMediaFile : mediaFile).toStdString();
-
-    // <name>_NODES folder: files per node. Nodes without a folder there use loadedFile above.
-    const std::string nodeMediaMap = NodeMediaFolder::buildMapJson(mediaFile);
-    if (!nodeMediaMap.empty()) {
+    NodeMediaFolder::filesForNodes(mediaFile, file, map);
+    if (!map.empty()) {
         sgct::Log::Info(std::format("Main video: node media folder '{}'",
             NodeMediaFolder::folderFor(mediaFile).toStdString()));
     }
-    map = nodeMediaMap;
 }
 
 void MpvObject::syncMainVideoLoad(const QString& mediaFile, const QString& overlayFile) {

@@ -144,6 +144,11 @@ void PdfLayer::update(bool updateRendering) {
         loadDoc = true;
     }
 
+    // A file that could not be opened (missing, for example) is tried again now and then only.
+    if (loadDoc && loadFailed() && m_pdfData.filepath == filepath()
+        && std::chrono::steady_clock::now() - m_lastLoadTry < std::chrono::seconds(2))
+        return;
+
     bool loadPage = false;
     if (loadDoc) {
         loadPage = loadDocument(filepath());
@@ -218,18 +223,25 @@ void PdfLayer::decodeTypeCore(const std::vector<std::byte>& data, unsigned int& 
 }
 
 bool PdfLayer::loadDocument(std::string filepath) {
+    const bool failedBefore = loadFailed() && loadStatusPath() == filepath;
+    m_lastLoadTry = std::chrono::steady_clock::now();
     m_pdfData.filepath = filepath;
     if (!m_pdfData.filepath.empty()) {
         m_pdfData.document = PdfDocumentManager::instance().getDocument(m_pdfData.filepath);
     }
 
     if (m_pdfData.document == nullptr) {
-        sgct::Log::Error(std::format("Loading error: PDF {} failed", filepath));
+        if (!failedBefore)
+            sgct::Log::Error(std::format("Loading error: PDF {} failed", filepath));
         setLoadError(filepath, "could not load PDF");
     }
     else if (m_pdfData.document->is_locked()) {
-        sgct::Log::Error(std::format("Loading error: PDF {} is encrypted.", filepath));
+        if (!failedBefore)
+            sgct::Log::Error(std::format("Loading error: PDF {} is encrypted.", filepath));
         setLoadError(filepath, "PDF is encrypted");
+        // Its pages cannot be read, and trying to would crash.
+        PdfDocumentManager::instance().trashDocument(filepath);
+        m_pdfData.document = nullptr;
     }
     else { //Success
         clearLoadError();

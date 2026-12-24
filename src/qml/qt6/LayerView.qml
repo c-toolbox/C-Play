@@ -77,6 +77,23 @@ Kirigami.ApplicationWindow {
         }
     }
 
+    // Shows the grid mode and region of interest of the layer in the controls that do not follow
+    // them by themselves: when another layer is selected, and after an undo.
+    function syncPlacementControls() {
+        for (let gm = 0; gm < gridModeForLayerList.count; ++gm) {
+            if (gridModeForLayerList.get(gm).value === layerViewItem.layerGridMode) {
+                gridModeForLayer.currentIndex = gm;
+                break;
+            }
+        }
+        roiButton.checked = layerViewItem.layerRoiEnabled;
+        if (layerViewItem.layerRoiEnabled) {
+            createRoiComponents();
+        } else {
+            destroyRoiComponents();
+        }
+    }
+
     function createPageComponents() {
         if (!pdfPage) {
             pdfPage = pdfPageComponent.createObject(layerViewItem);
@@ -3348,19 +3365,7 @@ Kirigami.ApplicationWindow {
                             break;
                         }
                     }
-                    for (let gm = 0; gm < gridModeForLayerList.count; ++gm) {
-                        if (gridModeForLayerList.get(gm).value === layerViewItem.layerGridMode) {
-                            gridModeForLayer.currentIndex = gm;
-                            break;
-                        }
-                    }
-                    roiButton.checked = layerViewItem.layerRoiEnabled;
-                    if (layerViewItem.layerRoiEnabled) {
-                        layerWindow.createRoiComponents();
-                    }
-                    else {
-                        layerWindow.destroyRoiComponents();
-                    }
+                    layerWindow.syncPlacementControls();
                     
                     if (layerViewItem.layerTypeName === "PDF") {
                         layerWindow.createPageComponents();

@@ -17,6 +17,7 @@
 #include <QJsonDocument>
 #include <memory>
 #include <mutex>
+#include <layers/baselayer.h>
 #include <utils/syncrequest.h>
 
 class BaseLayer;
@@ -237,6 +238,21 @@ public:
     // Puts back the slides or layers of the last removal step.
     // Returns false when there was nothing left to put back.
     Q_INVOKABLE bool undoRemove();
+    // Undo of moving, resizing, turning and cropping layers and of reordering them in a slide.
+    // Call recordPlacementEdit() before changing the placement of layer (of its sublayer when
+    // subLayer is 1 or more). Edits of the same property (what) that follow each other quickly,
+    // as when dragging or stepping a value, are one step.
+    void recordPlacementEdit(const std::shared_ptr<BaseLayer> &layer, int subLayer, const char *what);
+    // Records a finished edit: before is the placement it started from.
+    void recordPlacementEdited(const std::shared_ptr<BaseLayer> &layer, int subLayer, const BaseLayer::Placement &before);
+    // Call before the layers of the selected slide are reordered.
+    Q_INVOKABLE void recordLayerOrder();
+    // Undoes the latest of these edits and returns what was undone, to show to the user. Empty
+    // when there was nothing to undo, e.g. since the layer is gone.
+    Q_INVOKABLE QString undoLayerEdit();
+    // Layer from was replaced by layer to (removing and moving to another slide create a new
+    // object when undone): recorded edits of from now belong to it.
+    void followLayerInUndo(const std::weak_ptr<BaseLayer> &from, const std::shared_ptr<BaseLayer> &to);
     Q_INVOKABLE void moveSlide(int i, int t);
     Q_INVOKABLE void moveSlideUp(int i);
     Q_INVOKABLE void moveSlideDown(int i);
@@ -416,6 +432,8 @@ private:
 
 Q_SIGNALS:
     void slideModelChanged();
+    // undoLayerEdit() has a new step.
+    void layerEditRecorded();
     void presentationHasLoaded();
     void slidesNeedsSaveChanged();
     void slideFadeTimeChanged();
@@ -495,7 +513,11 @@ private:
     struct RemovalStep;
     QList<std::shared_ptr<RemovalStep>> m_removalUndo;
     bool pushRemovalStep(const std::shared_ptr<RemovalStep> &step);
-    void clearRemovalUndo();
+    // Edits of layers, latest step last (see undoLayerEdit). Cleared like m_removalUndo.
+    struct LayerEditStep;
+    QList<std::shared_ptr<LayerEditStep>> m_layerEditUndo;
+    void pushLayerEditStep(const std::shared_ptr<LayerEditStep> &step);
+    void clearUndo();
 };
 
 #endif // SLIDESMODEL_H

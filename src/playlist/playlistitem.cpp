@@ -937,6 +937,25 @@ void PlayListItem::setGuessGridModeOnLoad(bool guess) {
     m_guessGridModeOnLoad = guess;
 }
 
+QStringList PlayListItem::searchPathsFor(const QString &playFile) {
+    return {QFileInfo(playFile).absoluteDir().absolutePath(), LocationSettings::cPlayMediaLocation(),
+            LocationSettings::cPlayFileLocation(), LocationSettings::univiewVideoLocation()};
+}
+
+QStringList PlayListItem::missingFilesIn(const QString &playFile, const QStringList &searchPaths) {
+    QFile f(playFile);
+    if (!f.open(QIODevice::ReadOnly))
+        return {};
+    const QJsonObject obj = QJsonDocument::fromJson(TextEncoding::toUtf8(f.readAll())).object();
+    QStringList missing;
+    for (const auto &key : {QStringLiteral("video"), QStringLiteral("overlay"), QStringLiteral("audio"), QStringLiteral("multivideo")}) {
+        const QString file = obj.value(key).toString();
+        if (!file.isEmpty() && !file.contains(QStringLiteral("://")) && PathUtils::checkAndCorrectPath(file, searchPaths).isEmpty())
+            missing.append(file);
+    }
+    return missing;
+}
+
 void PlayListItem::loadJSONPlayfile() {
     QFileInfo jsonFileInfo(filePath());
     if (!jsonFileInfo.exists()) {
@@ -957,11 +976,7 @@ void PlayListItem::loadJSONPlayfile() {
 
     QJsonObject obj = doc.object();
 
-    QStringList fileSearchPaths;
-    fileSearchPaths.append(jsonFileInfo.absoluteDir().absolutePath());
-    fileSearchPaths.append(LocationSettings::cPlayMediaLocation());
-    fileSearchPaths.append(LocationSettings::cPlayFileLocation());
-    fileSearchPaths.append(LocationSettings::univiewVideoLocation());
+    const QStringList fileSearchPaths = searchPathsFor(filePath());
 
     // A re-read replaces file-derived fields, including optional keys that were
     // removed. Keep playlist overrides, the item's identity and playing state.

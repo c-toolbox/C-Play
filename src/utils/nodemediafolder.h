@@ -53,6 +53,11 @@ public:
     // Returns "" when there is no per-node folder or it holds no usable node folders.
     static std::string buildMapJson(const QString& mediaFile);
 
+    // Master: what the nodes open for mediaFile as main video. file is its _NODE file (one
+    // replacement file for all nodes, which must exist on the master's own disk) or mediaFile
+    // itself, for the nodes without files of their own in map (see buildMapJson()).
+    static void filesForNodes(const QString& mediaFile, std::string& file, std::string& map);
+
     // Node: the entry for nodeId in a map from buildMapJson(). Matches the folder name exactly,
     // then ignoring case, then falls back to default/. Empty when the node has no entry.
     static std::optional<NodeMediaEntry> entryForNode(const std::string& mapJson, const std::string& nodeId);

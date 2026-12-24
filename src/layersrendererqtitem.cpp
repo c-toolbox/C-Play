@@ -1765,6 +1765,7 @@ bool LayersRendererQtItem::beginLayerDrag(int action, float x, float y) {
         if (!LayersRendererQtItem::isShuttingDown() && selectedLayerStillValidLocked()) {
             mode = m_selectedPlaneLayer->gridMode();
             startRotate = m_selectedPlaneLayer->rotate();
+            m_dragStartPlacement = m_selectedPlaneLayer->placement();
             if (mode == static_cast<uint8_t>(BaseLayer::GridMode::Plane)) {
                 // A sublayer's animation state is its parent's, which would replace an edited
                 // pose, so a sublayer moves its own grid parameters instead.
@@ -1973,6 +1974,16 @@ void LayersRendererQtItem::endPlaneDrag() {
         if (auto layer = m_poseEditLayer.lock())
             layer->endPoseEdit();
         m_poseEditLayer.reset();
+    }
+    // Dragging the pose of an animated layer leaves the stored placement as it was: no step.
+    if (m_planeDragActive && !m_mainVideoDragActive && m_selectedPlaneLayer) {
+        const std::shared_ptr<BaseLayer> &layer = m_selectedPlaneOwner ? m_selectedPlaneOwner : m_selectedPlaneLayer;
+        int subLayer = 0;
+        if (m_selectedPlaneOwner) {
+            const auto &subLayers = m_selectedPlaneOwner->getSubLayers();
+            subLayer = static_cast<int>(std::find(subLayers.begin(), subLayers.end(), m_selectedPlaneLayer) - subLayers.begin()) + 1;
+        }
+        Application::instance().slidesModel()->recordPlacementEdited(layer, subLayer, m_dragStartPlacement);
     }
     m_planeDragActive = false;
     m_mainVideoDragActive = false;

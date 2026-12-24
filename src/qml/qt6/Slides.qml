@@ -552,6 +552,21 @@ Rectangle {
                     }
                 }
                 Button {
+                    id: preShowCheckButton
+
+                    checkable: true
+                    checked: slidesRoot.hostWindow.preShowCheck.visible
+                    icon.name: "checkbox"
+
+                    onClicked: {
+                        WindowHelpers.toggleWindowFromButton(preShowCheckButton, slidesRoot.hostWindow.preShowCheck);
+                    }
+
+                    ToolTip {
+                        text: qsTr("Pre-show check: missing files, layers that are not loaded and node problems")
+                    }
+                }
+                Button {
                     id: visibilityViewButton
 
                     checkable: true
@@ -581,18 +596,6 @@ Rectangle {
                         text: qsTr("Presentation timeline: all slides and layers over time")
                     }
                 }
-                Button {
-                    icon.name: "edit-duplicate"
-                    enabled: slidesViewItem.currentIndex >= 0
-
-                    onClicked: {
-                        slidesRoot.duplicateSlide(slidesViewItem.currentIndex);
-                    }
-
-                    ToolTip {
-                        text: qsTr("Duplicate selected slide")
-                    }
-                }
                 Item {
                     // spacer item
                     Layout.fillWidth: true
@@ -604,6 +607,7 @@ Rectangle {
                 spacing: 1
 
                 Button {
+                    id: addSlideButton
                     icon.name: "list-add"
 
                     onClicked: {
@@ -674,8 +678,25 @@ Rectangle {
                     }
                 }
                 Button {
+                    icon.name: "edit-duplicate"
+                    enabled: slidesViewItem.currentIndex >= 0
+
+                    onClicked: {
+                        slidesRoot.duplicateSlide(slidesViewItem.currentIndex);
+                    }
+
+                    ToolTip {
+                        text: qsTr("Duplicate selected slide")
+                    }
+                }
+                Button {
                     id: masterSlideButton
 
+                    // As wide as two icon buttons, so both rows end at the same place. The text does not fit
+                    // in that with some GUI styles (narrow icon buttons): those get the width they ask for.
+                    readonly property real twoIconButtons: addSlideButton.implicitWidth * 2 + parent.spacing
+
+                    Layout.preferredWidth: implicitWidth - 20 <= twoIconButtons ? twoIconButtons : Math.min(implicitWidth, slidesRoot.width - x)
                     checkable: true
                     checked: slidesViewItem.currentIndex === -1
                     icon.name: "backgroundtool"

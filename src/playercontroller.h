@@ -35,6 +35,7 @@ class PlayerController : public QObject {
 #endif
 
 public:
+    MpvObject *mpv() const;
     explicit PlayerController(QObject *parent = nullptr);
     ~PlayerController() = default;
 
@@ -299,7 +300,6 @@ private:
     ControlEventFeed *m_controlEvents = nullptr;
     bool resolveTcpControlSelection(const QString &operation, const QString &parameter, int &index) const;
     QString m_tcpControlError;
-    MpvObject *mpv() const;
     void setMpv(MpvObject *mpv);
 
     SlidesModel *slidesModel() const;

@@ -66,6 +66,7 @@
 #include <telemetry/nodetelemetry.h>
 #include <telemetry/nodeloaderverifier.h>
 #include <telemetry/nodeshutdowncoordinator.h>
+#include <telemetry/preshowcheck.h>
 #include <utils/logfilewriter.h>
 #include <utils/nodeidentityconfig.h>
 #include <utils/nodemediafolder.h>
@@ -2246,6 +2247,9 @@ static void postDraw() {
         for (auto &layer : secondaryLayers)
             verifierLayers.push_back(layer);
         NodeLoaderVerifier::instance().collectAndSend(verifierLayers);
+        // The master's pre-show check asks for the state of the layers in the slides.
+        if (PreShowCheck::isReady())
+            PreShowCheck::instance().nodeTick(secondaryLayers, {backgroundImageLayer, overlayImageLayer, foregroundImageLayer}, thisNodeMediaId);
     }
 
     // Main video load progress for the master, which holds playback until every node has the
@@ -2373,6 +2377,9 @@ static void dataTransferDecode(std::span<const std::byte> packet, int packageId,
     // Cluster shutdown: "kind":"quit" (master -> nodes) / "nodestate" (nodes -> master).
     if (NodeShutdownCoordinator::isReady())
         NodeShutdownCoordinator::instance().handleData(data, length, clientIndex);
+    // Pre-show check: "kind":"precheck-req" (master -> nodes) / "precheck" (nodes -> master).
+    if (PreShowCheck::isReady())
+        PreShowCheck::instance().handleData(data, length);
 }
 
 static void dataTransferStatus(bool connected, int clientIndex) {
@@ -2838,6 +2845,8 @@ int main(int argc, char *argv[]) {
         // Same rule; a quit command arriving before this is covered by the sync frame's
         // terminateNodes flag.
         NodeShutdownCoordinator::instance();
+        // Same rule; the master repeats its request while the check is open.
+        PreShowCheck::instance();
 
         Engine::instance().exec();
         NodeCaptureInventory::instance().shutdown();

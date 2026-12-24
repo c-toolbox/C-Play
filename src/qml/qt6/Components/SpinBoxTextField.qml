@@ -18,6 +18,9 @@ T.TextField {
     id: field
 
     required property var spinBox
+    // With nothing typed that is still to be applied, Ctrl+Z is for the undo action of the window
+    // and not for the text (read by ApplicationEventFilter).
+    readonly property bool leavesUndoToWindow: text === spinBox.textFromValue(spinBox.value, spinBox.locale)
 
     readonly property TextMetrics _textMetrics: TextMetrics {
         text: field.spinBox.textFromValue(field.spinBox.to, field.spinBox.locale)

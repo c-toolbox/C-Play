@@ -206,6 +206,8 @@ QJsonObject LayerViewController::setLayerValues(int slideIdx, int row, int sub, 
     if (!changes.isEmpty() && layer->gridMode() != BaseLayer::Plane)
         return error(QStringLiteral("Only flat layers have a position and size"));
 
+    if (!changes.isEmpty())
+        m_slides->recordPlacementEdit(owner, sub, "layerView");
     for (const auto &[setter, value] : changes)
         (layer.get()->*setter->set)(value);
     if (volume >= 0) {

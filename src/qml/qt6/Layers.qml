@@ -339,10 +339,8 @@ Rectangle {
         const sorted = rows.slice().sort((a, b) => b - a);
         let moved = 0;
         for (let i = 0; i < sorted.length; ++i) {
-            if (tl.moveToSlide(from, sorted[i], toSlide, true)) {
-                layersRoot.hostWindow.recordRemoval("timeline");
+            if (tl.moveToSlide(from, sorted[i], toSlide, true))
                 ++moved;
-            }
         }
         if (moved > 0) {
             clearMarked();
@@ -467,6 +465,8 @@ Rectangle {
         const to = [];
         const moved = layersRoot.hostWindow.moveMarkedRows(markedIndices, layersViewItem.currentIndex, layersViewItem.count, dir,
                                             r => { from.push(r); to.push(r + dir); });
+        if (from.length > 0)
+            CPlay.slides.recordLayerOrder();
         movingMarked = true;
         CPlay.slides.selected.moveLayers(from, to);
         movingMarked = false;
@@ -481,6 +481,7 @@ Rectangle {
         const rows = markedIndices.filter(r => r >= 0 && r < count).sort((a, b) => toTop ? b - a : a - b);
         // Each move shifts the rows still to be moved by one.
         const to = toTop ? 0 : count - 1;
+        CPlay.slides.recordLayerOrder();
         movingMarked = true;
         rows.forEach((r, i) => {
             CPlay.slides.selected.moveLayer(toTop ? r + i : r - i, to);
@@ -572,10 +573,12 @@ Rectangle {
 
                     onClicked: {
                         if(CPlay.slides.selected.layersEnabled){
-                            if (layersRoot.markedIndices.length > 0)
+                            if (layersRoot.markedIndices.length > 0) {
                                 layersRoot.moveMarkedToEnd(true);
-                            else
+                            } else {
+                                CPlay.slides.recordLayerOrder();
                                 CPlay.slides.selected.moveLayerTop(layersViewItem.currentIndex);
+                            }
                         }
                     }
 
@@ -592,6 +595,7 @@ Rectangle {
                             if (layersRoot.markedIndices.length > 0) {
                                 layersRoot.moveMarkedToEnd(false);
                             } else {
+                                CPlay.slides.recordLayerOrder();
                                 CPlay.slides.selected.moveLayerBottom(layersViewItem.currentIndex);
                                 layersViewItem.currentIndex = layersViewItem.count - 1;
                             }

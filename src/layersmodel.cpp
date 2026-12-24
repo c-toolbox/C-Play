@@ -1275,6 +1275,7 @@ RemovedLayer LayersModel::takeLayer(int i) {
     removed.data = encodeLayerToJSON(m_layers[own].first, QStringList());
 
     const std::shared_ptr<BaseLayer> layer = m_layers[own].first;
+    removed.layer = layer;
     layer->setEnabled(false);
     m_draggedLayersAwaitingGridGuess.remove(layer.get());
     m_layerTimelines.erase(layer.get());
@@ -1301,7 +1302,7 @@ RemovedLayer LayersModel::takeLayer(int i) {
     return removed;
 }
 
-bool LayersModel::restoreLayer(const RemovedLayer &removed) {
+bool LayersModel::restoreLayer(const RemovedLayer &removed, std::shared_ptr<BaseLayer> *restored) {
     std::lock_guard<std::recursive_mutex> layersLock(m_layersMutex);
     if (const std::shared_ptr<BaseLayer> layer = removed.reference.lock()) {
         if (!removed.referenceOwner)
@@ -1324,6 +1325,8 @@ bool LayersModel::restoreLayer(const RemovedLayer &removed) {
     }
     if (row < 0)
         return false;
+    if (restored)
+        *restored = rowLayerShared(row);
     if (removed.row >= 0 && removed.row < m_order.size() && removed.row != row)
         moveLayer(row, removed.row);
 
@@ -1332,6 +1335,59 @@ bool LayersModel::restoreLayer(const RemovedLayer &removed) {
     setNeedSync();
 
     Q_EMIT layersModelChanged();
+    return true;
+}
+
+QVector<std::weak_ptr<BaseLayer>> LayersModel::rowOrder() const {
+    std::lock_guard<std::recursive_mutex> layersLock(m_layersMutex);
+    QVector<std::weak_ptr<BaseLayer>> order;
+    for (const auto &layer : renderOrderShared())
+        order.append(layer);
+    return order;
+}
+
+bool LayersModel::restoreRowOrder(const QVector<std::weak_ptr<BaseLayer>> &order) {
+    std::lock_guard<std::recursive_mutex> layersLock(m_layersMutex);
+    QVector<const BaseLayer *> rows = m_order;
+    QVector<const BaseLayer *> known;
+    for (const auto &entry : order) {
+        const std::shared_ptr<BaseLayer> layer = entry.lock();
+        if (layer && rows.contains(layer.get()))
+            known.append(layer.get());
+    }
+    // The wanted order: the known layers take turns in the rows they have together.
+    QVector<const BaseLayer *> wanted = rows;
+    int next = 0;
+    for (const BaseLayer *&layer : wanted) {
+        if (known.contains(layer))
+            layer = known[next++];
+    }
+    QList<int> from;
+    QList<int> to;
+    for (int target = 0; target < wanted.size(); ++target) {
+        const int row = static_cast<int>(rows.indexOf(wanted[target]));
+        if (row != target) {
+            from.append(row);
+            to.append(target);
+            rows.move(row, target);
+        }
+    }
+    if (from.isEmpty())
+        return false;
+    if (from.size() == 1) {
+        moveLayer(from.first(), to.first());
+        return true;
+    }
+    // Several long-distance moves in one view update hang the ListView: move one step at a time.
+    QList<int> stepFrom;
+    QList<int> stepTo;
+    for (int k = 0; k < from.size(); ++k) {
+        for (int row = from[k]; row > to[k]; --row) {
+            stepFrom.append(row);
+            stepTo.append(row - 1);
+        }
+    }
+    moveLayers(stepFrom, stepTo);
     return true;
 }
 
@@ -1670,14 +1726,26 @@ void LayersModel::setSlideVolume(int value) {
         return;
     }
 
+    value = std::clamp(value, 0, 100);
+    setLiveSlideVolume(value);
+    if (m_savedSlideVolume == value)
+        return;
+    m_savedSlideVolume = value;
+    if (!m_decodingLayers)
+        setLayersNeedsSave(true);
+}
+
+void LayersModel::setLiveSlideVolume(int value) {
+    if (QThread::currentThread() != thread()) {
+        QMetaObject::invokeMethod(this, [this, value]() { setLiveSlideVolume(value); }, Qt::QueuedConnection);
+        return;
+    }
+
     m_slideVolumeFade.running = false;
     stopTimerIfIdle();
     value = std::clamp(value, 0, 100);
-    if (m_slideVolume == value)
-        return;
-    applySlideVolume(value);
-    if (!m_decodingLayers)
-        setLayersNeedsSave(true);
+    if (m_slideVolume != value)
+        applySlideVolume(value);
 }
 
 void LayersModel::applySlideVolume(int value) {
@@ -1731,7 +1799,6 @@ void LayersModel::advanceSlideVolumeFade() {
         m_slideVolumeFade.running = false;
         if (fade.up)
             m_slideVolumeFadeUpTo = 100;
-        setLayersNeedsSave(true);
         stopTimerIfIdle();
     }
 }
@@ -3066,8 +3133,8 @@ void LayersModel::encodeToJSON(QJsonObject &obj, const QStringList &forRelativeP
         obj.insert(QStringLiteral("skipped"), QJsonValue(true));
     if (m_autoAdvanceMs > 0)
         obj.insert(QStringLiteral("autoAdvanceMs"), QJsonValue(m_autoAdvanceMs));
-    if (m_slideVolume != 100)
-        obj.insert(QStringLiteral("slideVolume"), QJsonValue(m_slideVolume.load()));
+    if (m_savedSlideVolume != 100)
+        obj.insert(QStringLiteral("slideVolume"), QJsonValue(m_savedSlideVolume));
 
     if (!m_notes.isEmpty()) {
         obj.insert(QStringLiteral("notes"), QJsonValue(m_notes));

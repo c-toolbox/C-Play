@@ -9,6 +9,7 @@
 #define PDFLAYER_H
 
 #include <layers/baselayer.h>
+#include <chrono>
 #include <cpp/poppler-document.h>
 #include <cpp/poppler-image.h>
 #include <map>
@@ -76,6 +77,7 @@ private:
     int m_page = 1;
     int m_numPages = 1;
     PdfData m_pdfData;
+    std::chrono::steady_clock::time_point m_lastLoadTry;
 
     bool loadDocument(std::string filepath);
     void handleAsyncPageRender();

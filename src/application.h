@@ -325,6 +325,7 @@ public:
                    READ slidesModel
                    NOTIFY slidesModelChanged)
     SlidesModel *slidesModel();
+    PlayerController *player() const { return m_player; }
 
     Q_PROPERTY(StreamModel* streamsModel
         READ streamsModel

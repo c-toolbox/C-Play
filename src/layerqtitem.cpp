@@ -232,6 +232,7 @@ void LayerQtItem::setLayerGridMode(int mode) {
     if (!target) target = m_layer;
     if (target && target->isEnabled()) {
         if (target->gridMode() != static_cast<uint8_t>(mode)) {
+            recordPlacementEdit("gridMode");
             Q_EMIT layerNeedsSave();
         }
         target->setGridMode(static_cast<uint8_t>(mode));
@@ -575,6 +576,7 @@ void LayerQtItem::setLayerRotatePitch(double x) {
     if (target && target->isEnabled()) {
         glm::vec3 rot = target->rotate();
         if (!qFuzzyCompare((double)rot.x, x)) {
+            recordPlacementEdit("pitch");
             Q_EMIT layerNeedsSave();
         }
         rot.x = x;
@@ -601,6 +603,7 @@ void LayerQtItem::setLayerRotateYaw(double y)
     if (target && target->isEnabled()) {
         glm::vec3 rot = target->rotate();
         if (!qFuzzyCompare((double)rot.y, y)) {
+            recordPlacementEdit("yaw");
             Q_EMIT layerNeedsSave();
         }
         rot.y = y;
@@ -626,6 +629,7 @@ void LayerQtItem::setLayerRotateRoll(double z) {
     if (target && target->isEnabled()) {
         glm::vec3 rot = target->rotate();
         if (!qFuzzyCompare((double)rot.z, z)) {
+            recordPlacementEdit("rotateRoll");
             Q_EMIT layerNeedsSave();
         }
         rot.z = z;
@@ -651,6 +655,7 @@ void LayerQtItem::setLayerFisheyeCrop(const QVariantMap &m) {
         return;
     if (FisheyeCropUtils::equal(c, target->fisheyeCrop()))
         return;
+    recordPlacementEdit("fisheyeCrop");
     target->setFisheyeCrop(c);
     Q_EMIT layerNeedsSave();
     applyDivisionMerge();
@@ -680,6 +685,7 @@ void LayerQtItem::setLayerPlaneWidth(double pW) {
     if (!target) target = m_layer;
     if (target && target->isEnabled()) {
         if (target->planeWidth() != pW) {
+            recordPlacementEdit("width");
             Q_EMIT layerNeedsSave();
         }
         target->setPlaneWidth(pW);
@@ -703,6 +709,7 @@ void LayerQtItem::setLayerPlaneHeight(double pH) {
     if (!target) target = m_layer;
     if (target && target->isEnabled()) {
         if (target->planeHeight() != pH) {
+            recordPlacementEdit("height");
             Q_EMIT layerNeedsSave();
         }
         target->setPlaneHeight(pH);
@@ -726,6 +733,7 @@ void LayerQtItem::setLayerPlaneAspectRatio(int parc) {
     if (!target) target = m_layer;
     if (target && target->isEnabled()) {
         if (target->planeAspectRatio() != static_cast<uint8_t>(parc)) {
+            recordPlacementEdit("aspectRatio");
             Q_EMIT layerNeedsSave();
         }
         target->setPlaneAspectRatio(static_cast<uint8_t>(parc));
@@ -749,6 +757,7 @@ void LayerQtItem::setLayerPlaneAzimuth(double pA) {
     if (!target) target = m_layer;
     if (target && target->isEnabled()) {
         if (target->planeAzimuth() != pA) {
+            recordPlacementEdit("azimuth");
             Q_EMIT layerNeedsSave();
         }
         target->setPlaneAzimuth(pA);
@@ -772,6 +781,7 @@ void LayerQtItem::setLayerPlaneElevation(double pE) {
     if (!target) target = m_layer;
     if (target && target->isEnabled()) {
         if (target->planeElevation() != pE) {
+            recordPlacementEdit("elevation");
             Q_EMIT layerNeedsSave();
         }
         target->setPlaneElevation(pE);
@@ -795,6 +805,7 @@ void LayerQtItem::setLayerPlaneRoll(double pR) {
     if (!target) target = m_layer;
     if (target && target->isEnabled()) {
         if (target->planeRoll() != pR) {
+            recordPlacementEdit("roll");
             Q_EMIT layerNeedsSave();
         }
         target->setPlaneRoll(pR);
@@ -818,6 +829,7 @@ void LayerQtItem::setLayerPlaneDistance(double pD) {
     if (!target) target = m_layer;
     if (target && target->isEnabled()) {
         if (target->planeDistance() != pD) {
+            recordPlacementEdit("distance");
             Q_EMIT layerNeedsSave();
         }
         target->setPlaneDistance(pD);
@@ -835,6 +847,7 @@ void LayerQtItem::setLayerPlaneCircular(bool value) {
     BaseLayer* target = selectedSubLayerPtr();
     if (!target) target = m_layer;
     if (target && target->isEnabled() && target->planeCircular() != value) {
+        recordPlacementEdit("circular");
         target->setPlaneCircular(value);
         Q_EMIT layerNeedsSave();
         applyDivisionMerge();
@@ -851,6 +864,7 @@ void LayerQtItem::setLayerPlaneCentreDegrees(double value) {
     BaseLayer* target = selectedSubLayerPtr();
     if (!target) target = m_layer;
     if (target && target->isEnabled() && target->planeCentreDegrees() != value) {
+        recordPlacementEdit("centreDegrees");
         target->setPlaneCentreDegrees(value);
         Q_EMIT layerNeedsSave();
         applyDivisionMerge();
@@ -867,6 +881,7 @@ void LayerQtItem::setLayerPlaneWidthDegrees(double value) {
     BaseLayer* target = selectedSubLayerPtr();
     if (!target) target = m_layer;
     if (target && target->isEnabled() && target->planeWidthDegrees() != value) {
+        recordPlacementEdit("widthDegrees");
         target->setPlaneWidthDegrees(value);
         Q_EMIT layerNeedsSave();
         applyDivisionMerge();
@@ -889,6 +904,7 @@ void LayerQtItem::setLayerPlaneHorizontal(double pH) {
     if (!target) target = m_layer;
     if (target && target->isEnabled()) {
         if (target->planeHorizontal() != pH) {
+            recordPlacementEdit("horizontal");
             Q_EMIT layerNeedsSave();
         }
         target->setPlaneHorizontal(pH);
@@ -912,6 +928,7 @@ void LayerQtItem::setLayerPlaneVertical(double pV) {
     if (!target) target = m_layer;
     if (target && target->isEnabled()) {
         if (target->planeVertical() != pV) {
+            recordPlacementEdit("vertical");
             Q_EMIT layerNeedsSave();
         }
         target->setPlaneVertical(pV);
@@ -930,6 +947,7 @@ bool LayerQtItem::layerRoiEnabled() {
 void LayerQtItem::setLayerRoiEnabled(bool value) {
     if (m_layer && m_layer->isEnabled()) {
         if (m_layer->roiEnabled() != value) {
+            recordPlacementEdit("roiEnabled", false);
             Q_EMIT layerNeedsSave();
         }
         m_layer->setRoiEnabled(value);
@@ -993,6 +1011,20 @@ QPoint LayerQtItem::roiOffset() {
     return m_roiOffset;
 }
 
+void LayerQtItem::recordPlacementEdit(const char *what, bool ofSubLayer) {
+    if (m_layerRef && !m_ownsLayer)
+        Application::instance().slidesModel()->recordPlacementEdit(m_layerRef, ofSubLayer && selectedSubLayerPtr() ? m_selectedSubLayer : 0, what);
+}
+
+void LayerQtItem::editRoi(const glm::vec4 &roi) {
+    if (m_layer->roi() != roi) {
+        recordPlacementEdit("roi", false);
+        m_layer->setRoi(roi);
+        Q_EMIT layerNeedsSave();
+    }
+    updateRoi();
+}
+
 void LayerQtItem::setRoiOffset(QPoint p) {
     if (m_layer && m_layer->isEnabled()) {
         glm::vec4 currentRoi = m_layer->roi();
@@ -1003,8 +1035,7 @@ void LayerQtItem::setRoiOffset(QPoint p) {
         currentRoi.y = 1.f - currentRoi.w - yFromTop;
         //currentRoi.y = glm::max(static_cast<float>(p.y() - m_viewOffset.y()) / static_cast<float>(m_viewSize.height()), 0.f);
 
-        m_layer->setRoi(currentRoi);
-        updateRoi();
+        editRoi(currentRoi);
     }
 }
 
@@ -1019,8 +1050,7 @@ void LayerQtItem::setRoiSize(QSize s) {
         float yFromTop = 1.f - currentRoi.w - currentRoi.y;
         currentRoi.z = glm::min(static_cast<float>(s.width()) / static_cast<float>(m_viewSize.width()), 1.f - currentRoi.x);
         currentRoi.w = glm::min(static_cast<float>(s.height()) / static_cast<float>(m_viewSize.height()), 1.f - yFromTop);
-        m_layer->setRoi(currentRoi);
-        updateRoi();
+        editRoi(currentRoi);
     }
 }
 
@@ -1033,8 +1063,7 @@ void LayerQtItem::setRoi(QPoint offset, QSize size) {
         currentRoi.z = glm::min(static_cast<float>(size.width()) / static_cast<float>(m_viewSize.width()), 1.f - currentRoi.x);
         currentRoi.w = glm::min(static_cast<float>(size.height()) / static_cast<float>(m_viewSize.height()), 1.f - yFromTop);
         currentRoi.y = 1.f - currentRoi.w - yFromTop;
-        m_layer->setRoi(currentRoi);
-        updateRoi();
+        editRoi(currentRoi);
     }
 }
 
@@ -1072,8 +1101,7 @@ void LayerQtItem::setRoiTexOffset(QPoint p) {
         currentRoi.x = glm::max(static_cast<float>(p.x()) / static_cast<float>(m_layer->width()), 0.f);
         //This value should already be Bottom-Left
         currentRoi.y = glm::max(static_cast<float>(p.y()) / static_cast<float>(m_layer->height()), 0.f);
-        m_layer->setRoi(currentRoi);
-        updateRoi();
+        editRoi(currentRoi);
     }
 }
 
@@ -1094,8 +1122,7 @@ void LayerQtItem::setRoiTexSize(QSize s) {
         glm::vec4 currentRoi = m_layer->roi();
         currentRoi.z = glm::min(static_cast<float>(s.width()) / static_cast<float>(m_layer->width()), 1.f);
         currentRoi.w = glm::min(static_cast<float>(s.height()) / static_cast<float>(m_layer->height()), 1.f);
-        m_layer->setRoi(currentRoi);
-        updateRoi();
+        editRoi(currentRoi);
     }
 }
 

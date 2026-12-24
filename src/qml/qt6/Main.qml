@@ -49,6 +49,7 @@ Kirigami.ApplicationWindow {
     readonly property alias loadingNotice: loadNotice
     readonly property alias saveFileWindow: saveAsCPlayFileWindow
     readonly property alias pdfImport: pdfImportDialog
+    readonly property alias preShowCheck: preShowCheckWindow
     readonly property alias layerGrid: layerViewGridParams
     readonly property alias playlistItemWindow: viewPlaylistItemWindow
     readonly property alias floatingLayer: floatingLayerViewItem
@@ -90,16 +91,17 @@ Kirigami.ApplicationWindow {
     // Which list the removeSelected shortcut (Delete) acts on: the one clicked last
     // ("layer", "slide", "playlist" or "section").
     property string removeShortcutTarget: "layer"
-    // Lists with removals that the undoRemove shortcut (Ctrl+Z) can put back, latest last:
-    // "slides" (slides and layers), "playlist", "sections" or "timeline" (a layer dragged to
-    // another slide). Each entry is one removal step of that list's model.
+    // What the undoRemove shortcut (Ctrl+Z) can undo, latest last. Removals from "slides" (slides
+    // and layers), "playlist" and "sections", "timeline" (an edit in the presentation timeline, or
+    // a layer dragged to another slide) and "layeredit" (a layer moved, resized or cropped, or
+    // the layers reordered). Each entry is one step of that list's model.
     property var removalUndoOrder: []
 
     // Called after a removal that the list's model recorded as an undo step.
     function recordRemoval(list) {
         removalUndoOrder.push(list);
         // The models keep at most 50 steps each.
-        if (removalUndoOrder.length > 150)
+        if (removalUndoOrder.length > 250)
             removalUndoOrder.shift();
     }
     // Puts back the latest removal in any list. Steps a model no longer has (another
@@ -115,15 +117,52 @@ Kirigami.ApplicationWindow {
             else if (list === "sections")
                 restored = mpv.playSectionsModel.undoRemove();
             else if (list === "timeline") {
-                restored = CPlay.slides.timelineModel.undo();
-                if (restored && CPlay.slides.timelineModel.active)
-                    CPlay.slides.timelineModel.rebuild();
+                restored = undoTimelineStep();
+            } else if (list === "layeredit") {
+                const undone = CPlay.slides.undoLayerEdit();
+                restored = undone !== "";
+                if (restored) {
+                    layerView.layerItem.refreshValues();
+                    layerView.layerItem.updateRoi();
+                    if (layerView.layerItem.layerIdx !== -1)
+                        layerView.syncPlacementControls();
+                    osd.message(undone);
+                }
             }
             if (restored)
                 return true;
         }
         osd.message(qsTr("Nothing to undo"));
         return false;
+    }
+
+    function undoTimelineStep() {
+        const undone = CPlay.slides.timelineModel.undo();
+        if (undone && CPlay.slides.timelineModel.active)
+            CPlay.slides.timelineModel.rebuild();
+        return undone;
+    }
+    // Undoes the latest edit in the presentation timeline, also when something else was changed since.
+    function undoLastTimelineEdit() {
+        const latest = removalUndoOrder.lastIndexOf("timeline");
+        if (latest >= 0)
+            removalUndoOrder.splice(latest, 1);
+        undoTimelineStep();
+    }
+
+    Connections {
+        target: CPlay.slides
+
+        function onLayerEditRecorded() {
+            window.recordRemoval("layeredit");
+        }
+    }
+    Connections {
+        target: CPlay.slides.timelineModel
+
+        function onUndoStepAdded() {
+            window.recordRemoval("timeline");
+        }
     }
 
     // How a left click on a list item marks rows: "toggle" (default Ctrl) adds or removes one row,
@@ -1301,10 +1340,16 @@ Kirigami.ApplicationWindow {
         id: slidesVisView
 
     }
+    PreShowCheckWindow {
+        id: preShowCheckWindow
+        hostWindow: window
+    }
     PresentationTimeline {
         id: presentationTimelineView
         playerActions: actions
         visible: false
+
+        onUndoRequested: window.undoLastTimelineEdit()
     }
     Layers {
         id: layers

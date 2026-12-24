@@ -830,6 +830,8 @@ ItemDelegate {
                     if (finalDest > root.panel.layersView.count - 1) finalDest = root.panel.layersView.count - 1;
 
                     if(CPlay.slides.selected.layersEnabled){
+                        if (finalDest !== root.index)
+                            CPlay.slides.recordLayerOrder();
                         CPlay.slides.selected.moveLayer(root.index, finalDest);
                         root.panel.layersView.currentIndex = finalDest;
                     }

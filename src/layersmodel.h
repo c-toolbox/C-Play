@@ -90,6 +90,9 @@ struct RemovedLayer {
     QPointer<LayersModel> referenceOwner;
     int previousKeepVisibility = 0;
 
+    // The own layer that was removed; restoring it creates a new object.
+    std::weak_ptr<BaseLayer> layer;
+
     bool isValid() const { return !data.isEmpty() || !reference.expired(); }
 };
 
@@ -242,8 +245,13 @@ public:
     // (invalid when nothing was removed, e.g. a locked layer).
     RemovedLayer takeLayer(int i);
     // Puts back a layer removed by takeLayer(). Returns false when that is no longer possible.
-    bool restoreLayer(const RemovedLayer &removed);
+    // An own layer is created anew; restored receives it.
+    bool restoreLayer(const RemovedLayer &removed, std::shared_ptr<BaseLayer> *restored = nullptr);
     Q_INVOKABLE void moveLayer(int i, int t);
+    // The layers in row order, and puts the rows back in such an order. Layers that are gone are
+    // skipped and layers that were added since stay in their row. Returns false when nothing moved.
+    QVector<std::weak_ptr<BaseLayer>> rowOrder() const;
+    bool restoreRowOrder(const QVector<std::weak_ptr<BaseLayer>> &order);
     Q_INVOKABLE void moveLayerTop(int i);
     Q_INVOKABLE void moveLayerUp(int i);
     Q_INVOKABLE void moveLayerDown(int i);
@@ -307,6 +315,8 @@ public:
 
     int slideVolume() const;
     void setSlideVolume(int value);
+    // For the show: like a fade, this leaves the level that is saved as it is.
+    void setLiveSlideVolume(int value);
     // Fades the slide volume over the fade duration, like the master volume does: down to 0,
     // and up to the level the last fade down started from, or else to 100.
     Q_INVOKABLE void fadeSlideVolume(bool up);
@@ -789,6 +799,8 @@ private:
     std::atomic_bool m_slideSkipped{false};
     int m_autoAdvanceMs = 0;
     std::atomic_int m_slideVolume{100};
+    // The level that was set by hand. Fades and Control layers only change the one above.
+    int m_savedSlideVolume = 100;
     // Opacity of the master layers before the master was skipped.
     std::vector<std::pair<std::weak_ptr<BaseLayer>, float>> m_skippedAlphas;
     int m_layerToCopyIdx = -1;

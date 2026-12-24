@@ -45,7 +45,7 @@ Every slide, including the master, has a **Slide volume** slider just above its 
 
 The buttons on either side of the slider fade the slide volume over the fade duration. Fading down goes to 0, and fading up returns to the level the last fade down started from, or else to 100. Moving the slider stops a running fade.
 
-The slide volume is saved with the presentation, so saving after a fade down stores 0. It can also be set through the [`/slide_volume` API endpoint](/remote-control/api), or from a [Control layer](/media/layers) with the **SetSlideVolume** operation, so that one slide can change the volume of another. The **FadeSlideVolumeDown** and **FadeSlideVolumeUp** operations, and the `/slide_volume_fade_down` and `/slide_volume_fade_up` endpoints, run the same fades. A referenced layer follows the slide that owns it.
+The level set with the slider is saved with the presentation. Fades are part of the show: they do not count as changes to save, and saving after a fade down still stores the level set with the slider. To store 0, move the slider to 0. The level can also be set and saved through the [`/slide_volume` API endpoint](/remote-control/api). A [Control layer](/media/layers) with the **SetSlideVolume** operation lets one slide change the volume of another. Like a fade, it changes the level for the show only. The **FadeSlideVolumeDown** and **FadeSlideVolumeUp** operations, and the `/slide_volume_fade_down` and `/slide_volume_fade_up` endpoints, run the same fades. A referenced layer follows the slide that owns it.
 
 ## Post process effects
 

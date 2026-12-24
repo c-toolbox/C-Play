@@ -680,6 +680,10 @@ private:
     void releaseResources() override;
     // Shows layer (nullptr for none), keeping it alive while it is shown.
     void setCurrentLayer(std::shared_ptr<BaseLayer> layer, bool ownsLayer);
+    // Before a placement property (what) of the layer, or of its selected sublayer, is changed:
+    // makes the edit undoable (see SlidesModel::recordPlacementEdit).
+    void recordPlacementEdit(const char *what, bool ofSubLayer = true);
+    void editRoi(const glm::vec4 &roi);
     // Stops showing a slide layer that its slide removed.
     void releaseRemovedLayer();
     // Timer-driven: checks off the GUI thread whether layerFilePath() exists, as a file on an

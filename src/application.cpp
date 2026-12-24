@@ -23,6 +23,7 @@
 #include "telemetry/nodetelemetry.h"
 #include "telemetry/nodeloaderverifier.h"
 #include "telemetry/nodeshutdowncoordinator.h"
+#include "telemetry/preshowcheck.h"
 #include <capture/nodecaptureinventory.h>
 #include "utils/autosave.h"
 #include "utils/documenttypes.h"
@@ -174,9 +175,16 @@ bool ApplicationEventFilter::eventFilter(QObject* obj, QEvent* event)
         }
     }
     // Sent for every key press before the shortcuts are looked up.
-    if (event->type() == QEvent::ShortcutOverride)
-        m_keyIsRepeating = static_cast<QKeyEvent *>(event)->isAutoRepeat();
-    else if ((event->type() == QEvent::KeyRelease && !static_cast<QKeyEvent *>(event)->isAutoRepeat())
+    if (event->type() == QEvent::ShortcutOverride) {
+        auto *keyEvent = static_cast<QKeyEvent *>(event);
+        m_keyIsRepeating = keyEvent->isAutoRepeat();
+        // A text field takes Ctrl+Z also when it has nothing to undo, e.g. a number field after
+        // Enter (see SpinBoxTextField.qml).
+        if (keyEvent->matches(QKeySequence::Undo) && obj->property("leavesUndoToWindow").toBool()) {
+            event->ignore();
+            return true;
+        }
+    } else if ((event->type() == QEvent::KeyRelease && !static_cast<QKeyEvent *>(event)->isAutoRepeat())
              || event->type() == QEvent::ApplicationStateChange)
         m_keyIsRepeating = false;
     return QObject::eventFilter(obj, event);
@@ -252,6 +260,8 @@ Application::Application(int &argc, char **argv, const QString &applicationName)
     NodeLoaderVerifier::instance();
     // Same rule for the cluster shutdown coordinator (node closed reports, quit command).
     NodeShutdownCoordinator::instance();
+    // Same rule for the pre-show check.
+    PreShowCheck::instance();
     connect(&NodeCaptureInventory::instance(), &NodeCaptureInventory::nodesChanged, this, &Application::captureNodesChanged);
 
     m_config = KSharedConfig::openConfig(QStringLiteral("C-Play/cplay.conf"));
@@ -492,6 +502,10 @@ int Application::run() {
         NodeTelemetryManager::instance().shutdown();
     if (NodeShutdownCoordinator::isReady())
         NodeShutdownCoordinator::instance().shutdown();
+    if (NodeLoaderVerifier::isReady())
+        NodeLoaderVerifier::instance().shutdown();
+    if (PreShowCheck::isReady())
+        PreShowCheck::instance().shutdown();
     shutdownLayers();
     shutdownWorkerThread();
     renderThread.terminate();
@@ -1730,7 +1744,7 @@ void Application::setupActions(const QString &actionName) {
     }
     if (actionName == QStringLiteral("undoRemove")) {
         auto action = new HAction(this);
-        action->setText(QStringLiteral("Undo Remove of Slides, Layers, Playlist Items or Sections, or Layer Moved to Another Slide"));
+        action->setText(QStringLiteral("Undo Remove of Slides, Layers, Playlist Items or Sections, or Move or Resize of Layers"));
         action->setIcon(QIcon::fromTheme(QStringLiteral("edit-undo")));
         m_collection->setDefaultShortcut(action, QKeySequence(QStringLiteral("Ctrl+Z")));
         m_collection->addAction(actionName, action);

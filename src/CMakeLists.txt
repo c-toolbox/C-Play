@@ -8,7 +8,7 @@ set(CPLAY_VERSION_MAJOR 2)
 set(CPLAY_VERSION_MINOR 5)
 set(CPLAY_VERSION_PATCH 0)
 set(CPLAY_VERSION_PR_NAME "Beta")
-set(CPLAY_VERSION_PR_VERS 9)
+set(CPLAY_VERSION_PR_VERS 10)
 
 qt_add_executable(${TARGET_NAME})
 set_compile_options(${TARGET_NAME})
@@ -139,6 +139,8 @@ set(SOURCE_FILES
     telemetry/nodeloaderverifier.h
     telemetry/nodeshutdowncoordinator.cpp
     telemetry/nodeshutdowncoordinator.h
+    telemetry/preshowcheck.cpp
+    telemetry/preshowcheck.h
     telemetry/displaysync.cpp
     telemetry/displaysync.h
     track.cpp
@@ -569,6 +571,7 @@ set(QML_SRC_FILES
     qml/qt6/ForegroundImage.qml
     qml/qt6/SaveAsCPlayFile.qml
     qml/qt6/PdfImportDialog.qml
+    qml/qt6/PreShowCheckWindow.qml
     qml/qt6/MultiVideoComposer.qml
     qml/qt6/NodeConfiguration.qml
     qml/qt6/ViewPlaylistItem.qml

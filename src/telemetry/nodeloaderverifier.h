@@ -120,6 +120,9 @@ public:
     // report for seekId was sent (now or before); false when it could not be sent yet.
     bool reportSeek(int seekId);
 
+    // Master: call before the network is closed.
+    void shutdown();
+
 Q_SIGNALS:
     void loadFailuresChanged();
     // Master: mainVideoReady() or the per-node progress of the current load changed.
@@ -131,7 +134,9 @@ private:
     explicit NodeLoaderVerifier(QObject *parent = nullptr);
     ~NodeLoaderVerifier() override = default;
 
-    void sweepAndExpire(); // master-side timer tick: TTL for silent nodes
+    // Master-side timer tick: drops the failures of nodes that are gone. A connected node is
+    // silent while nothing changes, so its failures stay.
+    void sweepAndExpire();
     void handleMainLoadPacket(int nodeId, int clientIndex, int loadId, const std::string &state);
     void handleSeekPacket(int nodeId, int clientIndex, int seekId);
     void updateMainVideoReady(); // master, GUI thread: re-evaluates mainVideoReady()

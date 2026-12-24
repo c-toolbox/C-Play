@@ -1278,6 +1278,8 @@ struct SlidesModel::RemovalStep {
         int row = -1;
         QSharedPointer<LayersModel> slide;
         QJsonObject data;
+        // Its layers, in the order they are saved in data.
+        QVector<std::weak_ptr<BaseLayer>> layers;
     };
     struct Layer {
         QPointer<LayersModel> slide;
@@ -1289,8 +1291,12 @@ struct SlidesModel::RemovalStep {
 };
 
 namespace {
-// Removal steps that can be undone. Older steps are dropped.
-constexpr int kMaxRemovalUndoSteps = 50;
+// Steps that can be undone in each list. Older steps are dropped.
+constexpr int kMaxUndoSteps = 50;
+// Edits of the same property of a layer within this time of each other are one undo step.
+constexpr qint64 kSameEditMs = 1000;
+// Edits of any property of a layer within this time come from one click: one undo step too.
+constexpr qint64 kSameClickMs = 30;
 
 // Rows highest first, so removing one row does not shift the rows still to be removed.
 QList<int> descendingUniqueRows(QList<int> rows) {
@@ -1320,6 +1326,9 @@ bool SlidesModel::removeSlides(const QList<int> &rows) {
                 removed.slide->encodeToJSON(removed.data, QStringList());
                 // Brought back hidden; it is no longer the triggered slide.
                 removed.data.insert(QStringLiteral("visibility"), 0);
+                const Layers layers = removed.slide->getLayers();
+                for (const auto &layer : layers)
+                    removed.layers.append(layer.first);
             }
 
             beginRemoveRows(QModelIndex(), i, i);
@@ -1396,12 +1405,20 @@ bool SlidesModel::undoRemove() {
             insertSlideRow(std::clamp(it->row, 0, static_cast<int>(m_slides.size())), it->slide);
             QJsonObject data = it->data;
             it->slide->decodeFromJSON(data, QStringList());
+            const Layers layers = it->slide->getLayers();
+            if (layers.size() == it->layers.size()) {
+                for (int i = 0; i < layers.size(); ++i)
+                    followLayerInUndo(it->layers[i], layers[i].first);
+            }
             restored = true;
         }
 
         for (auto it = step->layers.crbegin(); it != step->layers.crend(); ++it) {
-            if (it->slide && it->slide->restoreLayer(it->removed)) {
+            std::shared_ptr<BaseLayer> layer;
+            if (it->slide && it->slide->restoreLayer(it->removed, &layer)) {
                 restored = true;
+                if (layer)
+                    followLayerInUndo(it->removed.layer, layer);
                 if (it->slide == selectedSlide())
                     updateSelectedSlide();
             }
@@ -1422,13 +1439,146 @@ bool SlidesModel::pushRemovalStep(const std::shared_ptr<RemovalStep> &step) {
     if (!step || (step->slides.isEmpty() && step->layers.isEmpty()))
         return false;
     m_removalUndo.append(step);
-    while (m_removalUndo.size() > kMaxRemovalUndoSteps)
+    while (m_removalUndo.size() > kMaxUndoSteps)
         m_removalUndo.removeFirst();
     return true;
 }
 
-void SlidesModel::clearRemovalUndo() {
+void SlidesModel::clearUndo() {
     m_removalUndo.clear();
+    m_layerEditUndo.clear();
+}
+
+struct SlidesModel::LayerEditStep {
+    // A placement edit: the layer, its sublayer (1 is the first, 0 is the layer itself), the
+    // placement before the edit, which property was edited and when it last was.
+    std::weak_ptr<BaseLayer> layer;
+    int subLayer = 0;
+    BaseLayer::Placement before;
+    QByteArray what;
+    QElapsedTimer lastEdit;
+    // Reordered layers: the slide and its layers in the order before.
+    QPointer<LayersModel> slide;
+    QVector<std::weak_ptr<BaseLayer>> order;
+};
+
+namespace {
+// Also for layers that have been destroyed.
+bool sameLayer(const std::weak_ptr<BaseLayer> &a, const std::weak_ptr<BaseLayer> &b) {
+    return !a.owner_before(b) && !b.owner_before(a);
+}
+
+// The layer itself for 0, or its sublayer (1 is the first). Null when there is no such sublayer.
+BaseLayer *layerOrSubLayer(const std::shared_ptr<BaseLayer> &layer, int subLayer) {
+    if (!layer || subLayer <= 0)
+        return layer.get();
+    const auto &subLayers = layer->getSubLayers();
+    return subLayer <= static_cast<int>(subLayers.size()) ? subLayers[subLayer - 1].get() : nullptr;
+}
+}
+
+void SlidesModel::pushLayerEditStep(const std::shared_ptr<LayerEditStep> &step) {
+    m_layerEditUndo.append(step);
+    while (m_layerEditUndo.size() > kMaxUndoSteps)
+        m_layerEditUndo.removeFirst();
+    Q_EMIT layerEditRecorded();
+}
+
+void SlidesModel::recordPlacementEdit(const std::shared_ptr<BaseLayer> &layer, int subLayer, const char *what) {
+    const BaseLayer *target = layerOrSubLayer(layer, subLayer);
+    if (!target)
+        return;
+    if (!m_layerEditUndo.isEmpty()) {
+        LayerEditStep &last = *m_layerEditUndo.last();
+        if (!last.slide && last.subLayer == subLayer && sameLayer(last.layer, layer)
+            && last.lastEdit.elapsed() < (last.what == what ? kSameEditMs : kSameClickMs)) {
+            last.what = what;
+            last.lastEdit.start();
+            return;
+        }
+    }
+    auto step = std::make_shared<LayerEditStep>();
+    step->layer = layer;
+    step->subLayer = subLayer;
+    step->before = target->placement();
+    step->what = what;
+    step->lastEdit.start();
+    pushLayerEditStep(step);
+}
+
+void SlidesModel::recordPlacementEdited(const std::shared_ptr<BaseLayer> &layer, int subLayer, const BaseLayer::Placement &before) {
+    const BaseLayer *target = layerOrSubLayer(layer, subLayer);
+    if (!target || target->placement() == before)
+        return;
+    auto step = std::make_shared<LayerEditStep>();
+    step->layer = layer;
+    step->subLayer = subLayer;
+    step->before = before;
+    step->lastEdit.start();
+    pushLayerEditStep(step);
+}
+
+void SlidesModel::recordLayerOrder() {
+    LayersModel *slide = selectedSlide();
+    if (!slide || slide->rowCount() < 2)
+        return;
+    auto step = std::make_shared<LayerEditStep>();
+    step->slide = slide;
+    step->order = slide->rowOrder();
+    step->lastEdit.start();
+    pushLayerEditStep(step);
+}
+
+QString SlidesModel::undoLayerEdit() {
+    if (m_layerEditUndo.isEmpty())
+        return QString();
+    const std::shared_ptr<LayerEditStep> step = m_layerEditUndo.takeLast();
+
+    if (step->slide) {
+        if (!step->slide->restoreRowOrder(step->order))
+            return QString();
+        return tr("Undid the reordering of the layers in %1").arg(step->slide->getLayersName());
+    }
+
+    const std::shared_ptr<BaseLayer> layer = step->layer.lock();
+    BaseLayer *target = layerOrSubLayer(layer, step->subLayer);
+    if (!target || target->placement() == step->before)
+        return QString();
+    // The slide the layer belongs to; none when it was removed.
+    const auto ownsLayer = [&layer](const LayersModel *slide) {
+        const Layers layers = slide ? slide->getLayers() : Layers();
+        return std::any_of(layers.cbegin(), layers.cend(), [&layer](const auto &l) { return l.first == layer; });
+    };
+    LayersModel *owner = ownsLayer(masterSlide()) ? masterSlide() : nullptr;
+    const QList<QSharedPointer<LayersModel>> slides = snapshotSlides();
+    for (int i = 0; !owner && i < slides.size(); ++i) {
+        if (ownsLayer(slides[i].get()))
+            owner = slides[i].get();
+    }
+    if (!owner)
+        return QString();
+
+    target->setPlacement(step->before);
+    layer->applyTextureDivisionMerge();
+    owner->setLayersNeedsSave(true);
+    // The layer may also be listed in slides it stays visible in.
+    owner->updateLayerRow(layer.get());
+    if (LayersModel *selected = selectedSlide(); selected && selected != owner)
+        selected->updateLayerRow(layer.get());
+    setNeedSync();
+    return tr("Undid the change of position or size of %1 in %2")
+        .arg(QString::fromStdString(layer->title()), owner->getLayersName());
+}
+
+void SlidesModel::followLayerInUndo(const std::weak_ptr<BaseLayer> &from, const std::shared_ptr<BaseLayer> &to) {
+    for (const auto &step : std::as_const(m_layerEditUndo)) {
+        if (sameLayer(step->layer, from) && !step->slide)
+            step->layer = to;
+        for (auto &layer : step->order) {
+            if (sameLayer(layer, from))
+                layer = to;
+        }
+    }
 }
 
 void SlidesModel::moveSlide(int i, int t) {
@@ -1539,7 +1689,7 @@ void SlidesModel::updateSelectedSlide() {
 }
 
 void SlidesModel::clearSlides() {
-    clearRemovalUndo();
+    clearUndo();
     {
         std::lock_guard<std::recursive_mutex> lock(m_slidesMutex);
         //Move all locked slides above unlocked ones
@@ -1595,7 +1745,7 @@ void SlidesModel::clearSlides() {
 
 void SlidesModel::clearAllForShutdown() {
     std::lock_guard<std::recursive_mutex> lock(m_slidesMutex);
-    clearRemovalUndo();
+    clearUndo();
 
     if (m_masterSlide)
         m_masterSlide->clearLayers();
@@ -1964,7 +2114,8 @@ bool SlidesModel::setSlideVolume(const QString &slideRef, int level) {
     LayersModel *target = slideFromRef(slideRef);
     if (!target)
         return false;
-    target->setSlideVolume(level);
+    // From Control layers and TCP, which run the show: not a change to save.
+    target->setLiveSlideVolume(level);
     return true;
 }
 

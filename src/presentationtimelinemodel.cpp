@@ -256,6 +256,16 @@ void PresentationTimelineModel::pushStep(const UndoStep &step) {
     Q_EMIT canUndoChanged();
 }
 
+bool PresentationTimelineModel::keepStep(bool edited) {
+    if (edited) {
+        Q_EMIT undoStepAdded();
+    } else {
+        m_undo.removeLast();
+        Q_EMIT canUndoChanged();
+    }
+    return edited;
+}
+
 void PresentationTimelineModel::clearUndo() {
     if (m_undo.isEmpty())
         return;
@@ -269,11 +279,7 @@ bool PresentationTimelineModel::setFade(int slideIdx, int row, int phase, int st
     if (!layer)
         return false;
     pushUndo(slide, layer, false);
-    if (slide->setFadeRamp(layer.get(), phase, startMs, endMs))
-        return true;
-    m_undo.removeLast();
-    Q_EMIT canUndoChanged();
-    return false;
+    return keepStep(slide->setFadeRamp(layer.get(), phase, startMs, endMs));
 }
 
 bool PresentationTimelineModel::setFadeEasing(int slideIdx, int row, int phase, int easing) {
@@ -282,11 +288,7 @@ bool PresentationTimelineModel::setFadeEasing(int slideIdx, int row, int phase, 
     if (!layer)
         return false;
     pushUndo(slide, layer, false);
-    if (slide->setFadeEasing(layer.get(), phase, easing))
-        return true;
-    m_undo.removeLast();
-    Q_EMIT canUndoChanged();
-    return false;
+    return keepStep(slide->setFadeEasing(layer.get(), phase, easing));
 }
 
 bool PresentationTimelineModel::setFadeTrigger(int slideIdx, int row, int phase, int trigger) {
@@ -295,11 +297,7 @@ bool PresentationTimelineModel::setFadeTrigger(int slideIdx, int row, int phase,
     if (!layer)
         return false;
     pushUndo(slide, layer, false);
-    if (slide->setFadeTrigger(layer.get(), phase, trigger))
-        return true;
-    m_undo.removeLast();
-    Q_EMIT canUndoChanged();
-    return false;
+    return keepStep(slide->setFadeTrigger(layer.get(), phase, trigger));
 }
 
 bool PresentationTimelineModel::resetFade(int slideIdx, int row, int phase) {
@@ -308,11 +306,7 @@ bool PresentationTimelineModel::resetFade(int slideIdx, int row, int phase) {
     if (!layer)
         return false;
     pushUndo(slide, layer, false);
-    if (slide->resetFade(layer.get(), phase))
-        return true;
-    m_undo.removeLast();
-    Q_EMIT canUndoChanged();
-    return false;
+    return keepStep(slide->resetFade(layer.get(), phase));
 }
 
 bool PresentationTimelineModel::moveKeyframe(int slideIdx, int row, int kfIdx, int localMs, double alpha, bool inOutro) {
@@ -321,11 +315,7 @@ bool PresentationTimelineModel::moveKeyframe(int slideIdx, int row, int kfIdx, i
     if (!layer)
         return false;
     pushUndo(slide, layer, false);
-    if (slide->moveKeyframe(layer.get(), kfIdx, localMs, static_cast<float>(alpha), inOutro))
-        return true;
-    m_undo.removeLast();
-    Q_EMIT canUndoChanged();
-    return false;
+    return keepStep(slide->moveKeyframe(layer.get(), kfIdx, localMs, static_cast<float>(alpha), inOutro));
 }
 
 bool PresentationTimelineModel::setSpan(int ownerSlide, int ownerRow, int lastSlide) {
@@ -337,11 +327,7 @@ bool PresentationTimelineModel::setSpan(int ownerSlide, int ownerRow, int lastSl
     if (k == layer->keepVisibilityForNumSlides())
         return false;
     pushUndo(slide, layer, true);
-    if (m_slides->visibilityModel()->setKeepVisibility(layer.get(), k))
-        return true;
-    m_undo.removeLast();
-    Q_EMIT canUndoChanged();
-    return false;
+    return keepStep(m_slides->visibilityModel()->setKeepVisibility(layer.get(), k));
 }
 
 bool PresentationTimelineModel::setAutoAdvance(int slideIdx, int ms) {
@@ -355,7 +341,7 @@ bool PresentationTimelineModel::setAutoAdvance(int slideIdx, int ms) {
     step.autoAdvanceMs = slide->autoAdvanceMs();
     pushStep(step);
     slide->setAutoAdvanceMs(ms);
-    return true;
+    return keepStep(true);
 }
 
 QVariantMap PresentationTimelineModel::mediaOf(BaseLayer *layer) {
@@ -406,7 +392,7 @@ bool PresentationTimelineModel::setMediaSection(int ownerSlide, int ownerRow, bo
     layer->setLoopTime(start, end, enabled);
     slide->setLayersNeedsSave(true);
     scheduleRebuild();
-    return true;
+    return keepStep(true);
 }
 
 std::shared_ptr<BaseLayer> PresentationTimelineModel::moveLayerOwner(LayersModel *from, const std::shared_ptr<BaseLayer> &layer,
@@ -467,6 +453,7 @@ std::shared_ptr<BaseLayer> PresentationTimelineModel::moveLayerOwner(LayersModel
         if (step.layer.lock() == layer)
             step.layer = moved;
     }
+    m_slides->followLayerInUndo(layer, moved);
     moved->setKeepVisibilityForNumSlides(std::max(0, keep));
     to->setLayersNeedsSave(true);
     m_slides->rebuildReferences();
@@ -521,7 +508,7 @@ bool PresentationTimelineModel::moveToSlide(int ownerSlide, int ownerRow, int to
         return false;
     step.layer = moved;
     pushStep(step);
-    return true;
+    return keepStep(true);
 }
 
 QStringList PresentationTimelineModel::easingNames() const {

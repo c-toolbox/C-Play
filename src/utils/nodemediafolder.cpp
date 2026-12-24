@@ -138,6 +138,14 @@ std::string NodeMediaFolder::buildMapJson(const QString& mediaFile) {
 }
 
 /*static*/
+void NodeMediaFolder::filesForNodes(const QString& mediaFile, std::string& file, std::string& map) {
+    const QFileInfo mediaFileInfo(mediaFile);
+    QString nodeSeparateMediaFile = mediaFile;
+    nodeSeparateMediaFile.replace(mediaFileInfo.fileName(), mediaFileInfo.baseName() + QStringLiteral("_NODE.") + mediaFileInfo.completeSuffix());
+    file = (QFileInfo::exists(nodeSeparateMediaFile) ? nodeSeparateMediaFile : mediaFile).toStdString();
+    map = buildMapJson(mediaFile);
+}
+
 std::optional<NodeMediaEntry> NodeMediaFolder::entryForNode(const std::string& mapJson, const std::string& nodeId) {
     if (mapJson.empty())
         return std::nullopt;

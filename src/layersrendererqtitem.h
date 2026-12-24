@@ -563,6 +563,8 @@ private:
     // The row's layer owning m_selectedPlaneLayer when a sublayer is selected, otherwise null.
     std::shared_ptr<BaseLayer> m_selectedPlaneOwner;
     std::weak_ptr<BaseLayer> m_poseEditLayer;
+    // The placement of m_selectedPlaneLayer at press time, to make the drag undoable.
+    BaseLayer::Placement m_dragStartPlacement;
     int m_selectedPlaneIndex = -1;
     bool m_planeDragActive = false;
     bool m_mainVideoDragTarget = false;

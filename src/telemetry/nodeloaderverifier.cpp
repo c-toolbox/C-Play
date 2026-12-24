@@ -271,11 +271,23 @@ void NodeLoaderVerifier::handleNodeStatus(bool connected, int clientIndex) {
     }
 }
 
+void NodeLoaderVerifier::shutdown() {
+    if (m_sweepTimer)
+        m_sweepTimer->stop();
+}
+
 void NodeLoaderVerifier::sweepAndExpire() {
     const qint64 cutoff = nowMs() - kFailureTtlMs;
     bool changed = false;
     {
         const std::lock_guard<std::mutex> lock(m_mutex);
+        if (!m_nodeLastSeenMs.isEmpty()) {
+            const QList<int> connected = connectedDataTransferClients();
+            for (auto it = m_clientToNode.cbegin(); it != m_clientToNode.cend(); ++it) {
+                if (m_nodeLastSeenMs.contains(it.value()) && connected.contains(it.key()))
+                    m_nodeLastSeenMs[it.value()] = nowMs();
+            }
+        }
         for (auto it = m_nodeLastSeenMs.begin(); it != m_nodeLastSeenMs.end();) {
             if (it.value() < cutoff) {
                 m_failures.remove(it.key());

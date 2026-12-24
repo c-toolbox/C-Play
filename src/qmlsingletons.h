@@ -7,6 +7,7 @@
 #include "tcp/tcpcontrolserver.h"
 #include "utils/multivideocomposer.h"
 #include "telemetry/nodeshutdowncoordinator.h"
+#include "telemetry/preshowcheck.h"
 #include "audiosettings.h"
 #include "gridsettings.h"
 #include "imagesettings.h"
@@ -70,6 +71,7 @@ struct TcpControlManagerQml {
 CPLAY_SINGLETON(CPlay, Application, &Application::instance())
 CPLAY_SINGLETON(ConfigModel, ConfigModel, &ConfigModel::instance())
 CPLAY_SINGLETON(NodeShutdown, NodeShutdownCoordinator, &NodeShutdownCoordinator::instance())
+CPLAY_SINGLETON(PreShow, PreShowCheck, &PreShowCheck::instance())
 CPLAY_SINGLETON(AudioSettings, AudioSettings, AudioSettings::self())
 CPLAY_SINGLETON(GridSettings, GridSettings, GridSettings::self())
 CPLAY_SINGLETON(ImageSettings, ImageSettings, ImageSettings::self())

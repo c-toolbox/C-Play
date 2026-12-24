@@ -1348,6 +1348,7 @@ void HttpServerThread::setupHttpServer() {
                         }
                         if (std::string(parameter) == "centreDegrees") centreDegrees = value; else widthDegrees = value;
                     }
+                    const BaseLayer::Placement placementBefore = layer->placement();
                     bool updateLayer = false;
                     std::string returnString = "";
                     // Guard against unsigned underflow when fewer than 2 params provided
@@ -1432,6 +1433,7 @@ void HttpServerThread::setupHttpServer() {
                     }
                     if (updateLayer) {
                         if (layerModel) layerModel->updateLayerRow(layer.get());
+                        if (m_slidesModel) m_slidesModel->recordPlacementEdited(layer, 0, placementBefore);
                     }
                     res.set_content(returnString, "text/plain");
             }

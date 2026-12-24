@@ -27,20 +27,52 @@ The slides panel toolbar (first and second row):
 | ![](/assets/icons/document-replace.svg) | New presentation (clear all slides) |
 | ![](/assets/icons/system-save-session-lime.svg) / ![](/assets/icons/system-save-session-orange.svg) | [Save the presentation](#save-a-presentation) (lime = saved, orange = unsaved changes). Right-click to save it as a new file |
 | ![](/assets/icons/task-complete-lime.svg) / ![](/assets/icons/address-book-new-crimson.svg) | Pre-load layers toggle (lime = on, crimson = off) |
+| ![](/assets/icons/checkbox.svg) | [Pre-show check](#pre-show-check): missing files, layers that are not loaded and node problems |
 | ![](/assets/icons/table.svg) | Slide visibility table view |
 | ![](/assets/icons/chronometer.svg) | [Presentation timeline](#-presentation-timeline-c-play-v242-and-newer): all slides and layers over time (C-Play v2.4.2 and newer) |
-| ![](/assets/icons/edit-duplicate.svg) | [Duplicate](#duplicate-a-slide) the selected slide |
 | ![](/assets/icons/list-add.svg) | Add a slide after the selected slide (last when *Master* is selected) and select it |
 | ![](/assets/icons/list-remove.svg) | Remove selected slide |
 | ![](/assets/icons/pan-up-symbolic.svg) | Move selected slide up |
 | ![](/assets/icons/pan-down-symbolic.svg) | Move selected slide down |
+| ![](/assets/icons/edit-duplicate.svg) | [Duplicate](#duplicate-a-slide) the selected slide |
 | ![](/assets/icons/backgroundtool.svg) | Master slide (permanent layers, behind or above all slides) |
 
 #### Save a presentation
 
 The save button writes to the file of the open presentation, without asking. C-Play asks where to save when the presentation has no file yet, and when it was opened from **File → Open Autosaved**. To save it as a new file, right-click the button or choose **File → Save Presentation As...**.
 
+Running the presentation does not count as a change: slides can be faded in and out without having to save, also when a slide fades the volume of another slide.
+
 When the presentation has unsaved changes, C-Play asks whether to save them before it opens another presentation, starts a new one or closes. The question is not asked when C-Play is closed with the `/quit` command or another presentation is opened from the [presenter view](/remote-control/web-views), which asks by itself.
+
+#### Undo
+
+**Ctrl + Z** undoes the latest of these changes, one at a time:
+
+* Slides or layers were removed, or a layer was moved to another slide.
+* A layer was moved, resized, rotated or cropped, or got another grid mode. It does not matter whether this was done in the Inspect view, in the grid parameters, by dragging in the 3D view, or from the [Layer view](/remote-control/web-views) or the HTTP server.
+* The layers of a slide were reordered.
+* Something was changed in the presentation timeline.
+
+One drag is one step, and so are changes to the same value within a second of each other. The main video is not a layer, so moving it is not undone. Neither are changes of visibility, volume or other layer settings. The steps are forgotten when another presentation is opened. Change the shortcut in the shortcut editor, as for other actions.
+
+While you type in a number field, **Ctrl + Z** undoes the typing. After you press Enter it undoes the change of the layer.
+
+#### Pre-show check
+
+Click ![](/assets/icons/checkbox.svg) in the slides toolbar, or choose **Views → Pre-show Check**, to see whether everything is ready for the show. The check covers the layers of every slide, the background and foreground images and the files in the playlist, on the master and on each node. It is repeated every other second while the window is open.
+
+| Result | Meaning |
+|--------|---------|
+| **Ready** | No files are missing and every layer is loaded on all computers |
+| **Not everything is loaded** | No problems were found, but some layers have not been loaded yet |
+| **Problems** | A file is missing, a layer could not be loaded, or a node is not connected or does not answer |
+
+Below the result, each computer is shown with the number of layers it has loaded. The list has one row for each problem, with the slide, the layer, the file and the computers that have it. Click a row to select its layer.
+
+Layers normally load shortly before their slide is shown, so a large presentation starts with many layers that are not loaded. Missing files are found anyway. To also find files that exist but can not be opened, click **Load All Layers**, which turns on **Pre-load layers**, and wait until every layer is loaded. This uses more graphics memory. An input such as NDI, a stream or a capture device counts as loaded when it shows a picture.
+
+The nodes answer over the [data transfer connection](/setup/sgct), and need the same version of C-Play as the master.
 
 #### Duplicate a slide
 
@@ -325,7 +357,7 @@ Zoom in and out with the toolbar buttons or Ctrl + mouse wheel, and scroll in ti
 * **Fades.** Drag either end of a fade to change when it starts or ends, or drag its middle to move it.
 * **Keyframes.** Drag a keyframe dot to move it in time.
 * **Visible over more slides.** Drag the grip at the end of a lane's last hold to keep the layer visible over more or fewer slides.
-* **Undo.** Edits are made when you release the mouse button. Undo them one at a time with the undo button in the toolbar or Ctrl + Z.
+* **Undo.** Edits are made when you release the mouse button. Undo them one at a time with the undo button in the toolbar. **Ctrl + Z** undoes the latest change, also when it was made outside the timeline (see [Undo](#undo)).
 
 Right-click a fade for more:
 

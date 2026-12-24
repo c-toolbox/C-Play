@@ -8,6 +8,7 @@
 import QtQuick
 import QtQuick.Controls
 import org.ctoolbox.cplay
+import "../Components/WindowHelpers.js" as WindowHelpers
 
 // The master view, the node windows, and the web views served by the HTTP server (presenter view,
 // movie view, layer view, and the start page that links them). In the menu bar.
@@ -20,6 +21,11 @@ Menu {
 
     MasterViewMenu {
         hostWindow: root.hostWindow
+    }
+    MenuItem {
+        text: qsTr("Pre-show Check")
+        icon.name: "checkbox"
+        onTriggered: WindowHelpers.showWindow(root.hostWindow.preShowCheck)
     }
     Menu {
         title: qsTr("Node windows")

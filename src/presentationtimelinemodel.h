@@ -108,6 +108,8 @@ Q_SIGNALS:
     void activeChanged();
     void slidesChanged();
     void canUndoChanged();
+    // An edit was made that undo() has a step for.
+    void undoStepAdded();
 
 private:
     struct Lane {
@@ -160,6 +162,8 @@ private:
     };
     QList<UndoStep> m_undo;
     void pushStep(const UndoStep &step);
+    // Ends an edit: takes its step away again when nothing was edited. Returns edited.
+    bool keepStep(bool edited);
 
     SlidesModel *m_slides;
     QTimer *m_rebuildTimer;

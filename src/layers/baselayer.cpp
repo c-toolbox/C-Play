@@ -2166,6 +2166,47 @@ void BaseLayer::setFisheyeCrop(const FisheyeCrop &c) {
     setNeedSync();
 }
 
+BaseLayer::Placement BaseLayer::placement() const {
+    Placement p;
+    p.gridMode = renderData.gridMode;
+    p.rotate = renderData.rotate;
+    p.roiEnabled = renderData.roiEnabled;
+    p.roi = renderData.roi;
+    p.fisheyeCrop = m_fisheyeCrop;
+    p.azimuth = planeData.azimuth;
+    p.elevation = planeData.elevation;
+    p.roll = planeData.roll;
+    p.distance = planeData.distance;
+    p.horizontal = planeData.horizontal;
+    p.vertical = planeData.vertical;
+    p.circular = planeData.circular;
+    p.circularModeInitialized = planeData.circularModeInitialized;
+    p.centreDegrees = planeData.centreDegrees;
+    p.widthDegrees = planeData.widthDegrees;
+    p.aspectRatioConsideration = planeData.aspectRatioConsideration;
+    p.size = planeData.specifiedSize;
+    return p;
+}
+
+void BaseLayer::setPlacement(const Placement &p) {
+    renderData.rotate = p.rotate;
+    renderData.roiEnabled = p.roiEnabled;
+    renderData.roi = p.roi;
+    m_fisheyeCrop = p.fisheyeCrop;
+    planeData.azimuth = p.azimuth;
+    planeData.elevation = p.elevation;
+    planeData.roll = p.roll;
+    planeData.distance = p.distance;
+    planeData.horizontal = p.horizontal;
+    planeData.vertical = p.vertical;
+    planeData.circular = p.circular;
+    planeData.circularModeInitialized = p.circularModeInitialized;
+    planeData.centreDegrees = p.centreDegrees;
+    planeData.widthDegrees = p.widthDegrees;
+    renderData.gridMode = p.gridMode;
+    setPlaneSize(p.size, p.aspectRatioConsideration); // also requests the sync
+}
+
 bool BaseLayer::fisheyeCropActive() const {
     return m_fisheyeCrop.enabled && renderData.gridMode == GridMode::Dome;
 }

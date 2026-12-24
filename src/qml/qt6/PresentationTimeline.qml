@@ -38,6 +38,9 @@ Window {
 
     required property Actions playerActions
 
+    // The undo button was clicked. Ctrl+Z is handled by the undo action of the main window.
+    signal undoRequested()
+
     title: qsTr("Presentation Timeline")
     width: 1100
     height: 560
@@ -466,11 +469,6 @@ Window {
         }
     }
 
-    Shortcut {
-        sequences: [StandardKey.Undo]
-        enabled: root.tlModel && root.tlModel.canUndo
-        onActivated: if (root.tlModel.undo()) root.tlModel.rebuild()
-    }
 
     // Context menu of a slide header.
     Menu {
@@ -768,9 +766,9 @@ Window {
             ToolButton {
                 icon.name: "edit-undo"
                 enabled: root.tlModel && root.tlModel.canUndo
-                onClicked: if (root.tlModel.undo()) root.tlModel.rebuild()
+                onClicked: root.undoRequested()
                 ToolTip.visible: hovered
-                ToolTip.text: qsTr("Undo the last timeline edit (Ctrl+Z)")
+                ToolTip.text: qsTr("Undo the last timeline edit")
             }
             ToolButton {
                 icon.name: "view-refresh"

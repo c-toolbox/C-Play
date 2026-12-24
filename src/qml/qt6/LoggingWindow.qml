@@ -1239,7 +1239,7 @@ Kirigami.ApplicationWindow {
             }
             Label {
                 visible: CPlay.player.nodeLoadFailures.length > 0
-                text: qsTr("Files that a cluster node could not open or decode. Reported automatically (independent of the telemetry toggle); entries disappear when the node loads the file successfully, goes offline, or stays silent for 30 seconds.")
+                text: qsTr("Files that a cluster node could not open or decode. Reported automatically (independent of the telemetry toggle); entries disappear when the node loads the file successfully or goes offline.")
                 font.italic: true
                 opacity: 0.7
                 wrapMode: Text.WordWrap
