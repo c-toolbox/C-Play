@@ -86,6 +86,9 @@ public:
     void setTimePosition(double timePos, bool updateTime = true) override;
     void setTimePause(bool paused, bool updateTime = true) override;
     bool seekSettledAt(double target) override;
+    void catchUpAfterLoad() override;
+    std::optional<double> leadOverMaster() override;
+    void setNodesLead(double seconds) override;
     void setEOFMode(int eofMode) override;
     void setLoopTime(double A, double B, bool enabled) override;
     void setValue(std::string param, int val) override;

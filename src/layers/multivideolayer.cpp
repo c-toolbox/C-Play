@@ -150,6 +150,8 @@ void MultiVideoLayer::applyCompositionOnNode() {
             m_handler->applyVolume(m_subVolume);
         m_handler->applyMute(m_subMute);
         m_handler->applySpeed(m_subSpeed);
+        if (m_catchUp.active())
+            catchUpAfterLoad();
     }
 
     m_compositionPendingApply = false;
@@ -210,6 +212,38 @@ bool MultiVideoLayer::seekSettledAt(double target) {
         }
     }
     return true;
+}
+
+void MultiVideoLayer::catchUpAfterLoad() {
+    // Kept here until the composition creates the sub-players, which then do it themselves.
+    MultiVideoBaseLayer::catchUpAfterLoad();
+    if (m_handler && m_handler->isActive()) {
+        m_catchUp.cancel();
+        for (const auto &sub : m_handler->subLayers()) {
+            if (sub)
+                sub->catchUpAfterLoad();
+        }
+    }
+}
+
+std::optional<double> MultiVideoLayer::leadOverMaster() {
+    if (!m_handler || !m_handler->isActive())
+        return MultiVideoBaseLayer::leadOverMaster();
+    for (const auto &sub : m_handler->subLayers()) {
+        if (const auto lead = sub ? sub->leadOverMaster() : std::nullopt)
+            return lead;
+    }
+    return std::nullopt;
+}
+
+void MultiVideoLayer::setNodesLead(double seconds) {
+    MultiVideoBaseLayer::setNodesLead(seconds);
+    if (m_handler && m_handler->isActive()) {
+        for (const auto &sub : m_handler->subLayers()) {
+            if (sub)
+                sub->setNodesLead(seconds);
+        }
+    }
 }
 
 void MultiVideoLayer::setEOFMode(int eofMode) {

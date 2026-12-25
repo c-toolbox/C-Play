@@ -1,9 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+#include "utils/catchup.h"
+#include "utils/noderejoin.h"
 #include "utils/syncframe.h"
 #include "utils/syncrequest.h"
+#include <cmath>
 #include <iostream>
+#include <span>
 #include <stdexcept>
+#include <string>
 #include <thread>
 
 namespace {
@@ -181,12 +186,183 @@ void testBatch() {
     check(!cplay::sync::readLayerFrame(truncated, pos, frames) && frames.empty(),
           "staged incomplete layer list");
 }
+void testRejoin() {
+    using namespace cplay::sync;
+    RejoinTracker tracker;
+    const auto waiting = [&](bool first, bool second) {
+        tracker.update({ { 20401, 1, first }, { 20402, 3, second } });
+        return tracker.waiting();
+    };
+    using Ports = std::set<int>;
+
+    tracker.dataConnected(1);
+    tracker.dataConnected(3);
+    check(waiting(true, true).empty(), "nodes that start with the show are not rejoining");
+    check(waiting(true, false).empty(), "a lost node needs nothing");
+    check(waiting(true, true) == Ports{ 20402 }, "missed a relaunched node");
+    check(waiting(true, true) == Ports{ 20402 }, "forgot a node before its state was sent");
+    tracker.sent();
+    check(waiting(true, true).empty(), "state was sent twice");
+    // The new process connected before a frame saw that the old one was gone.
+    tracker.dataConnected(3);
+    check(waiting(true, true) == Ports{ 20402 }, "missed a node replaced between two frames");
+    check(waiting(true, false).empty(), "a node that is lost again still waits");
+    waiting(false, false);
+    check(waiting(true, true) == Ports{ 20401, 20402 }, "missed one of two relaunched nodes");
+
+    ShowFiles files{ 7, "movie.mp4", "{}", "overlay.png", "bg.png", "", true, "{\"entries\":[]}", "none.png", "" };
+    Bytes data;
+    writeShowFiles(data, { 20401, 20402 }, files);
+    std::vector<int> ports;
+    ShowFiles read;
+    unsigned int pos = 0;
+    check(readShowFiles(data, pos, ports, read) && pos == data.size(), "misaligned show files");
+    check(ports == std::vector<int>{ 20401, 20402 } && read.loadFileId == 7 && read.loadedFile == files.loadedFile &&
+          read.nodeMediaMap == "{}" && read.overlayFile == files.overlayFile && read.bgImageFile == files.bgImageFile &&
+          read.fgImageFile.empty() && read.multiVideoEnabled && read.multiVideoConfig == files.multiVideoConfig &&
+          read.noSignalImageCapture == "none.png" && read.noSignalImageDirectShow.empty(), "wrong show files");
+    while (!data.empty()) {
+        data.pop_back();
+        pos = 0;
+        check(!readShowFiles(data, pos, ports, read), "accepted truncated show files");
+    }
+    writeShowFiles(data, {}, files);
+    pos = 0;
+    check(data.size() == sizeof(int) && readShowFiles(data, pos, ports, read) && ports.empty() && pos == data.size(),
+          "ordinary frames carry show files");
+}
+
+void testLeads() {
+    using namespace cplay::sync;
+    const Leads leads{ { 0, 0.4 }, { 17, -0.033 } };
+    auto packet = leadPacket(2, leads);
+    int node = 0;
+    Leads read;
+    check(parseLeadPacket(packet, node, read) && node == 2 && read == leads, "wrong lead packet");
+    while (!packet.empty()) {
+        packet.pop_back();
+        check(!parseLeadPacket(packet, node, read), "accepted a truncated lead packet");
+    }
+    const std::string json = R"({"v":1,"kind":"nodestate"})";
+    check(!parseLeadPacket(std::as_bytes(std::span(json)), node, read), "took another message for leads");
+
+    NodeLeads nodes;
+    check(nodes.latest(10.).empty(), "leads without a report");
+    nodes.set(1, { { 0, 0.40 }, { 17, 0.1 } }, 10.);
+    nodes.set(2, { { 0, 0.37 } }, 10.);
+    nodes.set(3, { { 0, 1.90 } }, 10.);
+    const Leads latest = nodes.latest(10.2);
+    check(latest.size() == 2 && latest.at(0) == 0.40 && latest.at(17) == 0.1, "wrong median of the nodes");
+    nodes.set(1, { { 0, 0.2 } }, 11.5);
+    check(nodes.latest(11.6) == Leads{ { 0, 0.2 } }, "used an old report");
+}
+
+// A player that needs seekTime to show the picture it sought to.
+struct Player {
+    double position = 0., seekDone = 0., now = 0.;
+    bool paused = false;
+    cplay::sync::CatchUp catchUp;
+    int seeks = 0;
+
+    void frame(double master, bool masterPaused, double seekTime, double end = 0., double frameTime = 1. / 30.) {
+        using Action = cplay::sync::CatchUp::Action;
+        const double step = 1. / 60.;
+        now += step;
+        if (!paused && now >= seekDone)
+            position += step;
+        cplay::sync::CatchUp::State state;
+        state.master = master;
+        state.masterPaused = masterPaused;
+        state.position = position;
+        state.seeking = now < seekDone;
+        state.end = end;
+        state.frame = frameTime;
+        switch (catchUp.step(state)) {
+        case Action::Seek:
+            position = catchUp.target();
+            paused = true;
+            seekDone = now + seekTime;
+            ++seeks;
+            break;
+        case Action::Play:
+            paused = false;
+            break;
+        default:
+            break;
+        }
+    }
+};
+
+void testCatchUp() {
+    const double step = 1. / 60.;
+    // Fast, slower than the first lead, and so slow that it needs several attempts.
+    for (const double seekTime : { 0.1, 1.5, 3. }) {
+        Player player;
+        player.catchUp.start();
+        double master = 40.;
+        for (int i = 0; i < 60 * 30 && player.catchUp.active(); ++i)
+            player.frame(master += step, false, seekTime);
+        check(!player.catchUp.active() && !player.paused, "never started to play");
+        // It starts a little more than a frame late, on purpose.
+        check(std::abs(player.position - master + 1.3 / 30.) < 0.03, "plays at another time than the master");
+        check(player.seeks == (seekTime < 1. ? 1 : seekTime < 2. ? 2 : 3), "unexpected number of seeks");
+    }
+
+    // A slow film, whose position moves in large steps, does not need more attempts.
+    Player film;
+    film.catchUp.start();
+    for (int i = 0; i < 60 * 5 && film.catchUp.active(); ++i)
+        film.frame(40. + std::floor(i / 60. * 12.) / 12., false, 0.1, 0., 1. / 12.);
+    check(!film.catchUp.active() && film.seeks == 1, "tried again for a normal frame step");
+
+    // The master is paused: nothing to catch up with.
+    Player paused;
+    paused.catchUp.start();
+    paused.frame(40., true, 0.1);
+    check(!paused.catchUp.active() && paused.seeks == 0, "caught up with a paused master");
+
+    // It is paused while the player waits ahead of it: show the master's frame.
+    Player held;
+    held.catchUp.start();
+    held.frame(40., false, 0.1);
+    check(held.catchUp.waiting() && held.position > 40.5, "does not wait ahead of the master");
+    held.frame(40.2, true, 0.1);
+    check(!held.catchUp.active() && held.position == 40.2, "left at another frame than the paused master");
+
+    // The master seeks while the player waits.
+    Player sought;
+    sought.catchUp.start();
+    sought.frame(40., false, 0.1);
+    double master = 10.;
+    for (int i = 0; i < 60 * 5 && sought.catchUp.active(); ++i)
+        sought.frame(master += step, false, 0.1);
+    check(!sought.catchUp.active() && std::abs(sought.position - master) < 0.08, "did not follow a seek");
+
+    // Close to the end it waits for the media to loop.
+    Player looping;
+    looping.catchUp.start();
+    looping.frame(59.2, false, 0.1, 60.);
+    check(looping.catchUp.active() && !looping.catchUp.waiting() && looping.seeks == 0, "sought past the end");
+    looping.frame(0.1, false, 0.1, 60.);
+    check(looping.catchUp.waiting() && looping.seeks == 1, "did not catch up after the loop");
+
+    // A player that never gets there plays anyway.
+    Player broken;
+    broken.catchUp.start();
+    master = 0.;
+    for (int i = 0; i < 60 * 60 && broken.catchUp.active(); ++i)
+        broken.frame(master += step, false, 1000.);
+    check(!broken.catchUp.active() && !broken.paused, "stays paused forever");
+}
 } // namespace
 
 int main() {
     try {
         testPublishing();
         testVideoMix();
+        testRejoin();
+        testLeads();
+        testCatchUp();
         testBatch();
         sgct::SharedData::destroy();
     } catch (const std::exception& e) {

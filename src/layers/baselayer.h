@@ -361,6 +361,14 @@ public:
     // stream, or a layer that does not play media.
     virtual bool seekSettledAt(double target);
     static constexpr double kSeekSettledTolerance = 0.25; // seconds
+    // Node, render thread: the master already plays this layer, which this node, started during
+    // the show, has yet to open. Once it is open it catches up with the master.
+    virtual void catchUpAfterLoad() {}
+    // Node, render thread: how far this layer is ahead of the position the master sends, in
+    // seconds. Nothing unless it plays normally. setNodesLead() tells a layer that catches up how
+    // far the other nodes are ahead, see cplay::sync::Leads.
+    virtual std::optional<double> leadOverMaster() { return std::nullopt; }
+    virtual void setNodesLead(double /*seconds*/) {}
     virtual bool loopTimeEnabled() const;
     virtual double loopTimeA() const;
     virtual double loopTimeB() const;

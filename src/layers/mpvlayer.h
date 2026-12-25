@@ -17,6 +17,7 @@
 #include <mutex>
 #include <render_gl.h>
 #include <functional>
+#include "utils/catchup.h"
 #include "utils/framesynccontroller.h"
 #include "utils/stereotag.h"
 
@@ -126,6 +127,15 @@ public:
         double loopTimeB = 0.0;
         double loopTimeB_Dec = 0.0;
         double mediaDuration = 0.0;
+        // What the player is doing, as reported to the mpv event thread. For the render thread,
+        // which must not ask mpv every frame: mpv can be waiting for it to draw (e.g. when the
+        // media loops), and both then stand still until mpv gives up after 0.2 s.
+        std::atomic<double> playerPosition = 0.;
+        std::atomic<double> playerSpeed = 1.;
+        std::atomic<double> playerFps = 0.;
+        std::atomic_bool playerSeeking = true;
+        // Where the player is held until the master gets there, or -1. See updateCatchUp().
+        std::atomic<double> heldPosition = -1.;
         double timePos = 0;
         std::mutex seekMutex;
         double timeToSet = 0;
@@ -277,6 +287,9 @@ public:
     void setTimePause(bool paused, bool updateTime = true) override;
     void setTimePosition(double timePos, bool updateTime = true) override;
     bool seekSettledAt(double target) override;
+    void catchUpAfterLoad() override { m_catchUp.start(); }
+    std::optional<double> leadOverMaster() override;
+    void setNodesLead(double seconds) override { m_nodesLead = seconds; }
     bool loopTimeEnabled() const override;
     double loopTimeA() const override;
     double loopTimeB() const override;
@@ -333,10 +346,16 @@ protected:
     bool m_frameSyncNeedsSettle = true;
     std::chrono::steady_clock::time_point m_frameSyncHoldUntil{};
     std::chrono::steady_clock::time_point m_frameSyncLastCheck{};
+    // Node started during the show, render thread: see catchUpAfterLoad().
+    cplay::sync::CatchUp m_catchUp;
+    double m_nodesLead = 0.;
     // Render thread only: exists while JACK routing is on and audio is enabled.
     std::unique_ptr<cplay::audio::JackAudioInput> m_jackInput;
 
 private:
+    void updateCatchUp();
+    // The pause state the master asked for, while m_catchUp can hold the player paused.
+    bool m_masterPaused = true;
     void updateAudioRelay(bool reapply = false);
     void releaseJackNumber();
     // Per-type number in the JACK name (cplay-<type>-layer-<n>); 0 when none is held.

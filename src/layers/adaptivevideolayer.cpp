@@ -360,6 +360,20 @@ void AdaptiveVideoLayer::setTimePosition(double timePos, bool updateTime) {
         sub->setTimePosition(timePos, updateTime);
 }
 
+void AdaptiveVideoLayer::catchUpAfterLoad() {
+    // The player is chosen when the file opens. Only the mpv one supports this.
+    mpvVideoLayer->catchUpAfterLoad();
+}
+
+std::optional<double> AdaptiveVideoLayer::leadOverMaster() {
+    BaseLayer* sub = activeSubLayer();
+    return sub ? sub->leadOverMaster() : std::nullopt;
+}
+
+void AdaptiveVideoLayer::setNodesLead(double seconds) {
+    mpvVideoLayer->setNodesLead(seconds);
+}
+
 void AdaptiveVideoLayer::setLoopTime(double A, double B, bool enabled) {
     if (BaseLayer* sub = activeSubLayer())
         sub->setLoopTime(A, B, enabled);

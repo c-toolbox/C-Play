@@ -47,7 +47,7 @@ Every node in the configuration has two ports, `port` and `datatransferport`, an
   * **Node telemetry** — When enabled in **Settings → Log and Measurements...**, every node reports its FPS, dropped frames, sync offset, GPU load (render and hardware video decode shown separately, with a per-engine breakdown in the tooltip), read activity (C-Play v2.4.1 and newer), decoder state and latency once per second. **Input** is what the video layers read from their files (mpv's input rate, or the Vulkan engine's file reads). **Disk** is the read rate of the volume the main video (first layer) is on, from the Windows performance counters, with busy % and average read time in the tooltip; it shows orange above 90 % busy. Local volumes, UNC paths and mapped network drives (SMB, DFS namespaces included) are supported. Disk counts every process reading that volume but only physical reads: a file served from the Windows file cache (played before, or small enough to stay in RAM) shows a high Input and a Disk near 0.
     * **Measurement over time** — Below the telemetry table, **Start** and **Stop** record the reports into one summary row per node: average and peak GPU render and decode load, average and lowest FPS while a video plays, total dropped frames, the largest sync offset, and average and peak Input and Disk read rates. With **Start/stop with playback**, play starts a new measurement and pause, stop/rewind or the end of the file stops it, so after playing a video to its end the table shows how hard each node's GPU worked. The **Timeline** tab graphs the render and video decode load of every node over the measurement, with a shared crosshair that reads out all nodes at the time under the pointer. **Export CSV** writes every recorded report to `data/log/node_measurement_<date>_<time>.csv` on the master.
   * **Capture inputs** — The nodes report the capture inputs they have, so a capture layer can be assigned to an input on a specific node.
-  * **Shutting down** — When C-Play is closed on the master, it asks the nodes to close over the data transfer connection and waits for each of them to report that it has closed. A notice in the master view shows the progress (*"2 of 3 closed, waiting for: ..."*), and the master closes shortly after the last node. A node that does not answer within 15 seconds does not block the master from closing. A node that closes on its own, or whose connection is lost, is reported in the master view.
+  * **Shutting down** — When C-Play is closed on the master, it asks the nodes to close over the data transfer connection and waits for each of them to report that it has closed. A notice in the master view shows the progress (*"2 of 3 closed, waiting for: ..."*), and the master closes shortly after the last node. A node that does not answer within 15 seconds does not block the master from closing. A node that closes on its own, or whose connection is lost, is reported in the master view. It can be [started again during the show](#restarting-a-node-during-a-show).
 
 Without the data transfer connection, the nodes still show the synchronized content, but the master knows nothing about them: playback is not held while nodes load, and failures and problems on the nodes are not shown to the pilot.
 
@@ -61,6 +61,25 @@ The master encodes one update per frame. SGCT queues incoming updates on each no
 C-Play uses the latest continuous values, such as visibility and pause state. An explicit seek stays pending until the player applies it, even if a later position sample arrives first. A newer seek replaces the pending target. Layer changes are applied in order because a later update can omit earlier changes to text or input. A draw with no new updates keeps the current state without repeating commands.
 
 The separate data transfer connection carries timing samples for audio sent to the master. The frame timestamp provides a fallback because it includes any time spent waiting in the receive queue.
+
+### Restarting a node during a show
+
+*C-Play v2.5 and newer.* When a node crashes or is closed while a show runs, start it again with the same arguments as before, for example by relaunching it from [C-Troll](https://github.com/c-toolbox/C-Troll). The master and the other nodes keep playing, and nothing has to be reloaded or restarted on them.
+
+When the node connects, the master sends it the complete state of the show: the main video, background, foreground and overlay images, multi-video composition, the layers and slides, subtitles, a prepared playlist item, and all synchronized settings. The node opens the files and shows a picture as soon as the first one is ready. It then holds the video for about a second, a little ahead of the show, and plays on when the other nodes get there. If the files take longer to open, it tries again with more time.
+
+Several nodes can be restarted at once, and a node can join while another one is still missing.
+
+Some things to know:
+
+* **Same version** — The master and all nodes must run the same version of C-Play.
+* **Nodes only** — When the master closes, the show ends. It cannot be resumed by restarting the master.
+* **Sync off** — While [syncing is off](/playback/sync#master-to-clients-syncing) on the master, a restarted node stays empty. It gets the show when syncing is turned on again.
+* **A node that hangs** — A node that has stopped responding, but whose process is still running or whose computer lost power, still counts as connected. The master can end up waiting for it, and the show stands still, until the connection is closed. End the process on that node before starting it again.
+* **Exact alignment** — The restarted node lines up with the other nodes, which report their position over the `datatransferport`. Without that connection, or when no other node is playing, it follows the clock of the master instead.
+* **Live streams and captures** — They are opened again and show what is live. There is nothing to line up.
+
+The log of the master says *"1 node(s) joined the running show: sending its state"*, and the log of the node *"Joined a running show"*.
 
 ### Example: a master and two nodes
 

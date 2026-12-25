@@ -72,6 +72,7 @@ public:
 
     void setTextureSize(int w, int h);
 
+    void encodeTypeCore(std::vector<std::byte>& data);
     void encodeTypeAlways(std::vector<std::byte>& data);
     void decodeTypeAlways(const std::vector<std::byte>& data, unsigned int& pos);
 

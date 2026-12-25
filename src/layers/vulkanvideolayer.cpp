@@ -254,6 +254,7 @@ void VulkanVideoLayer::applyDecision(const Decision &decision) {
                                     decision.path, decision.codec));
         // updateCompanion() (in tick()) turns mpv into the audio companion, or unloads it.
         m_useVulkan = true;
+        m_catchUp.cancel(); // the engine follows the master's clock by itself
         return;
     }
     // This file plays on mpv: stop the engine and free its GL resources (large for 8K).
@@ -580,6 +581,11 @@ double VulkanVideoLayer::position() {
     if (m_useVulkan)
         return m_position;
     return VideoLayer::position();
+}
+
+std::optional<double> VulkanVideoLayer::leadOverMaster() {
+    // The engine follows the master's clock, on every node.
+    return m_useVulkan ? std::nullopt : VideoLayer::leadOverMaster();
 }
 
 double VulkanVideoLayer::duration() {

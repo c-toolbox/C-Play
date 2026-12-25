@@ -775,7 +775,11 @@ void NodeTelemetryManager::broadcastEnableCommand() {
     if (s_telemetryShutdown.load(std::memory_order_acquire))
         return;
     auto& nm = sgct::NetworkManager::instance();
-    nm.transferData(std::as_bytes(std::span(s)), m_packageCounter.fetch_add(1));
+    try {
+        nm.transferData(std::as_bytes(std::span(s)), m_packageCounter.fetch_add(1));
+    } catch (...) {
+        // A node connection dropped while sending; the command is sent again regularly.
+    }
 }
 
 bool NodeTelemetryManager::handleCommandPacket(const void* data, int length) {

@@ -31,4 +31,4 @@ The button at the far right of the header controls the overall sync between the 
 
 With the default audio routing, audio playback is performed on the master, so if you wanted the media to keep playing on the nodes, while you load new media on the master, this will work with the video/image file, but not with the audio.
 
-Media visibility and the node windows' **Always on Top** setting continue to sync while this switch is off.
+Media visibility and the node windows' **Always on Top** setting continue to sync while this switch is off. A node that is [restarted during the show](/setup/sgct#restarting-a-node-during-a-show) stays empty until sync is turned on again.

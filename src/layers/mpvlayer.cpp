@@ -307,6 +307,7 @@ void on_mpv_events(MpvLayer::mpvData &vd, BaseLayer::RenderParams) {
         switch (event->event_id) {
         case MPV_EVENT_SEEK:
         case MPV_EVENT_START_FILE:
+            vd.playerSeeking = true;
             if (vd.relayingAudio())
                 vd.audioRelay->reset();
             break;
@@ -354,12 +355,15 @@ void on_mpv_events(MpvLayer::mpvData &vd, BaseLayer::RenderParams) {
                 vd.pendingWidth = static_cast<int>(w);
                 vd.pendingHeight = static_cast<int>(h);
                 vd.reconfigs++;
+                const double held = vd.heldPosition;
+                mpv::qt::set_property_async(vd.handle, QStringLiteral("time-pos"), held >= 0. ? held : vd.timePos);
+                // Last: the layer is ready with this, and a node that catches up seeks at once.
                 vd.updateRendering = (vd.reconfigs > vd.reconfigsBeforeUpdate);
-                mpv::qt::set_property_async(vd.handle, QStringLiteral("time-pos"), vd.timePos);
             }
             break;
         }
         case MPV_EVENT_PLAYBACK_RESTART: {
+            vd.playerSeeking = false;
             // A video of the same format as the one before can come without a reconfig event.
             bool packed = false;
             updateStereoTag(vd, packed);
@@ -395,7 +399,14 @@ void on_mpv_events(MpvLayer::mpvData &vd, BaseLayer::RenderParams) {
                 if (prop->format == MPV_FORMAT_DOUBLE) {
                     vd.mediaDuration = *reinterpret_cast<double *>(prop->data);
                 }
+            } else if (strcmp(prop->name, "speed") == 0) {
+                if (prop->format == MPV_FORMAT_DOUBLE)
+                    vd.playerSpeed = *reinterpret_cast<double *>(prop->data);
+            } else if (strcmp(prop->name, "container-fps") == 0) {
+                vd.playerFps = prop->format == MPV_FORMAT_DOUBLE ? *reinterpret_cast<double *>(prop->data) : 0.;
             } else if (strcmp(prop->name, "time-pos") == 0) {
+                if (prop->format == MPV_FORMAT_DOUBLE)
+                    vd.playerPosition = *reinterpret_cast<double *>(prop->data);
                 // break (not return): the rest of the queued events must still be handled.
                 if (vd.mediaIsPaused)
                     break;
@@ -675,6 +686,10 @@ bool initMPV(MpvLayer::mpvData& vd) {
     }
     mpv_observe_property(vd.handle, 0, "time-pos", MPV_FORMAT_DOUBLE);
     mpv_observe_property(vd.handle, 0, "duration", MPV_FORMAT_DOUBLE);
+    if (!vd.isMaster) {
+        mpv_observe_property(vd.handle, 0, "speed", MPV_FORMAT_DOUBLE);
+        mpv_observe_property(vd.handle, 0, "container-fps", MPV_FORMAT_DOUBLE);
+    }
     // Live streams (e.g. TS multicast) can report their tracks after FILE_LOADED;
     // re-read the track list whenever it changes so hasAudio() stays accurate.
     mpv_observe_property(vd.handle, 0, "track-list", MPV_FORMAT_NODE);
@@ -893,7 +908,9 @@ void MpvLayer::update(bool updateRendering) {
                 if (wasPaused && !m_data.mediaIsPaused) {
                     m_frameSyncNeedsSettle = true;
                 }
-                if (m_data.timeIsDirty) {
+                if (m_catchUp.waiting()) {
+                    // Held paused where the master will be soon; the corrections follow then.
+                } else if (m_data.timeIsDirty) {
                     // Explicit master seek (e.g. start from 0): follow it directly.
                     frameSyncSeek(m_data.timeToSet, v.playbackSpeed);
                 } else if (!m_data.mediaIsPaused) {
@@ -1288,6 +1305,7 @@ void MpvLayer::loadFile(std::string filePath, bool reload) {
         m_data.loadCount++;
         m_data.reconfigs = 0;
         m_data.updateRendering = false;
+        m_data.heldPosition = -1.;
         {
             const std::lock_guard<std::mutex> lock(m_data.loadStatusMutex);
             m_data.loadedFile = filePath;
@@ -1491,6 +1509,9 @@ void MpvLayer::setEOFMode(int eofMode) {
 }
 
 void MpvLayer::setTimePause(bool paused, bool updateTime) {
+    m_masterPaused = paused;
+    if (m_catchUp.waiting() && !paused)
+        return; // updateCatchUp() starts it when the master gets there
     if (paused != m_data.mediaIsPaused) {
         m_data.mediaIsPaused = paused;
         if (m_data.mpvInitialized) {
@@ -1510,8 +1531,71 @@ void MpvLayer::setTimePause(bool paused, bool updateTime) {
 void MpvLayer::setTimePosition(double timePos, bool updateTime) {
     m_data.timePos = timePos;
 
+    if (m_catchUp.active()) {
+        updateCatchUp();
+        if (m_catchUp.waiting())
+            return;
+    }
     if (updateTime && m_data.mpvInitialized)
         mpv::qt::set_property_async(m_data.handle, QStringLiteral("time-pos"), timePos);
+}
+
+std::optional<double> MpvLayer::leadOverMaster() {
+    if (m_catchUp.active() || m_data.isStream || m_data.freeRunning || m_data.mediaIsPaused || m_masterPaused
+        || m_data.playerSeeking || MpvLayer::loadProgress() != LoadProgress::Ready)
+        return std::nullopt;
+    const double lead = m_data.playerPosition - m_data.timePos;
+    // More than this is no lead: one of the two has looped or sought already.
+    return std::abs(lead) < 2. ? std::optional(lead) : std::nullopt;
+}
+
+void MpvLayer::updateCatchUp() {
+    using Action = cplay::sync::CatchUp::Action;
+    const auto setPaused = [this](bool paused) {
+        m_data.mediaIsPaused = paused;
+        mpv::qt::set_property_async(m_data.handle, QStringLiteral("pause"), paused);
+    };
+    const LoadProgress progress = MpvLayer::loadProgress();
+    // No master time to catch up with, or nothing to play.
+    if (m_data.freeRunning || m_data.isStream || progress == LoadProgress::Failed) {
+        const bool release = m_catchUp.waiting();
+        m_catchUp.cancel();
+        m_data.heldPosition = -1.;
+        if (release)
+            setPaused(m_masterPaused);
+        return;
+    }
+    if (progress != LoadProgress::Ready)
+        return;
+
+    cplay::sync::CatchUp::State state;
+    state.master = m_masterPaused ? m_data.timePos : m_data.timePos + m_nodesLead;
+    state.masterPaused = m_masterPaused;
+    state.speed = m_data.playerSpeed;
+    if (const double fps = m_data.playerFps; fps > 1.)
+        state.frame = 1. / fps;
+    state.end = m_data.loopTimeEnabled && m_data.loopTimeB > 0. ? m_data.loopTimeB : m_data.mediaDuration;
+    // The position reads the target already while the seek runs.
+    state.seeking = m_data.playerSeeking;
+    state.position = m_data.playerPosition;
+
+    const Action action = m_catchUp.step(state);
+    m_data.heldPosition = m_catchUp.waiting() ? m_catchUp.target() : -1.;
+    switch (action) {
+    case Action::Seek:
+        sgct::Log::Info(std::format("Catching up at {:.3f} s: waiting at {:.3f} s", state.master, m_catchUp.target()));
+        if (!m_data.mediaIsPaused)
+            setPaused(true);
+        mpv::qt::set_property_async(m_data.handle, QStringLiteral("time-pos"), m_catchUp.target());
+        break;
+    case Action::Play:
+        sgct::Log::Info(std::format("Playing with the other nodes at {:.3f} s, {:+.3f} s from the master",
+                                    state.master, m_nodesLead));
+        setPaused(false);
+        break;
+    default:
+        break;
+    }
 }
 
 bool MpvLayer::seekSettledAt(double target) {

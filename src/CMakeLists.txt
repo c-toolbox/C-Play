@@ -161,7 +161,9 @@ set(SOURCE_FILES
     utils/domegrid.cpp
     utils/domegrid.h
     utils/synctestpattern.cpp
+    utils/catchup.h
     utils/mainvideomix.h
+    utils/noderejoin.h
     utils/syncframe.h
     utils/syncrequest.h
     utils/synctestpattern.h

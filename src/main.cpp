@@ -70,6 +70,7 @@
 #include <utils/logfilewriter.h>
 #include <utils/nodeidentityconfig.h>
 #include <utils/nodemediafolder.h>
+#include <utils/noderejoin.h>
 #include <utils/synctestpattern.h>
 #include <utils/syncframe.h>
 #include <configmodel.h>
@@ -105,6 +106,14 @@ bool nodeGeneralLoggingApplied = false;
 bool nodeGeneralLoggingInitialized = false;
 // Master: send its mpv configuration folder (the saved startup choice) to the nodes once.
 bool mpvConfFolderNeedSync = false;
+// Master: the nodes that connect while the show runs and need its state.
+cplay::sync::RejoinTracker nodeRejoins;
+cplay::sync::NodeLeads nodeLeads;
+// Node: this node was started during the show, and its layers, when it gets the first list of
+// them, may already play on the master.
+bool joinedRunningShow = false;
+// Node: another node joined, which lines up with this one. Reports its leads until then.
+std::chrono::steady_clock::time_point reportLeadsUntil{};
 
 // The cluster configuration of this process, stored at file scope so the preWindow callback
 // (a plain function pointer) can inspect which of this node's windows are fullscreen right
@@ -332,8 +341,43 @@ static void sendMasterClockPacket() {
     }
 }
 
+// Master, every frame: follows which nodes connect, for nodeRejoins.
+static void trackNodeConnections() {
+    const auto& network = NetworkManager::instance();
+    using Node = cplay::sync::RejoinTracker::Node;
+    // The connections are created once, before the first frame.
+    static std::vector<std::pair<const Network*, Node>> nodes = [&network] {
+        std::map<int, int> idForPort;
+        for (int i = 0; i < network.connectionsCount(); ++i)
+            idForPort[network.connection(i).port()] = network.connection(i).id();
+        std::map<int, int> dataConnectionForPort;
+        for (int i = 0; i < ClusterManager::instance().numberOfNodes(); ++i) {
+            const sgct::Node& node = ClusterManager::instance().node(i);
+            const auto id = idForPort.find(node.dataTransferPort());
+            if (node.dataTransferPort() != 0 && id != idForPort.end())
+                dataConnectionForPort[node.syncPort()] = id->second;
+        }
+        std::vector<std::pair<const Network*, Node>> list;
+        for (int i = 0; i < network.syncConnectionsCount(); ++i) {
+            const Network& connection = network.syncConnection(i);
+            const auto id = dataConnectionForPort.find(connection.port());
+            list.push_back({&connection,
+                            {connection.port(), id != dataConnectionForPort.end() ? id->second : -1, false}});
+        }
+        return list;
+    }();
+    std::vector<Node> state;
+    state.reserve(nodes.size());
+    for (auto& [connection, node] : nodes) {
+        node.connected = connection->isConnected();
+        state.push_back(node);
+    }
+    nodeRejoins.update(state);
+}
+
 static void preSync() {
     if (Engine::instance().isServer()) {
+        trackNodeConnections();
         sendMasterClockPacket();
     } else {
         // SGCT calls preSync right after the swap: the time the last frame became visible, from
@@ -388,6 +432,10 @@ static std::vector<std::shared_ptr<BaseLayer>> layersForNodes(const QList<QShare
     return layers;
 }
 
+static double steadySeconds() {
+    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
 static std::vector<std::byte> encode() {
     std::vector<std::byte> data;
 
@@ -410,6 +458,23 @@ static std::vector<std::byte> encode() {
     // Read each conditional flag and its payload from the same GUI update.
     std::unique_lock stateLock(SyncHelper::instance().stateMutex);
 
+    // A node that connects during the show has missed everything that is only sent when it
+    // changes. All of that is sent again, and changes nothing on the other nodes. The files,
+    // which would be opened again, are addressed to the new node (see writeShowFiles()).
+    static bool mpvConfFolderSent = false;
+    static bool resendLayers = false;
+    const bool resendState = syncOn && !nodeRejoins.waiting().empty();
+    if (resendState) {
+        Log::Info(std::format("{} node(s) joined the running show: sending its state", nodeRejoins.waiting().size()));
+        mpvConfFolderNeedSync |= mpvConfFolderSent;
+        auto& v = SyncHelper::instance().variables;
+        v.timeThresholdDirty = v.mpvNeedSync = v.frameSyncDirty = v.loopTimeDirty = true;
+        v.speedDirty = v.eqDirty = v.playerControllerNeedSync = true;
+        auto& mix = SyncHelper::instance().mix;
+        mix.dirty |= mix.prepareId != 0;
+        resendLayers = true;
+    }
+
     // Logging follows the master even when playback synchronization is disabled.
     const bool generalLoggingEnabled = SyncHelper::instance().variables.generalLoggingEnabled.load();
     serializeObject(data, generalLoggingEnabled);
@@ -424,6 +489,7 @@ static std::vector<std::byte> encode() {
     if (mpvConfFolderNeedSync) {
         serializeObject(data, SyncHelper::instance().configuration.mpvConfFolder);
         mpvConfFolderNeedSync = false;
+        mpvConfFolderSent = true;
     }
 
     // Sync test pattern, independent of playback synchronization: the mode and, while it is
@@ -645,10 +711,21 @@ static std::vector<std::byte> encode() {
             serializeObject(data, -1);
         }
 
+        cplay::sync::ShowFiles showFiles;
+        if (resendState) {
+            const auto& v = SyncHelper::instance().variables;
+            showFiles = { v.loadFileId, v.loadedFile, v.nodeMediaMap, v.overlayFile, v.bgImageFile, v.fgImageFile,
+                          v.multiVideoEnabled, v.multiVideoConfig, v.noSignalImageCapture,
+                          v.noSignalImageDirectShow };
+        }
+        cplay::sync::writeShowFiles(data, nodeRejoins.waiting(), showFiles);
+        nodeRejoins.sent();
+        cplay::sync::writeLeads(data, nodeLeads.latest(steadySeconds()));
+
         // Subtitle sync
         if (SyncHelper::instance().variables.subtitleText) {
             serializeObject(data, true);
-            if (SyncHelper::instance().variables.subtitleText->needSync()) {
+            if (resendState || SyncHelper::instance().variables.subtitleText->needSync()) {
                 serializeObject(data, true); // Full sync
                 SyncHelper::instance().variables.subtitleText->consumeSyncRequest();
                 SyncHelper::instance().variables.subtitleText->encodeFull(data);
@@ -695,6 +772,8 @@ static std::vector<std::byte> encode() {
             // Freeze membership before writing the count. Rechecking syncToNodes()
             // in the encode loop could send a different number of packets.
             std::vector<std::shared_ptr<BaseLayer>> layersToSync = layersForNodes(slidesSnapshot, masterSlidePtr);
+            const bool resend = std::exchange(resendLayers, false);
+            needLayerSync |= resend;
             for (const auto& layer : layersToSync)
                 needLayerSync |= layer->needSync();
 
@@ -704,7 +783,7 @@ static std::vector<std::byte> encode() {
             std::vector<std::byte> payload;
             for (const auto& layer : layersToSync) {
                 serializeObject(data, layer->identifier());
-                const bool full = needLayerSync && layer->needSync();
+                const bool full = needLayerSync && (resend || layer->needSync());
                 if (needLayerSync) {
                     serializeObject(data, full);
                     serializeObject(data, layer->syncTypeForNodes());
@@ -763,6 +842,38 @@ static void applyMasterMpvConfFolder(const std::string &folder) {
     }
     Log::Info(std::format("Using mpv configuration '{}' from master", folder));
     SyncHelper::instance().setMpvConfFolder(folder);
+}
+
+// Node: opens the files of the show this node joined while it was running.
+static void applyShowFiles(const cplay::sync::ShowFiles& files) {
+    Log::Info("Joined a running show");
+    auto& v = SyncHelper::instance().variables;
+    v.loadFileId = files.loadFileId;
+    v.loadedFile = files.loadedFile;
+    v.nodeMediaMap = files.nodeMediaMap;
+    v.loadFile = !files.loadedFile.empty();
+    v.overlayFile = files.overlayFile;
+    v.overlayFileDirty = !files.overlayFile.empty();
+    v.bgImageFile = files.bgImageFile;
+    v.bgImageFileDirty = !files.bgImageFile.empty();
+    v.fgImageFile = files.fgImageFile;
+    v.fgImageFileDirty = !files.fgImageFile.empty();
+#ifdef MULTI_VIDEO_LAYER
+    v.multiVideoEnabled = files.multiVideoEnabled;
+    v.multiVideoConfig = files.multiVideoConfig;
+    v.multiVideoConfigDirty = files.multiVideoEnabled;
+#endif
+#ifdef CAPTURE_SUPPORT
+    v.noSignalImageCapture = files.noSignalImageCapture;
+    BaseLayer::setNoSignalImageFile(BaseLayer::CAPTURE, v.noSignalImageCapture);
+#endif
+#ifdef DIRECTSHOW_SUPPORT
+    v.noSignalImageDirectShow = files.noSignalImageDirectShow;
+    BaseLayer::setNoSignalImageFile(BaseLayer::DIRECTSHOW, v.noSignalImageDirectShow);
+#endif
+    if (mainVideoLayer && (v.loadFile || files.multiVideoEnabled))
+        mainVideoLayer->catchUpAfterLoad();
+    joinedRunningShow = true;
 }
 
 // SGCT invokes decode in receive order on the render thread. Continuous
@@ -1053,6 +1164,36 @@ static void decode(const std::vector<std::byte> &data) {
             deserializeObject(data, pos, SyncHelper::instance().variables.noSignalImageDirectShow);
             BaseLayer::setNoSignalImageFile(BaseLayer::DIRECTSHOW, SyncHelper::instance().variables.noSignalImageDirectShow);
 #endif
+        }
+
+        // The files of the show, for nodes that joined it while it was running
+        std::vector<int> joinedPorts;
+        cplay::sync::ShowFiles showFiles;
+        if (!cplay::sync::readShowFiles(data, pos, joinedPorts, showFiles)) {
+            Log::Error("Decode: incomplete show files");
+            return;
+        }
+        // Once: a node can be listed again when its second connection is established.
+        static bool showFilesApplied = false;
+        if (std::ranges::find(joinedPorts, ClusterManager::instance().thisNode().syncPort()) != joinedPorts.end()) {
+            if (!std::exchange(showFilesApplied, true))
+                applyShowFiles(showFiles);
+        } else if (!joinedPorts.empty()) {
+            reportLeadsUntil = std::chrono::steady_clock::now() + std::chrono::seconds(15);
+        }
+
+        cplay::sync::Leads leads;
+        if (!cplay::sync::readLeads(data, pos, leads)) {
+            Log::Error("Decode: incomplete node leads");
+            return;
+        }
+        for (const auto& [id, lead] : leads) {
+            if (id == 0 && mainVideoLayer)
+                mainVideoLayer->setNodesLead(lead);
+            for (const auto& layer : secondaryLayers) {
+                if (id != 0 && layer && layer->identifier() == id)
+                    layer->setNodesLead(lead);
+            }
         }
 
         // Subtitle sync
@@ -1470,6 +1611,7 @@ static bool updateMasterNdiLayer(const glm::vec3 &rotXYZ, const glm::vec3 &trans
 // A replacement list controls membership and order, even when it is empty.
 static void applyLayerFrame(const cplay::sync::LayerFrame& frame) {
     preLoadLayers = frame.preLoad;
+    const bool joined = frame.replacesList && std::exchange(joinedRunningShow, false);
     std::vector<std::shared_ptr<BaseLayer>> next;
     if (frame.replacesList)
         next.reserve(frame.packets.size());
@@ -1510,11 +1652,50 @@ static void applyLayerFrame(const cplay::sync::LayerFrame& frame) {
             Log::Warning("Decode: layer payload overrun for layer " + std::to_string(packet.id));
             continue;
         }
+        if (joined && layer->shouldUpdate())
+            layer->catchUpAfterLoad();
         if (frame.replacesList && !alreadyListed)
             next.push_back(std::move(layer));
     }
     if (frame.replacesList)
         secondaryLayers = std::move(next);
+}
+
+// Node: tells the master how far the layers are ahead of it, for a node that just joined.
+static void reportLeads() {
+    static std::map<uint32_t, std::vector<double>> samples;
+    static std::chrono::steady_clock::time_point lastReport{};
+    const auto now = std::chrono::steady_clock::now();
+    if (now > reportLeadsUntil) {
+        samples.clear();
+        return;
+    }
+    const auto measure = [](uint32_t id, BaseLayer& layer) {
+        if (const auto lead = layer.leadOverMaster())
+            samples[id].push_back(*lead);
+    };
+    if (mainVideoLayer)
+        measure(0, *mainVideoLayer);
+    for (const auto& layer : secondaryLayers) {
+        if (layer && layer->shouldUpdate())
+            measure(layer->identifier(), *layer);
+    }
+    if (now - lastReport < std::chrono::milliseconds(200))
+        return;
+    lastReport = now;
+    cplay::sync::Leads leads;
+    for (auto& [id, values] : samples)
+        leads[id] = cplay::sync::median(std::move(values));
+    samples.clear();
+    if (leads.empty())
+        return;
+    static int packageCounter = 0;
+    try {
+        NetworkManager::instance().transferData(
+            cplay::sync::leadPacket(ClusterManager::instance().thisNodeId(), leads), packageCounter++);
+    } catch (...) {
+        // The connection to the master is down; this node closes or reconnects.
+    }
 }
 
 static void postSyncPreDraw() {
@@ -1596,14 +1777,16 @@ static void postSyncPreDraw() {
             SyncHelper::instance().variables.takeScreenshot = false;
         }
 
+        for (auto& layer : secondaryLayers) {
+            // Every frame: the size of the plane can depend on that of the media, and a node that
+            // joins during the show gets the layer, once, before it has opened the media.
+            if (layer && layer->gridMode() == BaseLayer::GridMode::Plane)
+                layer->updatePlane();
+        }
         if (listChanged) {
             for (auto& layer : secondaryLayers) {
-                if (layer && layer->needSync()) {
-                    if (layer->gridMode() == BaseLayer::GridMode::Plane) {
-                        layer->updatePlane();
-                    }
+                if (layer && layer->needSync())
                     layer->consumeSyncRequest();
-                }
             }
 #ifdef CAPTURE_LAYER
             CaptureLayer::processPendingGLCleanup();
@@ -1966,6 +2149,7 @@ static void postSyncPreDraw() {
         mainVideoLayer->setTimePosition(
             SyncHelper::instance().variables.timePosition,
             std::exchange(SyncHelper::instance().variables.timeDirty, false));
+        reportLeads();
         if (std::exchange(SyncHelper::instance().variables.loopTimeDirty, false)) {
             mainVideoLayer->setLoopTime(
                 SyncHelper::instance().variables.loopTimeA,
@@ -2362,6 +2546,11 @@ static void dataTransferDecode(std::span<const std::byte> packet, int packageId,
         nodeaudio::ClusterClock::instance().onMasterClockPacket(masterNs, arrivalNs);
         return;
     }
+    int node = 0;
+    if (cplay::sync::Leads leads; cplay::sync::parseLeadPacket(packet, node, leads)) {
+        nodeLeads.set(node, std::move(leads), steadySeconds());
+        return;
+    }
 
     const void* data = packet.data();
     const int length = static_cast<int>(packet.size());
@@ -2383,6 +2572,8 @@ static void dataTransferDecode(std::span<const std::byte> packet, int packageId,
 }
 
 static void dataTransferStatus(bool connected, int clientIndex) {
+    if (connected)
+        nodeRejoins.dataConnected(clientIndex);
     if (NodeTelemetryManager::isReady())
         NodeTelemetryManager::instance().handleNodeStatus(connected, clientIndex);
     if (NodeLoaderVerifier::isReady())

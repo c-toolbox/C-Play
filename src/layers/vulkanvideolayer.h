@@ -81,6 +81,7 @@ public:
     void setTimePause(bool paused, bool updateTime = true) override;
     void setTimePosition(double timePos, bool updateTime = true) override;
     bool seekSettledAt(double target) override;
+    std::optional<double> leadOverMaster() override;
     void setLoopTime(double A, double B, bool enabled) override;
 
     unsigned int textureId() const override;

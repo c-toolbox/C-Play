@@ -364,6 +364,13 @@ void TextLayer::setFitToTexture(bool fit) {
     }
 }
 
+void TextLayer::encodeTypeCore(std::vector<std::byte>&) {
+    // Only part of a full packet, which can be the first one a node gets: encodeTypeAlways(),
+    // which follows, must include the text even when it has not changed.
+    std::lock_guard lock(m_textMutex);
+    m_textIsChanged = true;
+}
+
 void TextLayer::encodeTypeAlways(std::vector<std::byte>& data) {
     std::lock_guard lock(m_textMutex);
     sgct::serializeObject(data, m_textIsChanged);
