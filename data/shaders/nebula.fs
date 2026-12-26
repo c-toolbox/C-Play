@@ -11,8 +11,9 @@
         { "NAME": "amount", "LABEL": "Amount of gas", "TYPE": "float", "MIN": 0.0, "MAX": 1.0, "DEFAULT": 0.6 },
         { "NAME": "size", "LABEL": "Size of the clouds", "TYPE": "float", "MIN": 0.3, "MAX": 3.0, "DEFAULT": 1.0 },
         { "NAME": "change", "LABEL": "Speed of change", "TYPE": "float", "MIN": 0.0, "MAX": 3.0, "DEFAULT": 1.0 },
-        { "NAME": "rotationSpeed", "LABEL": "Rotation (degrees per second)", "TYPE": "float", "MIN": -5.0, "MAX": 5.0, "DEFAULT": 0.4 },
-        { "NAME": "starBrightness", "LABEL": "Star brightness", "TYPE": "float", "MIN": 0.0, "MAX": 3.0, "DEFAULT": 0.9 }
+        { "NAME": "turns", "LABEL": "Turns in a loop", "TYPE": "long", "MIN": -20, "MAX": 20, "DEFAULT": 1 },
+        { "NAME": "starBrightness", "LABEL": "Star brightness", "TYPE": "float", "MIN": 0.0, "MAX": 3.0, "DEFAULT": 0.9 },
+        { "NAME": "loopSeconds", "LABEL": "Loop (seconds)", "TYPE": "float", "MIN": 10.0, "MAX": 900.0, "DEFAULT": 480.0 }
     ]
 }*/
 
@@ -83,15 +84,21 @@ vec3 starLayer(vec3 d, float cells, float layer, float radius) {
     return magnitude * exp(-dot(toStar, toStar) / (size * size)) * mix(vec3(1.0, 0.82, 0.66), vec3(0.72, 0.84, 1.0), s.z);
 }
 
+// A way through the noise at about this speed per second, which ends where it began.
+vec2 circle(float speed) {
+    float angle = 2.0 * PI * fract(TIME / loopSeconds);
+    return speed * loopSeconds / (2.0 * PI) * vec2(sin(angle), 1.0 - cos(angle));
+}
+
 void main() {
     vec3 d = viewDirection();
-    float turn = radians(rotationSpeed) * TIME;
+    float turn = float(turns) * 2.0 * PI * fract(TIME / loopSeconds);
     d.xz = vec2(cos(turn) * d.x - sin(turn) * d.z, sin(turn) * d.x + cos(turn) * d.z);
 
-    float time = TIME * change * 0.02;
-    vec3 p = d * 1.7 / size + vec3(4.0, time, 9.0);
+    vec2 way = circle(change * 0.02);
+    vec3 p = d * 1.7 / size + vec3(4.0 + way.y, way.x, 9.0);
     // Clouds pushed around by other clouds make the long, folded wisps.
-    vec3 push = vec3(clouds(p + vec3(0.0, 0.0, time), 3), clouds(p + 5.2, 3), clouds(p + vec3(9.1, -time, 1.3), 3)) - 0.45;
+    vec3 push = vec3(clouds(p + vec3(way.y, 0.0, way.x), 3), clouds(p + 5.2, 3), clouds(p + vec3(9.1, -way.x, 1.3 + way.y), 3)) - 0.45;
     float gas = clouds(p + push * 3.2, 5);
     float wisps = clouds(p * 2.6 + push * 5.0 + 17.0, 4);
 

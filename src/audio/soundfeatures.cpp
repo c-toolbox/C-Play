@@ -155,6 +155,28 @@ SoundFrame SoundFeatures::finish(double seconds) {
     return frame;
 }
 
+SoundFrame SoundFrame::example(double seconds) {
+    SoundFrame frame;
+    const double beats = std::max(0.0, seconds) * 2.0;
+    const float t = static_cast<float>(std::fmod(std::max(0.0, seconds), 3600.0));
+    const float hit = std::exp(-4.f * static_cast<float>(beats - std::floor(beats)));
+    frame.beats = static_cast<uint32_t>(beats) + 1;
+    frame.bands[Beat] = hit;
+    frame.bands[Bass] = 0.2f + 0.7f * hit;
+    frame.bands[Mid] = 0.5f + 0.3f * std::sin(1.3f * t);
+    frame.bands[Treble] = 0.4f + 0.3f * std::sin(2.1f * t + 1.f);
+    frame.bands[Level] = 0.45f + 0.35f * hit;
+    for (int i = 0; i < Points; ++i) {
+        const float x = static_cast<float>(i) / Points;
+        const float wave = 0.5f * std::sin(25.f * x + 9.f * t) + 0.3f * std::sin(63.f * x - 5.f * t) + 0.2f * std::sin(141.f * x + 13.f * t);
+        frame.waveform[static_cast<size_t>(i)] = static_cast<uint8_t>(std::lround(128.f + 110.f * frame.bands[Level] * wave));
+        const float tones = 0.65f + 0.35f * std::sin(70.f * x + 2.f * t) * std::sin(23.f * x - 3.f * t);
+        const float loudness = (x < 0.05f ? frame.bands[Bass] : frame.bands[Mid]) * std::exp(-2.5f * x) * tones;
+        frame.spectrum[static_cast<size_t>(i)] = static_cast<uint8_t>(std::lround(255.f * std::clamp(loudness, 0.f, 1.f)));
+    }
+    return frame;
+}
+
 // A beat is a sudden rise in several bands at once, the low ones counting most, that stands out from
 // the rises of the last second.
 void SoundFeatures::findBeat(double seconds) {

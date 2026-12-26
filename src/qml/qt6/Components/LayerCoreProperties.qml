@@ -510,6 +510,26 @@ GridLayout {
             LocationSettings.save();
         }
     }
+    Loader {
+        id: shaderBrowserLoader
+
+        active: false
+        visible: false
+
+        sourceComponent: ShaderBrowser {
+            currentFile: fileForLayer.text
+            parentWindow: root.Window.window
+
+            onChosen: file => {
+                fileForLayer.text = CPlay.player.checkAndCorrectPath(file);
+                layerTitle.text = CPlay.player.returnFileBaseName(file);
+            }
+            onVisibleChanged: {
+                if (!visible)
+                    Qt.callLater(() => shaderBrowserLoader.active = false);
+            }
+        }
+    }
 
     Label {
         Layout.alignment: Qt.AlignRight
@@ -697,6 +717,22 @@ GridLayout {
                     fileToLoadAsMultiVideoLayerDialog.open();
                 else if (typeComboBoxItem.currentText === "Shader")
                     fileToLoadAsShaderLayerDialog.open();
+            }
+        }
+        Button {
+            focusPolicy: Qt.NoFocus
+            icon.height: 16
+            icon.name: "view-preview"
+            text: qsTr("Browse")
+            visible: typeComboBoxItem.currentText === "Shader"
+
+            onClicked: {
+                shaderBrowserLoader.active = true;
+                shaderBrowserLoader.item.requestActivate();
+            }
+
+            ToolTip {
+                text: qsTr("Choose a shader by what it looks like, from those that come with C-Play and your own")
             }
         }
     }

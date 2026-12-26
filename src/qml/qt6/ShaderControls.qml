@@ -11,6 +11,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Dialogs
 import QtQuick.Layouts
+import QtQuick.Window
 
 import org.kde.kirigami as Kirigami
 import org.ctoolbox.cplay
@@ -79,6 +80,23 @@ Rectangle {
         onAccepted: root.layerView.setLayerShaderInput(inputName, [selectedColor.r, selectedColor.g, selectedColor.b, selectedColor.a])
     }
 
+    Loader {
+        id: shaderBrowserLoader
+
+        active: false
+
+        sourceComponent: ShaderBrowser {
+            currentFile: root.layerView.layerFilePath
+            parentWindow: root.Window.window
+
+            onChosen: file => root.layerView.setLayerShaderFile(CPlay.player.checkAndCorrectPath(file))
+            onVisibleChanged: {
+                if (!visible)
+                    Qt.callLater(() => shaderBrowserLoader.active = false);
+            }
+        }
+    }
+
     // One number: a slider for quick changes and a field for exact ones.
     component NumberControl: RowLayout {
         id: numberControl
@@ -137,6 +155,21 @@ Rectangle {
                 textFormat: Text.PlainText
                 visible: text !== ""
                 wrapMode: Text.Wrap
+            }
+
+            Button {
+                Layout.fillWidth: true
+                focusPolicy: Qt.NoFocus
+                icon.name: "view-preview"
+                text: qsTr("Change Shader")
+
+                onClicked: {
+                    shaderBrowserLoader.active = true;
+                    shaderBrowserLoader.item.requestActivate();
+                }
+
+                ToolTip.visible: hovered
+                ToolTip.text: qsTr("Choose another shader for this layer by what it looks like. The parameters start from the values in its file.")
             }
 
             RowLayout {

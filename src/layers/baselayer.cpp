@@ -1159,7 +1159,7 @@ std::vector<std::shared_ptr<BaseLayer>>& BaseLayer::getSubLayers() const {
 void BaseLayer::encodeBaseCore(std::vector<std::byte>& data, bool includePath) const {
     sgct::serializeObject(data, m_hierachy);
     if (includePath)
-        sgct::serializeObject(data, m_filepath);
+        sgct::serializeObject(data, filepath());
     else
         sgct::serializeObject(data, std::string{});
     sgct::serializeObject(data, renderData.flipY);
@@ -1168,7 +1168,10 @@ void BaseLayer::encodeBaseCore(std::vector<std::byte>& data, bool includePath) c
 
 void BaseLayer::decodeBaseCore(const std::vector<std::byte>& data, unsigned int& pos) {
     sgct::deserializeObject(data, pos, m_hierachy);
-    sgct::deserializeObject(data, pos, m_filepath);
+    {
+        const std::lock_guard<std::mutex> lock(m_filepathMutex);
+        sgct::deserializeObject(data, pos, m_filepath);
+    }
     sgct::deserializeObject(data, pos, renderData.flipY);
     bool receiveOnNodesOnly = false;
     sgct::deserializeObject(data, pos, receiveOnNodesOnly);
@@ -1545,6 +1548,7 @@ void BaseLayer::setTitle(std::string t) {
 }
 
 std::string BaseLayer::filepath() const {
+    const std::lock_guard<std::mutex> lock(m_filepathMutex);
     return m_filepath;
 }
 
@@ -1558,7 +1562,10 @@ void BaseLayer::setFilePath(std::string p) {
         p.clear();
     else
         p = p.substr(first, p.find_last_not_of(kWhitespace) - first + 1);
-    m_filepath = p;
+    {
+        const std::lock_guard<std::mutex> lock(m_filepathMutex);
+        m_filepath = std::move(p);
+    }
     setNeedSync();
 }
 

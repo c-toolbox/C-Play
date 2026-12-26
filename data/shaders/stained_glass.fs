@@ -12,7 +12,8 @@
         { "NAME": "saturation", "LABEL": "Saturation", "TYPE": "float", "MIN": 0.0, "MAX": 1.0, "DEFAULT": 0.85 },
         { "NAME": "movement", "LABEL": "Movement of the pieces", "TYPE": "float", "MIN": 0.0, "MAX": 3.0, "DEFAULT": 0.6 },
         { "NAME": "lightSpeed", "LABEL": "Movement of the light", "TYPE": "float", "MIN": 0.0, "MAX": 3.0, "DEFAULT": 1.0 },
-        { "NAME": "brightness", "LABEL": "Brightness", "TYPE": "float", "MIN": 0.0, "MAX": 2.0, "DEFAULT": 1.0 }
+        { "NAME": "brightness", "LABEL": "Brightness", "TYPE": "float", "MIN": 0.0, "MAX": 2.0, "DEFAULT": 1.0 },
+        { "NAME": "loopSeconds", "LABEL": "Loop (seconds)", "TYPE": "float", "MIN": 10.0, "MAX": 900.0, "DEFAULT": 120.0 }
     ]
 }*/
 
@@ -53,14 +54,21 @@ vec3 hue(float h) {
 }
 
 // The middle of the piece in a cell of space. The dome cuts through the cells.
-vec3 middle(vec3 cell, float time) {
+vec3 middle(vec3 cell) {
     vec3 r = random3(cell + 31.0);
-    return 0.5 + 0.38 * sin(time * (0.5 + 0.6 * r.zxy) + r * 2.0 * PI);
+    // Each piece goes back and forth a whole number of times in a loop.
+    vec3 times = max(vec3(1.0), floor(movement * loopSeconds * (0.028 + 0.033 * r.zxy) + 0.5)) * sign(movement);
+    return 0.5 + 0.38 * sin((times * fract(TIME / loopSeconds) + r) * 2.0 * PI);
+}
+
+// A way through the noise at about this speed per second, which ends where it began.
+vec2 circle(float speed) {
+    float angle = 2.0 * PI * fract(TIME / loopSeconds);
+    return speed * loopSeconds / (2.0 * PI) * vec2(sin(angle), 1.0 - cos(angle));
 }
 
 void main() {
     vec3 d = viewDirection();
-    float time = TIME * movement * 0.35;
     vec3 p = d * pieces;
     vec3 cell = floor(p);
     vec3 f = p - cell;
@@ -73,7 +81,7 @@ void main() {
         for (int y = -1; y <= 1; ++y)
             for (int z = -1; z <= 1; ++z) {
                 vec3 o = vec3(float(x), float(y), float(z));
-                vec3 to = o + middle(cell + o, time) - f;
+                vec3 to = o + middle(cell + o) - f;
                 float far = dot(to, to);
                 if (far < best) {
                     best = far;
@@ -86,7 +94,7 @@ void main() {
         for (int y = -1; y <= 1; ++y)
             for (int z = -1; z <= 1; ++z) {
                 vec3 o = vec3(float(x), float(y), float(z));
-                vec3 between = o + middle(cell + o, time) - f - toBest;
+                vec3 between = o + middle(cell + o) - f - toBest;
                 float length2 = dot(between, between);
                 if (length2 < 0.0001)
                     continue;
@@ -102,7 +110,8 @@ void main() {
     vec3 tint = mix(vec3(1.0), hue(fract(colorShift + (r.x - 0.5) * colorRange)), saturation * (0.7 + 0.3 * r.y));
     // Unevenness in the glass.
     float glass = noise(d * 26.0 + r * 50.0) * 0.5 + noise(d * 61.0 + r * 90.0) * 0.25;
-    float light = noise(d * 1.5 + vec3(0.0, -TIME * lightSpeed * 0.07, TIME * lightSpeed * 0.05 + 6.0));
+    vec2 way = circle(lightSpeed);
+    float light = noise(d * 1.5 + vec3(way.y * 0.08, -way.x * 0.07, way.x * 0.05 + 6.0));
     light = 0.10 + 1.25 * smoothstep(0.25, 0.85, light);
     float degreesToLine = degrees(border);
     vec3 color = tint * light * (0.55 + 0.4 * r.z) * (0.78 + 0.5 * glass);

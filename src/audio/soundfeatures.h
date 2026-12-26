@@ -28,6 +28,9 @@ struct SoundFrame {
 
     SoundFrame() { waveform.fill(128); }
     bool operator==(const SoundFrame &) const = default;
+
+    // Made-up music with two beats per second, to show what follows the sound when none plays.
+    static SoundFrame example(double seconds);
 };
 
 // Finds them in the sound. Every few milliseconds, call add() with the latest samples of each source

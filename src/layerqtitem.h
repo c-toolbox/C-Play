@@ -542,6 +542,8 @@ public:
     Q_INVOKABLE void resetLayerShaderInputs();
     Q_INVOKABLE void restartLayerShader();
     Q_INVOKABLE void reloadLayerShader();
+    // Another shader for the layer, with the parameters of its file.
+    Q_INVOKABLE void setLayerShaderFile(const QString &file);
     Q_INVOKABLE void defaultLayerShaderSize();
     QSize layerShaderSize() const;
     void setLayerShaderSize(QSize size);

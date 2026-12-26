@@ -851,6 +851,8 @@ protected:
     LayerType m_type;
     LayerHierarchy m_hierachy;
     std::string m_title;
+    // The path can change (GUI thread) while the layer is encoded for the nodes.
+    mutable std::mutex m_filepathMutex;
     std::string m_filepath;
     int m_volume;
     float m_volumeScaling;

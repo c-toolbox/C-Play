@@ -232,8 +232,8 @@ void ShaderLayer::Clock::setPaused(bool paused) {
     m_paused = paused;
 }
 
-void ShaderLayer::Clock::restart() {
-    m_base = 0.0;
+void ShaderLayer::Clock::set(double seconds) {
+    m_base = seconds;
     m_since = std::chrono::steady_clock::now();
 }
 
@@ -344,6 +344,17 @@ void ShaderLayer::reloadFile() {
     watchFile();
 }
 
+void ShaderLayer::useFile(const std::string &path) {
+    setFilePath(path);
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_changedValues.clear();
+        m_soundLinks.clear();
+        m_events.clear();
+    }
+    reloadFile();
+}
+
 void ShaderLayer::readFile(bool force) {
     QFile file(QString::fromStdString(filepath()));
     if (!file.open(QIODevice::ReadOnly)) {
@@ -412,6 +423,11 @@ QString ShaderLayer::description() const {
     if (!m_shader->credit.empty())
         text += (text.isEmpty() ? QString() : QStringLiteral("\n")) + QString::fromStdString(m_shader->credit);
     return text;
+}
+
+bool ShaderLayer::suitsDome() const {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    return m_shader && m_shader->usesDirection;
 }
 
 // ---- Settings --------------------------------------------------------------
@@ -500,10 +516,15 @@ void ShaderLayer::restartTime() {
 }
 
 void ShaderLayer::restartTimeLocked() {
-    m_clock.restart();
+    m_clock.set(0.0);
     // The times of the triggers are on the clock that just started over.
     for (auto &[name, event] : m_events)
         event[1] = -1.f;
+}
+
+void ShaderLayer::setTime(double seconds) {
+    std::lock_guard<std::mutex> lock(m_mutex);
+    m_clock.set(seconds);
 }
 
 double ShaderLayer::shaderTime() const {
@@ -775,6 +796,8 @@ bool ShaderLayer::followsSoundLocked() const {
 SoundFrame ShaderLayer::soundLocked() {
     if (!isMaster())
         return m_syncedSound;
+    if (m_exampleSound)
+        return SoundFrame::example(m_clock.now());
     if (alpha() <= 0.f || !followsSoundLocked())
         return {};
 
@@ -1225,7 +1248,7 @@ void ShaderLayer::draw(const Mapping &mapping, glm::ivec2 position, glm::ivec2 s
 
     glViewport(position.x, position.y, size.x, size.y);
     glUseProgram(m_program.id);
-    glUniform1f(m_program.time, static_cast<float>(m_frameTime));
+    glUniform1f(m_program.time, static_cast<float>(m_program.shader->loopedTime(m_frameTime, m_frame.values)));
     glUniform1f(m_program.timeDelta, m_frameStep);
     glUniform1i(m_program.frameIndex, static_cast<GLint>(std::fmod(m_frameTime * 60.0, 2147483647.0)));
     glUniform2f(m_program.renderSize, pictureSize.x, pictureSize.y);

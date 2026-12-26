@@ -12,9 +12,12 @@
         { "NAME": "glowStrength", "LABEL": "Glow strength", "TYPE": "float", "MIN": 0.0, "MAX": 2.0, "DEFAULT": 0.8 },
         { "NAME": "glowDirection", "LABEL": "Glow direction (degrees, 0 is the front)", "TYPE": "float", "MIN": -180.0, "MAX": 180.0, "DEFAULT": 0.0 },
         { "NAME": "glowSize", "LABEL": "Glow size", "TYPE": "float", "MIN": 0.1, "MAX": 2.0, "DEFAULT": 0.7 },
-        { "NAME": "breathing", "LABEL": "Slow change", "TYPE": "float", "MIN": 0.0, "MAX": 1.0, "DEFAULT": 0.2 }
+        { "NAME": "breathing", "LABEL": "Slow change", "TYPE": "float", "MIN": 0.0, "MAX": 1.0, "DEFAULT": 0.2 },
+        { "NAME": "loopSeconds", "LABEL": "Loop (seconds)", "TYPE": "float", "MIN": 10.0, "MAX": 900.0, "DEFAULT": 20.0 }
     ]
 }*/
+
+const float PI = 3.14159265;
 
 vec3 viewDirection() {
 #ifdef CPLAY
@@ -39,7 +42,7 @@ void main() {
     float azimuth = radians(glowDirection);
     vec2 ahead = vec2(sin(azimuth), -cos(azimuth));
     float side = length(d.xz) > 0.0 ? dot(normalize(d.xz), ahead) : 0.0;
-    float change = 1.0 + breathing * 0.4 * sin(TIME * 0.35);
+    float change = 1.0 + breathing * 0.4 * sin(2.0 * PI * fract(TIME / loopSeconds));
     float size = glowSize * change;
     float glow = exp(-height * height / (0.12 * size * size)) * exp((side - 1.0) / (0.6 * size * size));
     color += glowColor.rgb * glow * glowStrength * change;

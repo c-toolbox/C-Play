@@ -12,9 +12,12 @@
         { "NAME": "ringWidth", "LABEL": "Ring width (degrees)", "TYPE": "float", "MIN": 0.2, "MAX": 10.0, "DEFAULT": 1.5 },
         { "NAME": "center", "LABEL": "Center: azimuth and elevation (degrees)", "TYPE": "point2D", "MIN": [-180.0, -90.0], "MAX": [180.0, 90.0], "DEFAULT": [0.0, 30.0] },
         { "NAME": "ringColor", "LABEL": "Rings", "TYPE": "color", "DEFAULT": [0.2, 0.55, 1.0, 1.0] },
-        { "NAME": "rippleColor", "LABEL": "Ripple color", "TYPE": "color", "DEFAULT": [1.0, 0.85, 0.5, 1.0] }
+        { "NAME": "rippleColor", "LABEL": "Ripple color", "TYPE": "color", "DEFAULT": [1.0, 0.85, 0.5, 1.0] },
+        { "NAME": "loopSeconds", "LABEL": "Loop (seconds)", "TYPE": "float", "MIN": 10.0, "MAX": 900.0, "DEFAULT": 18.0 }
     ]
 }*/
+
+const float PI = 3.14159265;
 
 vec3 viewDirection() {
 #ifdef CPLAY
@@ -37,7 +40,9 @@ void main() {
 
     float rings = 0.0;
     if (continuous) {
-        float offset = mod(away - ringSpeed * TIME, spacing);
+        // A whole number of rings in a loop.
+        float passing = sign(ringSpeed) * max(1.0, floor(abs(ringSpeed) * loopSeconds / spacing + 0.5));
+        float offset = mod(away - passing * spacing * fract(TIME / loopSeconds), spacing);
         rings = ring(min(offset, spacing - offset), ringWidth) * exp(-away / 90.0);
     }
 

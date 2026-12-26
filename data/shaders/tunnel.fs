@@ -6,13 +6,14 @@
     "INPUTS": [
         { "NAME": "travelSpeed", "LABEL": "Speed", "TYPE": "float", "MIN": -3.0, "MAX": 3.0, "DEFAULT": 0.6 },
         { "NAME": "twist", "LABEL": "Twist", "TYPE": "float", "MIN": -2.0, "MAX": 2.0, "DEFAULT": 0.5 },
-        { "NAME": "turn", "LABEL": "Rotation (degrees per second)", "TYPE": "float", "MIN": -20.0, "MAX": 20.0, "DEFAULT": 2.0 },
+        { "NAME": "turns", "LABEL": "Turns in a loop", "TYPE": "long", "MIN": -20, "MAX": 20, "DEFAULT": 1 },
         { "NAME": "end", "LABEL": "End of the tunnel: azimuth and elevation (degrees)", "TYPE": "point2D", "MIN": [-180.0, -90.0], "MAX": [180.0, 90.0], "DEFAULT": [0.0, 60.0] },
         { "NAME": "rings", "LABEL": "Rings", "TYPE": "float", "MIN": 0.0, "MAX": 1.0, "DEFAULT": 0.35 },
         { "NAME": "wallColor", "LABEL": "Wall", "TYPE": "color", "DEFAULT": [0.12, 0.25, 0.85, 1.0] },
         { "NAME": "glowColor", "LABEL": "Glow", "TYPE": "color", "DEFAULT": [0.85, 0.3, 0.9, 1.0] },
         { "NAME": "endColor", "LABEL": "Light at the end", "TYPE": "color", "DEFAULT": [0.8, 0.92, 1.0, 1.0] },
-        { "NAME": "brightness", "LABEL": "Brightness", "TYPE": "float", "MIN": 0.0, "MAX": 3.0, "DEFAULT": 1.0 }
+        { "NAME": "brightness", "LABEL": "Brightness", "TYPE": "float", "MIN": 0.0, "MAX": 3.0, "DEFAULT": 1.0 },
+        { "NAME": "loopSeconds", "LABEL": "Loop (seconds)", "TYPE": "float", "MIN": 10.0, "MAX": 900.0, "DEFAULT": 180.0 }
     ]
 }*/
 
@@ -39,13 +40,29 @@ float random(vec3 p) {
     return fract((q.x + q.y) * q.z * 3.17);
 }
 
-float noise(vec3 p) {
+// The number of a cell when the same cells come again after count of them. Halfway into the cell,
+// as the graphics card may round mod(count, count) to count.
+float again(float cell, float count) {
+    return floor(mod(floor(cell) + 0.5, count));
+}
+
+// The same grid of noise again after a number of cells along z.
+float noise(vec3 p, float cells) {
     vec3 i = floor(p);
     vec3 f = fract(p);
     f = f * f * (3.0 - 2.0 * f);
+    vec3 a = vec3(i.xy, again(i.z, cells));
+    vec3 b = vec3(i.xy, again(i.z + 1.0, cells));
     vec2 o = vec2(0.0, 1.0);
-    return mix(mix(mix(random(i), random(i + o.yxx), f.x), mix(random(i + o.xyx), random(i + o.yyx), f.x), f.y),
-               mix(mix(random(i + o.xxy), random(i + o.yxy), f.x), mix(random(i + o.xyy), random(i + o.yyy), f.x), f.y), f.z);
+    return mix(mix(mix(random(a), random(a + o.yxx), f.x), mix(random(a + o.xyx), random(a + o.yyx), f.x), f.y),
+               mix(mix(random(b), random(b + o.yxx), f.x), mix(random(b + o.xyx), random(b + o.yyx), f.x), f.y), f.z);
+}
+
+// Noise in the wall: around the tunnel, and along it. The way in a loop is a whole number of cells.
+float wall(vec2 around, float z, float scale, float offset) {
+    float way = abs(travelSpeed) * loopSeconds;
+    float cells = way > 0.0 ? max(3.0, floor(scale * way + 0.5)) : 4096.0;
+    return noise(vec3(around, z * (way > 0.0 ? cells / way : scale) + offset), cells);
 }
 
 void main() {
@@ -59,30 +76,33 @@ void main() {
 
     // How far along the wall this direction hits it, in units of the radius of the tunnel.
     float along = c / s;
-    float travelled = TIME * travelSpeed;
+    float phase = fract(TIME / loopSeconds);
+    float travelled = travelSpeed * loopSeconds * phase;
     // Far away the wall is squeezed together: use fewer details there.
     float far = max(abs(along), 0.0);
     float z = along + travelled;
-    float a = angle + radians(turn) * TIME + twist * along * 0.5;
+    float a = angle + float(turns) * 2.0 * PI * phase + twist * along * 0.5;
     // A circle through the noise instead of an angle, so that it closes without a seam.
     vec2 around = vec2(cos(a), sin(a));
 
-    vec3 p = vec3(around * 1.5, z * 0.8);
-    float push = noise(p + 7.0) - 0.5;
-    float broad = noise(vec3(around * 1.6 + push, z * 0.55 + push * 1.5));
-    float fine = noise(vec3(around * 4.2 + push * 2.0, z * 1.5)) * 0.6 + noise(vec3(around * 9.0, z * 3.1 + push * 3.0)) * 0.4;
+    float push = wall(around * 1.5 + 7.0, z, 0.8, 0.0) - 0.5;
+    float broad = wall(around * 1.6 + push, z, 0.55, push * 1.5);
+    float fine = wall(around * 4.2 + push * 2.0, z, 1.5, 0.0) * 0.6 + wall(around * 9.0, z, 3.1, push * 3.0) * 0.4;
     float detail = exp(-far * 0.16);
     fine = mix(0.5, fine, detail);
 
     // Long bright strands in the wall.
-    float strand = 1.0 - abs(noise(vec3(around * 3.0 + push * 1.3, z * 0.35 + 5.0)) * 2.0 - 1.0);
+    float strand = 1.0 - abs(wall(around * 3.0 + push * 1.3 + 5.0, z, 0.35, 0.0) * 2.0 - 1.0);
     strand = pow(strand, 9.0) * detail;
 
     vec3 color = wallColor.rgb * (0.10 + 0.9 * broad * fine * 1.6);
     color = mix(color, glowColor.rgb, smoothstep(0.55, 0.85, broad) * 0.55 * fine);
     color += mix(glowColor.rgb, vec3(1.0), 0.35) * strand * 0.75;
 
-    float ring = abs(fract(z * 0.5) - 0.5) * 2.0; // 1 on a ring
+    // Two units between the rings, or close to it, so that a whole number of them pass by in a loop.
+    float way = abs(travelSpeed) * loopSeconds;
+    float spacing = way > 0.0 ? way / max(1.0, floor(way * 0.5 + 0.5)) : 2.0;
+    float ring = abs(fract(z / spacing) - 0.5) * 2.0; // 1 on a ring
     float sharp = clamp(3.0 * (1.0 + along * along) / RENDERSIZE.y, 0.0, 1.0);
     color += endColor.rgb * smoothstep(0.93 - sharp, 1.0, ring) * rings * exp(-far * 0.28) * 0.8;
 

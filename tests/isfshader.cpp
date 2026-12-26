@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "utils/isfshader.h"
+#include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -46,6 +47,14 @@ int lineOf(const std::string &fragment, const std::string &text) {
     for (size_t i = start; i < pos; ++i)
         line += fragment[i] == '\n';
     return line;
+}
+
+void testCategories() {
+    const auto shader = parsed("/*{ \"CATEGORIES\": [\"Generator\", 3, \"\", \"Space\"] }*/\nvoid main() { gl_FragColor = vec4(cplay_direction, 1.0); }");
+    check(shader->categories == std::vector<std::string>{"Generator", "Space"}, "categories");
+    check(shader->usesDirection, "drawn from the direction");
+    const auto flat = parsed("/*{ \"CATEGORIES\": \"Space\" }*/\n// cplay_direction\nvoid main() { gl_FragColor = vec4(isf_FragNormCoord, 0.0, 1.0); }");
+    check(flat->categories.empty() && !flat->usesDirection, "a flat picture");
 }
 
 void testInputs() {
@@ -168,6 +177,18 @@ void testSound() {
     check(!parsed("void main() { gl_FragColor = vec4(1.0); } // cplay_beat")->usesSound(), "a comment about the beat");
 }
 
+void testLoop() {
+    const auto shader = parsed(withInputs("{ \"NAME\": \"a\", \"TYPE\": \"float\" }, { \"NAME\": \"loopSeconds\", \"TYPE\": \"float\", \"MIN\": 10, \"MAX\": 900, \"DEFAULT\": 60 }"));
+    const auto value = [](float x) { return std::vector<Value>{Value{}, Value{x}}; };
+    check(shader->loop() == 60.f, "length of the loop");
+    check(shader->loopedTime(59.5, value(60.f)) == 59.5 && shader->loopedTime(60.0, value(60.f)) == 0.0, "time in the first loop");
+    // A week later it is still exact to far less than a frame.
+    check(std::abs(shader->loopedTime(7 * 86400.0 + 12.345, value(60.f)) - 12.345) < 1e-6, "time after a week");
+    check(shader->loopedTime(75.0, value(0.f)) == 75.0 && shader->loopedTime(75.0, {}) == 75.0, "no length");
+    const auto endless = parsed(withInputs("{ \"NAME\": \"loopSeconds\", \"TYPE\": \"long\", \"DEFAULT\": 5 }"));
+    check(endless->loop() == 0.f && endless->loopedTime(75.0, {Value{5.f}}) == 75.0, "not a length");
+}
+
 void testUnsupported() {
     checkError("", "empty");
     checkError("/*{ \"INPUTS\": [ }*/ void main() {}", "not valid JSON");
@@ -201,6 +222,7 @@ void testErrors() {
 // they have no seams on a dome. The name says what a shader is for.
 void testLibrary(const std::filesystem::path &folder) {
     int count = 0;
+    int loops = 0;
     for (const auto &entry : std::filesystem::directory_iterator(folder)) {
         if (entry.path().extension() != ".fs")
             continue;
@@ -214,7 +236,15 @@ void testLibrary(const std::filesystem::path &folder) {
         check(result.shader->image.empty() != name.starts_with("effect_"), name + ": is or is not an effect");
         check(contains(source, "#ifdef CPLAY") && contains(source, "cplay_direction"), name + ": not drawn from the direction");
         check(result.shader->usesSound() || !name.starts_with("sound_"), name + ": does not use the sound");
+        check(result.shader->usesDirection && !result.shader->categories.empty(), name + ": no categories, or not for a dome");
+        check(std::filesystem::exists(folder / "previews" / (entry.path().stem().string() + ".jpg")), name + ": no picture in previews");
         check(!result.shader->inputs.empty(), name + ": no parameters");
+        // What moves by itself repeats without a seam. Tools stand still or step on, and effects and
+        // sound follow something that has a time of its own.
+        const auto isTool = [](const std::string &category) { return category == "Test pattern" || category == "Overlay"; };
+        const bool moves = result.shader->image.empty() && !result.shader->usesSound() && std::ranges::none_of(result.shader->categories, isTool);
+        check((result.shader->loop() > 0.f) == moves, name + ": should " + (moves ? "" : "not ") + "have a loop");
+        loops += result.shader->loop() > 0.f;
         for (const Input &input : result.shader->inputs) {
             check(input.label != input.name, name + ": no label for " + input.name);
             check(input.clamped(input.defaultValue) == input.defaultValue, name + ": default out of range for " + input.name);
@@ -222,17 +252,21 @@ void testLibrary(const std::filesystem::path &folder) {
         }
     }
     check(count > 0, "no shaders in " + folder.string());
-    std::cout << count << " shaders in the library\n";
+    for (const auto &entry : std::filesystem::directory_iterator(folder / "previews"))
+        check(std::filesystem::exists(folder / (entry.path().stem().string() + ".fs")), "a picture without a shader: " + entry.path().string());
+    std::cout << count << " shaders in the library, " << loops << " of them loop\n";
 }
 } // namespace
 
 int main(int argc, char **argv) {
     try {
+        testCategories();
         testInputs();
         testInputDefaults();
         testSource();
         testPicture();
         testSound();
+        testLoop();
         testUnsupported();
         testErrors();
         if (argc > 1)

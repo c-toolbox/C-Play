@@ -359,6 +359,8 @@ void buildFragment(std::string_view source, Shader &shader) {
                 token.text.insert(0, "cplay_sound_");
         } else if (token.text == "cplay_sound" || token.text == "cplay_beat") {
             shader.readsLevels = true;
+        } else if (token.text == "cplay_direction" || token.text == "cplay_directionAt" || token.text == "cplay_uvAt") {
+            shader.usesDirection = true;
         } else if (token.text == "main") {
             const size_t next = nextToken(tokens, i);
             if (next < tokens.size() && tokens[next].text == "(") {
@@ -603,6 +605,12 @@ void readHeader(std::string_view header, Shader &shader) {
 
     shader.description = text(root, "DESCRIPTION");
     shader.credit = text(root, "CREDIT");
+    if (const auto categories = root.find("CATEGORIES"); categories != root.end() && categories->is_array()) {
+        for (const json &category : *categories) {
+            if (category.is_string() && !category.get_ref<const std::string &>().empty())
+                shader.categories.push_back(category.get<std::string>());
+        }
+    }
 
     const auto filled = [&](const char *key) {
         const auto it = root.find(key);
@@ -690,6 +698,19 @@ Value Input::clamped(Value value) const {
 const Input *Shader::input(std::string_view name) const {
     const auto it = std::ranges::find(inputs, name, &Input::name);
     return it == inputs.end() ? nullptr : &*it;
+}
+
+float Shader::loop() const {
+    const Input *loop = input(LoopInput);
+    return loop && loop->type == InputType::Float ? std::max(loop->defaultValue[0], 0.f) : 0.f;
+}
+
+double Shader::loopedTime(double seconds, const std::vector<Value> &values) const {
+    const Input *loop = input(LoopInput);
+    const size_t index = loop ? static_cast<size_t>(loop - inputs.data()) : values.size();
+    if (index >= values.size() || loop->type != InputType::Float || !(values[index][0] > 0.f))
+        return seconds;
+    return std::fmod(seconds, static_cast<double>(values[index][0]));
 }
 
 ParseResult parse(std::string_view source) {

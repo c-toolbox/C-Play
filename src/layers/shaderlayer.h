@@ -63,9 +63,13 @@ public:
 
     // Master, GUI thread: reads the file again, also when it has not changed.
     void reloadFile();
+    // Takes over another file, with the values in it and nothing that follows the sound.
+    void useFile(const std::string &path);
     // Changes when the shader does, and with it the parameters.
     uint64_t shaderRevision() const;
     QString description() const;
+    // Draws from the direction of a pixel, see isf::Shader::usesDirection.
+    bool suitsDome() const;
 
     // The texture size that suits a grid mode: square for a dome, 2:1 for a sphere.
     static void defaultTextureSize(int gridMode, int &width, int &height);
@@ -86,6 +90,7 @@ public:
     void setTimePaused(bool paused);
     void restartTime();
     double shaderTime() const;
+    void setTime(double seconds);
 
     // The parameters of the shader for the user interface: name, label, type, range and choices.
     QVariantList inputDefinitions() const;
@@ -128,6 +133,8 @@ public:
     void setSoundLinksFromJson(const QJsonObject &links);
     // The shader or one of its parameters does.
     bool followsSound() const;
+    // For a preview: follows SoundFrame::example() instead of what the master plays.
+    void useExampleSound() { m_exampleSound = true; }
     // As an effect: one of its layers is shown with it now. Any thread.
     bool effectShown() const { return m_effect && m_previewTexture != 0; }
 
@@ -149,7 +156,7 @@ private:
         double now() const;
         void setSpeed(double speed);
         void setPaused(bool paused);
-        void restart();
+        void set(double seconds);
         double speed() const { return m_speed; }
         bool paused() const { return m_paused; }
 
@@ -270,6 +277,7 @@ private:
     bool m_restartWhenShown = true;
     std::map<std::string, SoundLink> m_soundLinks;
     uint32_t m_beats = 0; // seen so far
+    std::atomic_bool m_exampleSound{false};
     std::chrono::steady_clock::time_point m_beatsTime;
     bool m_usedAsEffect = false;
     std::vector<std::string> m_targets;

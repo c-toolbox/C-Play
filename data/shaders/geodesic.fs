@@ -12,8 +12,9 @@
         { "NAME": "accentColor", "LABEL": "Single triangles", "TYPE": "color", "DEFAULT": [1.0, 0.35, 0.6, 1.0] },
         { "NAME": "lights", "LABEL": "Single triangles that light up", "TYPE": "float", "MIN": 0.0, "MAX": 1.0, "DEFAULT": 0.25 },
         { "NAME": "movement", "LABEL": "Movement", "TYPE": "float", "MIN": 0.0, "MAX": 3.0, "DEFAULT": 1.0 },
-        { "NAME": "turn", "LABEL": "Rotation (degrees per second)", "TYPE": "float", "MIN": -20.0, "MAX": 20.0, "DEFAULT": 1.0 },
-        { "NAME": "transparent", "LABEL": "Transparent background", "TYPE": "bool", "DEFAULT": false }
+        { "NAME": "turns", "LABEL": "Turns in a loop", "TYPE": "long", "MIN": -20, "MAX": 20, "DEFAULT": 1 },
+        { "NAME": "transparent", "LABEL": "Transparent background", "TYPE": "bool", "DEFAULT": false },
+        { "NAME": "loopSeconds", "LABEL": "Loop (seconds)", "TYPE": "float", "MIN": 10.0, "MAX": 900.0, "DEFAULT": 360.0 }
     ]
 }*/
 
@@ -60,9 +61,21 @@ vec3 corner(int i) {
     return vec3(0.894427 * sin(a), upper ? 0.447214 : -0.447214, -0.894427 * cos(a));
 }
 
+// A way through the noise at about this speed per second, which ends where it began.
+vec2 circle(float speed) {
+    float angle = 2.0 * PI * fract(TIME / loopSeconds);
+    return speed * loopSeconds / (2.0 * PI) * vec2(sin(angle), 1.0 - cos(angle));
+}
+
+// The number of a cell when the same cells come again after count of them. Halfway into the cell,
+// as the graphics card may round mod(count, count) to count.
+float again(float cell, float count) {
+    return floor(mod(floor(cell) + 0.5, count));
+}
+
 void main() {
     vec3 view = viewDirection();
-    float angle = radians(turn) * TIME;
+    float angle = float(turns) * 2.0 * PI * fract(TIME / loopSeconds);
     vec3 d = vec3(cos(angle) * view.x - sin(angle) * view.z, view.y, sin(angle) * view.x + cos(angle) * view.z);
 
     // The three nearest corners are those of the triangle this direction is in.
@@ -111,16 +124,16 @@ void main() {
     float line = lineWidth > 0.0 ? 1.0 - smoothstep(lineWidth * 0.5 - pixel * 0.5, lineWidth * 0.5 + pixel * 0.5, toLine) : 0.0;
     float glow = lineWidth > 0.0 ? exp(-toLine / (0.6 + lineWidth)) * 0.3 : 0.0;
 
-    float time = TIME * movement;
-    float wave = noise(middle * 1.6 + vec3(0.0, -time * 0.14, time * 0.05));
+    vec2 way = circle(movement);
+    float wave = noise(middle * 1.6 + vec3(way.y * 0.14, -way.x * 0.14, way.x * 0.05));
     wave = smoothstep(0.35, 0.8, wave) * (0.55 + 0.45 * r.x);
     float inside = smoothstep(0.0, height * 0.32, toLine);
     vec3 light = lightColor.rgb * lightColor.a * wave * (0.25 + 0.45 * inside);
 
-    // Now and then a single triangle lights up and fades away.
-    float period = 6.0 + 8.0 * r.y;
-    float t = time / period + r.z * 7.0;
-    float now = random(vec3(key.xy, mod(floor(t), 991.0)));
+    // Now and then a single triangle lights up and fades away, a whole number of times in a loop.
+    float times = max(1.0, floor(movement * loopSeconds / (6.0 + 8.0 * r.y) + 0.5));
+    float t = (movement > 0.0 ? times * fract(TIME / loopSeconds) : 0.0) + r.z * 7.0;
+    float now = random(vec3(key.xy, again(t, times)));
     if (now < lights) {
         float life = fract(t);
         light += accentColor.rgb * accentColor.a * smoothstep(0.0, 0.15, life) * pow(1.0 - life, 2.0) * (0.35 + 0.65 * inside) * 0.9;

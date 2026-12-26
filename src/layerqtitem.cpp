@@ -1910,6 +1910,21 @@ void LayerQtItem::reloadLayerShader() {
     refreshLayerFileStatus();
 }
 
+void LayerQtItem::setLayerShaderFile(const QString &file) {
+    ShaderLayer *shader = asShaderLayer(m_layer);
+    if (!shader || !shader->isEnabled() || file.isEmpty() || QFileInfo(file) == QFileInfo(QString::fromStdString(shader->filepath())))
+        return;
+    // A title that was made from the name of the file follows it.
+    const QString previousName = QFileInfo(QString::fromStdString(shader->filepath())).baseName();
+    if (shader->title() == previousName.toStdString())
+        shader->setTitle(QFileInfo(file).baseName().toStdString());
+    shader->useFile(file.toStdString());
+    refreshLayerFileStatus();
+    Q_EMIT layerShaderChanged();
+    Q_EMIT layerValueChanged();
+    Q_EMIT layerNeedsSave();
+}
+
 void LayerQtItem::defaultLayerShaderSize() {
     int width = 0;
     int height = 0;
@@ -1986,6 +2001,7 @@ void LayerQtItem::setLayerShaderSoundLink(const QString &, int, double) {}
 void LayerQtItem::pollShaderSound() {}
 void LayerQtItem::triggerLayerShaderEvent(const QString &) {}
 void LayerQtItem::resetLayerShaderInputs() {}
+void LayerQtItem::setLayerShaderFile(const QString &) {}
 void LayerQtItem::restartLayerShader() {}
 void LayerQtItem::reloadLayerShader() {}
 void LayerQtItem::defaultLayerShaderSize() {}

@@ -12,7 +12,8 @@
         { "NAME": "elevation", "LABEL": "Height (degrees)", "TYPE": "float", "MIN": 15.0, "MAX": 80.0, "DEFAULT": 42.0 },
         { "NAME": "brightness", "LABEL": "Brightness", "TYPE": "float", "MIN": 0.0, "MAX": 3.0, "DEFAULT": 1.0 },
         { "NAME": "sparkle", "LABEL": "Sparkle", "TYPE": "float", "MIN": 0.0, "MAX": 1.0, "DEFAULT": 0.5 },
-        { "NAME": "transparent", "LABEL": "Transparent background", "TYPE": "bool", "DEFAULT": true }
+        { "NAME": "transparent", "LABEL": "Transparent background", "TYPE": "bool", "DEFAULT": true },
+        { "NAME": "loopSeconds", "LABEL": "Loop (seconds)", "TYPE": "float", "MIN": 10.0, "MAX": 900.0, "DEFAULT": 60.0 }
     ]
 }*/
 
@@ -111,15 +112,23 @@ vec3 rocket(vec3 d, vec2 target, float age, float wide, float seed) {
     return light;
 }
 
+// The number of a cell when the same cells come again after count of them. Halfway into the cell,
+// as the graphics card may round mod(count, count) to count.
+float again(float cell, float count) {
+    return floor(mod(floor(cell) + 0.5, count));
+}
+
 void main() {
     vec3 d = viewDirection();
     vec3 light = vec3(0.0);
     for (int i = 0; i < 9; ++i) {
         float slot = float(i);
         vec3 own = random3(vec3(slot + 2.0, 5.0, 23.0));
-        float period = 5.0 + 2.5 * own.x;
-        float turn = TIME / period + own.y * 10.0;
-        float count = mod(floor(turn), 997.0);
+        // A whole number of rockets in a loop.
+        float times = max(1.0, floor(loopSeconds / (5.0 + 2.5 * own.x)));
+        float period = loopSeconds / times;
+        float turn = fract(TIME / loopSeconds) * times + own.y;
+        float count = again(turn, times);
         vec3 r = random3(vec3(count + 1.0, slot + 31.0, 3.0));
         vec3 s = random3(vec3(slot + 11.0, count + 7.0, 17.0));
         if (r.z > amount)
@@ -130,7 +139,7 @@ void main() {
 #ifdef CPLAY
     // Seconds since Launch was pressed, which other ISF hosts do not have.
     if (cplay_since_launch < 6.0) {
-        float seed = mod(floor((TIME - cplay_since_launch) * 2.0 + 0.5), 911.0);
+        float seed = floor(mod(TIME - cplay_since_launch, loopSeconds) * 2.0 + 0.5);
         light += rocket(d, vec2(direction, min(elevation + 8.0, 80.0)), cplay_since_launch, min(size * 2.0, 90.0), seed);
     }
 #endif

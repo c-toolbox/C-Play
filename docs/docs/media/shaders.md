@@ -16,8 +16,20 @@ Every machine draws the picture itself, from the same time and settings, so all 
 ## Add a shader
 
 1. Click **Add new layer** and choose **Shader**. You can also drag a shader file into the layers list.
-2. Select the shader file. The file dialog starts in `data/shaders`, with the [shaders that come with C-Play](#shaders-that-come-with-c-play).
+2. Click **Browse** to [choose a shader by its picture](#choose-a-shader-by-its-picture). The button beside it selects a file instead.
 3. Choose the mapping. A shader made for domes fills a **Dome** or **Sphere** correctly in every direction. On a **Plane** it shows the view straight ahead.
+
+### Choose a shader by its picture
+
+<img src={require('@site/static/assets/shaders/browser.webp').default} alt="The Choose a Shader window, with a picture of each shader and a moving preview of the selected one" width="760" loading="lazy" />
+
+The **Choose a Shader** window shows a picture of every shader. The selected one moves at the right, on your computer only: nothing changes on the nodes until you click **Use This Shader**, press Enter or double-click a picture. The arrow keys select another one.
+
+* **Find** a shader by a word in its name or description, or choose a kind, such as **Seamless loops** or **Effects on other layers**.
+* **The round pictures** are shaders for a dome, with the front at the bottom. A square one is a flat picture. Effects are shown on an example picture, and those that follow the sound with example music that you do not hear.
+* **Shaders of your own:** click **+** to add a folder, with its subfolders. C-Play remembers it. A shader that cannot be used is listed with the reason.
+
+To give a layer another shader later, click **Change Shader** at the top of its panel in Inspect view. The layer keeps its place, mapping and size, and the parameters start from the values of the new shader.
 
 ## Shaders that come with C-Play
 
@@ -99,6 +111,16 @@ The ones marked *Transparent* let the layers below show through. Place them over
 
 Every shader is drawn by every machine, so each layer adds to the work of the graphics card. To make your own version, copy a file to another name and change it there: an update of C-Play replaces the files in `data/shaders`.
 
+## Loops
+
+The shaders under [Space](#space), [Sky and nature](#sky-and-nature) and [Patterns](#patterns) always move, and they repeat without a seam: the end leads into the beginning with no jump or pause. You can leave one running for as long as you like.
+
+* **Loop (seconds)** is the time until the picture is the same again. Clouds, snow, light and colors keep about the same speed in a shorter or longer loop. They change a little, so that everything is back in its place at the end.
+* **Turns in a loop** is how many whole turns the picture makes in that time, and in which direction. 0 holds it still. A shorter loop makes the same turns faster: one turn in 120 seconds is 3 degrees per second, which already is a lot when it fills a dome.
+* The **Speed** of the layer changes the loop too: at half the speed it takes twice as long.
+
+Buttons such as **Launch** work at any time and do not disturb the loop. Effects, shaders that follow the sound and the tools have no loop of their own, as they follow the layers they change or the music.
+
 ## Use a shader as an effect
 
 An effect changes the picture of other layers in the same slide: images, videos, streams, cameras, text and other shaders. The layers keep their place, size, grid, stereo mode and fades. Only what is in the picture changes.
@@ -137,6 +159,7 @@ Listening needs Windows 10 version 2004 or newer. On Linux it works only when C-
 
 The panel at the right of the preview belongs to the shader. The **Shader** button in the toolbar hides it.
 
+* **Change Shader** — [Choose another one by its picture](#choose-a-shader-by-its-picture).
 * **Pause**, **Restart** and **Reload** — Hold the time, start from time 0, or read the file again.
 * **Use as** — A picture of its own, or an [effect on other layers](#use-a-shader-as-an-effect). Shaders that change a picture can only be effects.
 * **Speed** — How fast the time runs. **Restart when shown** starts from time 0 each time the layer is shown; when it is off, the time keeps running while the layer is hidden.
@@ -207,6 +230,37 @@ void main() {
 | `CPLAY` | Defined in C-Play. Use `#ifdef CPLAY` to keep a shader working in other ISF programs |
 
 The names of ISF work as usual: `TIME`, `TIMEDELTA`, `FRAMEINDEX`, `DATE`, `RENDERSIZE`, `PASSINDEX` and `isf_FragNormCoord`. `TIME` and `DATE` come from the master. `FRAMEINDEX` counts 60 frames per second of `TIME`, so that it is the same on all nodes.
+
+### Make it loop
+
+Give the shader a `float` input with the name **`loopSeconds`**. C-Play then starts `TIME` over after that many seconds, so the motion stays exact however long the show is, and lists the shader under **Seamless loops**. It is up to the shader to end where it began:
+
+```glsl
+/*{
+    "DESCRIPTION": "Bands that move upwards and turn around the audience",
+    "INPUTS": [
+        { "NAME": "waves", "LABEL": "Waves in a loop", "TYPE": "long", "MIN": 0, "MAX": 50, "DEFAULT": 8 },
+        { "NAME": "turns", "LABEL": "Turns in a loop", "TYPE": "long", "MIN": -5, "MAX": 5, "DEFAULT": 1 },
+        { "NAME": "loopSeconds", "LABEL": "Loop (seconds)", "TYPE": "float", "MIN": 10, "MAX": 900, "DEFAULT": 120 }
+    ]
+}*/
+const float TURN = 6.2831853;
+
+void main() {
+    vec3 d = cplay_direction;
+    float phase = fract(TIME / loopSeconds); // from 0 to 1 in a loop
+    float elevation = asin(clamp(d.y, -1.0, 1.0));
+    float azimuth = atan(d.x, -d.z) + TURN * float(turns) * phase;
+    float light = 0.5 + 0.5 * sin(elevation * 12.0 + sin(azimuth * 3.0) - TURN * float(waves) * phase);
+    gl_FragColor = vec4(vec3(0.2, 0.6, 1.0) * light, 1.0);
+}
+```
+
+* **Turns and waves:** use a whole number of them in a loop.
+* **Noise:** move through it in a circle instead of along a line, for example `noise(d * 2.0 + r * vec3(sin(a), cos(a), 0.0))` with `a = TURN * phase`.
+* **Things that fall or fly by:** move them by a whole number of cells, and let the same cells come again after that number.
+
+For a picture of your own shader in the **Choose a Shader** window, save a square one as `previews/NAME.jpg` or `.png` beside `NAME.fs`. Without it, C-Play draws one.
 
 ### Write an effect
 

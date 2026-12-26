@@ -8,13 +8,16 @@
         { "NAME": "size", "LABEL": "Size (degrees)", "TYPE": "float", "MIN": 5.0, "MAX": 120.0, "DEFAULT": 32.0 },
         { "NAME": "tilt", "LABEL": "Tilt towards us (degrees)", "TYPE": "float", "MIN": -90.0, "MAX": 90.0, "DEFAULT": 16.0 },
         { "NAME": "roll", "LABEL": "Roll (degrees)", "TYPE": "float", "MIN": -180.0, "MAX": 180.0, "DEFAULT": -20.0 },
-        { "NAME": "spin", "LABEL": "Rotation (degrees per second)", "TYPE": "float", "MIN": -20.0, "MAX": 20.0, "DEFAULT": 2.0 },
+        { "NAME": "turns", "LABEL": "Turns of the planet in a loop", "TYPE": "long", "MIN": -20, "MAX": 20, "DEFAULT": 2 },
+        { "NAME": "change", "LABEL": "Change of the clouds", "TYPE": "float", "MIN": 0.0, "MAX": 3.0, "DEFAULT": 1.0 },
         { "NAME": "sunSide", "LABEL": "Sun from the side (degrees)", "TYPE": "float", "MIN": -180.0, "MAX": 180.0, "DEFAULT": -55.0 },
         { "NAME": "rings", "LABEL": "Ring", "TYPE": "float", "MIN": 0.0, "MAX": 1.0, "DEFAULT": 0.85 },
         { "NAME": "lightColor", "LABEL": "Light bands", "TYPE": "color", "DEFAULT": [0.95, 0.85, 0.68, 1.0] },
         { "NAME": "darkColor", "LABEL": "Dark bands", "TYPE": "color", "DEFAULT": [0.62, 0.38, 0.22, 1.0] },
         { "NAME": "stormColor", "LABEL": "Storm", "TYPE": "color", "DEFAULT": [0.78, 0.26, 0.13, 1.0] },
-        { "NAME": "starBrightness", "LABEL": "Star brightness", "TYPE": "float", "MIN": 0.0, "MAX": 3.0, "DEFAULT": 0.8 }
+        { "NAME": "starBrightness", "LABEL": "Star brightness", "TYPE": "float", "MIN": 0.0, "MAX": 3.0, "DEFAULT": 0.8 },
+        { "NAME": "starTurns", "LABEL": "Turns of the stars in a loop", "TYPE": "long", "MIN": -20, "MAX": 20, "DEFAULT": 1 },
+        { "NAME": "loopSeconds", "LABEL": "Loop (seconds)", "TYPE": "float", "MIN": 10.0, "MAX": 900.0, "DEFAULT": 360.0 }
     ]
 }*/
 
@@ -82,15 +85,22 @@ vec3 starLayer(vec3 d, float cells, float layer, float radius) {
     return magnitude * exp(-dot(toStar, toStar) / (size2 * size2)) * mix(vec3(1.0, 0.82, 0.66), vec3(0.72, 0.84, 1.0), s.z);
 }
 
+// A way through the noise at about this speed per second, which ends where it began.
+vec2 circle(float speed) {
+    float angle = 2.0 * PI * fract(TIME / loopSeconds);
+    return speed * loopSeconds / (2.0 * PI) * vec2(sin(angle), 1.0 - cos(angle));
+}
+
 // Color of the surface. n is where on the planet, with y towards its pole.
 vec3 surface(vec3 n) {
     float latitude = n.y;
     // Every latitude has its own wind, so the clouds are not carried around as one piece.
     float wind = sin(latitude * 23.0) * 0.5;
-    float turn = radians(spin) * TIME;
+    float turn = float(turns) * 2.0 * PI * fract(TIME / loopSeconds);
+    vec2 way = circle(0.05 * change);
     vec3 swirl = n;
     swirl.xz = vec2(cos(turn) * n.x - sin(turn) * n.z, sin(turn) * n.x + cos(turn) * n.z);
-    vec3 q = swirl * vec3(3.2, 7.0, 3.2) + vec3(0.0, TIME * 0.01, wind);
+    vec3 q = swirl * vec3(3.2, 7.0, 3.2) + vec3(way.y, way.x, wind);
     float push = clouds(q + clouds(q * 1.7 + 3.0) * 1.6) - 0.5;
 
     float bands = 0.5 + 0.5 * sin(latitude * 17.0 + push * 3.4 + sin(latitude * 7.0 + 1.0) * 2.0);
@@ -133,7 +143,9 @@ void main() {
     float radius = sin(radians(size * 0.5));
     // The smallest star covers about a pixel of a dome of this size, but stays visible in a very large one.
     float starRadius = 1.2 * max(pixel, 0.0012);
-    vec3 color = (starLayer(d, 24.0, 0.0, starRadius * 1.4) * 1.4 + starLayer(d, 59.0, 1.0, starRadius) + starLayer(d, 113.0, 2.0, starRadius * 0.8) * 0.6) * starBrightness;
+    float drift = float(starTurns) * 2.0 * PI * fract(TIME / loopSeconds);
+    vec3 sky = vec3(cos(drift) * d.x - sin(drift) * d.z, d.y, sin(drift) * d.x + cos(drift) * d.z);
+    vec3 color = (starLayer(sky, 24.0, 0.0, starRadius * 1.4) * 1.4 + starLayer(sky, 59.0, 1.0, starRadius) + starLayer(sky, 113.0, 2.0, starRadius * 0.8) * 0.6) * starBrightness;
 
     // The planet, one unit away.
     float along = dot(d, toPlanet);

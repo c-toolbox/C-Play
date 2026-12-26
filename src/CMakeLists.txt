@@ -109,6 +109,10 @@ set(SOURCE_FILES
     layers/multivideolayer.h
     layerqtitem.cpp
     layerqtitem.h
+    shaderlibrarymodel.cpp
+    shaderlibrarymodel.h
+    shaderpreview.cpp
+    shaderpreview.h
     layersmodel.cpp
     layersmodel.h
     layersrenderer.cpp
@@ -580,6 +584,7 @@ set(QML_SRC_FILES
     qml/qt6/PresentationTimeline.qml
     qml/qt6/SlideTimeline.qml
     qml/qt6/LayerEffectsPane.qml
+    qml/qt6/ShaderBrowser.qml
     qml/qt6/ShaderControls.qml
     qml/qt6/BackgroundImage.qml
     qml/qt6/ForegroundImage.qml

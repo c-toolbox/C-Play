@@ -12,7 +12,8 @@
         { "NAME": "width", "LABEL": "Width", "TYPE": "float", "MIN": 0.3, "MAX": 4.0, "DEFAULT": 1.0 },
         { "NAME": "headColor", "LABEL": "Head", "TYPE": "color", "DEFAULT": [1.0, 0.95, 0.85, 1.0] },
         { "NAME": "trailColor", "LABEL": "Trail", "TYPE": "color", "DEFAULT": [0.35, 0.85, 0.75, 1.0] },
-        { "NAME": "transparent", "LABEL": "Transparent background", "TYPE": "bool", "DEFAULT": true }
+        { "NAME": "transparent", "LABEL": "Transparent background", "TYPE": "bool", "DEFAULT": true },
+        { "NAME": "loopSeconds", "LABEL": "Loop (seconds)", "TYPE": "float", "MIN": 10.0, "MAX": 900.0, "DEFAULT": 60.0 }
     ]
 }*/
 
@@ -50,6 +51,12 @@ vec3 meteor(float away, float side, float size, float tail, float glow) {
     return (trailColor.rgb * line * 0.9 + headColor.rgb * (head + line * exp(-max(away, 0.0) / (tail * 0.12)))) * glow;
 }
 
+// The number of a cell when the same cells come again after count of them. Halfway into the cell,
+// as the graphics card may round mod(count, count) to count.
+float again(float cell, float count) {
+    return floor(mod(floor(cell) + 0.5, count));
+}
+
 void main() {
     vec3 d = viewDirection();
     vec3 origin = toDirection(radiant);
@@ -63,10 +70,11 @@ void main() {
     for (int i = 0; i < 14; ++i) {
         float slot = float(i);
         vec3 own = random3(vec3(slot + 2.0, 7.0, 13.0));
-        float period = 3.0 + 4.0 * own.x;
-        float turn = TIME / period + own.y * 10.0;
-        float count = mod(floor(turn), 997.0);
-        float age = fract(turn) * period;
+        // A whole number of meteors in a loop, each with time to burn out before the next.
+        float times = max(1.0, floor(loopSeconds / max(3.0 + 4.0 * own.x, 1.4 / meteorSpeed)));
+        float turn = fract(TIME / loopSeconds) * times + own.y;
+        float count = again(turn, times);
+        float age = fract(turn) * loopSeconds / times;
         vec3 r = random3(vec3(count + 1.0, slot + 17.0, 5.0));
         vec3 s = random3(vec3(slot + 29.0, count + 3.0, 11.0));
         float duration = (0.5 + 0.9 * s.x) / meteorSpeed;
@@ -90,7 +98,7 @@ void main() {
     float since = cplay_since_fireball;
     float length3 = 3.2 / meteorSpeed;
     if (since < length3 + 3.0) {
-        vec3 r = random3(vec3(mod(floor((TIME - since) * 2.0 + 0.5), 911.0) + 1.0, 3.0, 19.0));
+        vec3 r = random3(vec3(floor(mod(TIME - since, loopSeconds) * 2.0 + 0.5) + 1.0, 3.0, 19.0));
         // Mostly downwards and to the sides, where people look.
         float angle = -PI * (0.15 + 0.7 * r.x);
         vec2 path = vec2(cos(angle), sin(angle));

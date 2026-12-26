@@ -10,9 +10,10 @@
         { "NAME": "density", "LABEL": "Density", "TYPE": "float", "MIN": 0.0, "MAX": 1.0, "DEFAULT": 0.6 },
         { "NAME": "starSize", "LABEL": "Star size", "TYPE": "float", "MIN": 0.5, "MAX": 4.0, "DEFAULT": 1.5 },
         { "NAME": "brightness", "LABEL": "Brightness", "TYPE": "float", "MIN": 0.0, "MAX": 3.0, "DEFAULT": 1.0 },
-        { "NAME": "roll", "LABEL": "Roll (degrees per second)", "TYPE": "float", "MIN": -20.0, "MAX": 20.0, "DEFAULT": 0.0 },
+        { "NAME": "turns", "LABEL": "Turns in a loop", "TYPE": "long", "MIN": -20, "MAX": 20, "DEFAULT": 0 },
         { "NAME": "farStars", "LABEL": "Distant stars", "TYPE": "float", "MIN": 0.0, "MAX": 1.0, "DEFAULT": 0.5 },
-        { "NAME": "haze", "LABEL": "Glow ahead", "TYPE": "color", "DEFAULT": [0.12, 0.2, 0.42, 1.0] }
+        { "NAME": "haze", "LABEL": "Glow ahead", "TYPE": "color", "DEFAULT": [0.12, 0.2, 0.42, 1.0] },
+        { "NAME": "loopSeconds", "LABEL": "Loop (seconds)", "TYPE": "float", "MIN": 10.0, "MAX": 900.0, "DEFAULT": 120.0 }
     ]
 }*/
 
@@ -39,6 +40,12 @@ vec3 random3(vec3 p) {
     return fract(vec3(q.x * q.y, q.y * q.z, q.z * q.x) * vec3(7.31, 5.77, 9.13));
 }
 
+// The number of a cell when the same cells come again after count of them. Halfway into the cell,
+// as the graphics card may round mod(count, count) to count.
+float again(float cell, float count) {
+    return floor(mod(floor(cell) + 0.5, count));
+}
+
 // Stars that are too far away to move.
 float distantStars(vec3 d, float cells, float radius) {
     vec3 a = abs(d);
@@ -57,7 +64,8 @@ void main() {
     vec3 up = cross(right, ahead);
     float c = dot(d, ahead);
     float s = max(sqrt(max(1.0 - c * c, 0.0)), 0.0001);
-    float around = atan(dot(d, up), dot(d, right)) / (2.0 * PI) + radians(roll) * TIME / (2.0 * PI);
+    float phase = fract(TIME / loopSeconds);
+    float around = atan(dot(d, up), dot(d, right)) / (2.0 * PI) + float(turns) * phase;
 
     // The smallest star covers about a pixel of a dome of this size, but stays visible in a very large one.
     float radius = starSize * max(PI / RENDERSIZE.y, 0.0012);
@@ -69,9 +77,12 @@ void main() {
         float tube = float(i);
         float size = pow(1.17, tube);
         // Where this direction meets the tube.
-        float along = c / s + mod(travelSpeed * TIME / size, 512.0 * LENGTH);
-        vec2 g = vec2((around + fract(tube * 0.381)) * CELLS, along / LENGTH);
-        vec2 cell = vec2(mod(floor(g.x), CELLS), mod(floor(g.y), 512.0));
+        // It moves by a whole number of cells in a loop, and after those the same stars come again.
+        float cells = max(6.0, floor(travelSpeed * loopSeconds / (size * LENGTH) + 0.5));
+        float travelled = travelSpeed > 0.0 ? cells * phase : 0.0;
+        // Each tube starts at another place. Otherwise they would line up in rings once in every loop.
+        vec2 g = vec2((around + fract(tube * 0.381)) * CELLS, c / s / LENGTH + travelled + tube * 0.618);
+        vec2 cell = vec2(again(g.x, CELLS), again(g.y, cells));
         vec3 r = random3(vec3(cell + 5.0, tube * 7.0 + 2.0));
         if (r.z > density)
             continue;

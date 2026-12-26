@@ -13,8 +13,9 @@
         { "NAME": "innerColor", "LABEL": "Inner disk", "TYPE": "color", "DEFAULT": [1.0, 0.86, 0.66, 1.0] },
         { "NAME": "outerColor", "LABEL": "Outer disk", "TYPE": "color", "DEFAULT": [1.0, 0.3, 0.07, 1.0] },
         { "NAME": "starBrightness", "LABEL": "Star brightness", "TYPE": "float", "MIN": 0.0, "MAX": 3.0, "DEFAULT": 1.0 },
-        { "NAME": "starDrift", "LABEL": "Movement of the stars (degrees per second)", "TYPE": "float", "MIN": -5.0, "MAX": 5.0, "DEFAULT": 0.4 },
-        { "NAME": "quality", "LABEL": "Quality", "TYPE": "long", "VALUES": [48, 80, 140], "LABELS": ["Fast", "Normal", "Fine"], "DEFAULT": 80 }
+        { "NAME": "turns", "LABEL": "Turns of the stars in a loop", "TYPE": "long", "MIN": -20, "MAX": 20, "DEFAULT": 1 },
+        { "NAME": "quality", "LABEL": "Quality", "TYPE": "long", "VALUES": [48, 80, 140], "LABELS": ["Fast", "Normal", "Fine"], "DEFAULT": 80 },
+        { "NAME": "loopSeconds", "LABEL": "Loop (seconds)", "TYPE": "float", "MIN": 10.0, "MAX": 900.0, "DEFAULT": 480.0 }
     ]
 }*/
 
@@ -96,7 +97,7 @@ vec4 disk(vec3 p, vec3 travel, vec3 axis, vec3 side) {
         return vec4(0.0);
     float angle = atan(dot(p, cross(axis, side)), dot(p, side));
     // Without starting over now and then, the streaks would be wound up more and more.
-    float t = TIME * diskSpeed / 24.0;
+    float t = sign(diskSpeed) * max(1.0, floor(abs(diskSpeed) * loopSeconds / 24.0 + 0.5)) * fract(TIME / loopSeconds);
     float a = fract(t);
     float b = fract(t + 0.5);
     float streaks = mix(gas(radius, angle, (a - 0.5) * 24.0), gas(radius, angle + 2.0, (b - 0.5) * 24.0), abs(a * 2.0 - 1.0));
@@ -154,7 +155,7 @@ void main() {
 
     if (!captured) {
         vec3 d = normalize(travel);
-        float drift = radians(starDrift) * TIME;
+        float drift = float(turns) * 2.0 * PI * fract(TIME / loopSeconds);
         d.xz = vec2(cos(drift) * d.x - sin(drift) * d.z, sin(drift) * d.x + cos(drift) * d.z);
         // The smallest star covers about a pixel of a dome of this size, but stays visible in a very large one.
         float radius = 1.2 * max(PI / RENDERSIZE.y, 0.0012);

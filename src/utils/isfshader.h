@@ -52,6 +52,7 @@ struct Input {
 struct Shader {
     std::string description;
     std::string credit;
+    std::vector<std::string> categories;
     std::vector<Input> inputs;
     // Name of the input that is the picture of another layer. Empty: the shader draws a picture of
     // its own.
@@ -60,10 +61,19 @@ struct Shader {
     std::vector<std::string> waveforms;
     std::vector<std::string> spectra;
     bool readsLevels = false; // cplay_sound or cplay_beat
+    // Draws from the direction of a pixel, so it suits a dome. Others draw a flat picture.
+    bool usesDirection = false;
+    // The parameter with the length of a loop in seconds, after which the picture repeats. TIME starts
+    // over with it, so that it is as exact after a day as it is at first.
+    static constexpr std::string_view LoopInput = "loopSeconds";
     // Complete GLSL fragment shader. Line numbers in its compile errors are those of the file.
     std::string fragment;
 
     const Input *input(std::string_view name) const;
+    // Seconds, by default. 0: it does not say that it loops.
+    float loop() const;
+    // TIME for a time since the start, with these values of the inputs.
+    double loopedTime(double seconds, const std::vector<Value> &values) const;
     bool usesSound() const { return readsLevels || !waveforms.empty() || !spectra.empty(); }
 };
 

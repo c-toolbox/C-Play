@@ -10,10 +10,11 @@
         { "NAME": "starSize", "LABEL": "Star size", "TYPE": "float", "MIN": 0.5, "MAX": 4.0, "DEFAULT": 1.2 },
         { "NAME": "center", "LABEL": "Brightest part: azimuth and elevation (degrees)", "TYPE": "point2D", "MIN": [-180.0, -90.0], "MAX": [180.0, 90.0], "DEFAULT": [-15.0, 28.0] },
         { "NAME": "tilt", "LABEL": "Tilt of the band (degrees)", "TYPE": "float", "MIN": -90.0, "MAX": 90.0, "DEFAULT": 60.0 },
-        { "NAME": "rotationSpeed", "LABEL": "Rotation (degrees per second)", "TYPE": "float", "MIN": -5.0, "MAX": 5.0, "DEFAULT": 0.1 },
+        { "NAME": "turns", "LABEL": "Turns in a loop", "TYPE": "long", "MIN": -20, "MAX": 20, "DEFAULT": 1 },
         { "NAME": "poleElevation", "LABEL": "Pole elevation (degrees)", "TYPE": "float", "MIN": 0.0, "MAX": 90.0, "DEFAULT": 58.0 },
         { "NAME": "coreColor", "LABEL": "Color of the core", "TYPE": "color", "DEFAULT": [1.0, 0.8, 0.58, 1.0] },
-        { "NAME": "armColor", "LABEL": "Color of the band", "TYPE": "color", "DEFAULT": [0.56, 0.66, 0.95, 1.0] }
+        { "NAME": "armColor", "LABEL": "Color of the band", "TYPE": "color", "DEFAULT": [0.56, 0.66, 0.95, 1.0] },
+        { "NAME": "loopSeconds", "LABEL": "Loop (seconds)", "TYPE": "float", "MIN": 10.0, "MAX": 900.0, "DEFAULT": 900.0 }
     ]
 }*/
 
@@ -71,6 +72,12 @@ float clouds(vec3 p) {
     return sum;
 }
 
+// An angle that grows by about rate radians per second, but by whole turns in a loop.
+float cycle(float rate) {
+    float whole = max(1.0, floor(abs(rate) * loopSeconds / (2.0 * PI) + 0.5));
+    return sign(rate) * whole * 2.0 * PI * fract(TIME / loopSeconds);
+}
+
 // One star at most in each cell of a grid on the six faces of a cube.
 vec3 starLayer(vec3 d, float cells, float layer, float radius, float density) {
     vec3 a = abs(d);
@@ -91,12 +98,12 @@ vec3 starLayer(vec3 d, float cells, float layer, float radius, float density) {
     float magnitude = 0.12 + 0.88 * pow(s.x, 7.0);
     float size = radius * (0.7 + 0.6 * magnitude);
     float light = magnitude * exp(-dot(toStar, toStar) / (size * size));
-    light *= 0.85 + 0.15 * sin(TIME * (2.0 + 4.0 * s.y) + s.z * 2.0 * PI);
+    light *= 0.85 + 0.15 * sin(cycle(2.0 + 4.0 * s.y) + s.z * 2.0 * PI);
     return light * mix(vec3(1.0, 0.82, 0.66), vec3(0.72, 0.84, 1.0), s.z);
 }
 
 void main() {
-    vec3 d = rotateAround(viewDirection(), toDirection(vec2(0.0, poleElevation)), radians(rotationSpeed) * TIME);
+    vec3 d = rotateAround(viewDirection(), toDirection(vec2(0.0, poleElevation)), float(turns) * 2.0 * PI * fract(TIME / loopSeconds));
 
     // The band is a circle around the sky, through its brightest part.
     vec3 core = toDirection(center);

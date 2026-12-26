@@ -9,9 +9,10 @@
         { "NAME": "brightness", "LABEL": "Brightness", "TYPE": "float", "MIN": 0.0, "MAX": 3.0, "DEFAULT": 1.0 },
         { "NAME": "twinkle", "LABEL": "Twinkle", "TYPE": "float", "MIN": 0.0, "MAX": 1.0, "DEFAULT": 0.4 },
         { "NAME": "colorVariation", "LABEL": "Color variation", "TYPE": "float", "MIN": 0.0, "MAX": 1.0, "DEFAULT": 0.5 },
-        { "NAME": "rotationSpeed", "LABEL": "Rotation (degrees per second)", "TYPE": "float", "MIN": -10.0, "MAX": 10.0, "DEFAULT": 0.5 },
+        { "NAME": "turns", "LABEL": "Turns in a loop", "TYPE": "long", "MIN": -20, "MAX": 20, "DEFAULT": 1 },
         { "NAME": "poleElevation", "LABEL": "Pole elevation (degrees)", "TYPE": "float", "MIN": 0.0, "MAX": 90.0, "DEFAULT": 58.0 },
-        { "NAME": "background", "LABEL": "Background", "TYPE": "color", "DEFAULT": [0.0, 0.0, 0.01, 1.0] }
+        { "NAME": "background", "LABEL": "Background", "TYPE": "color", "DEFAULT": [0.0, 0.0, 0.01, 1.0] },
+        { "NAME": "loopSeconds", "LABEL": "Loop (seconds)", "TYPE": "float", "MIN": 10.0, "MAX": 900.0, "DEFAULT": 480.0 }
     ]
 }*/
 
@@ -36,6 +37,12 @@ vec3 rotateAround(vec3 v, vec3 axis, float angle) {
     return v * cos(angle) + cross(axis, v) * sin(angle) + axis * dot(axis, v) * (1.0 - cos(angle));
 }
 
+// An angle that grows by about rate radians per second, but by whole turns in a loop.
+float cycle(float rate) {
+    float whole = max(1.0, floor(abs(rate) * loopSeconds / (2.0 * PI) + 0.5));
+    return sign(rate) * whole * 2.0 * PI * fract(TIME / loopSeconds);
+}
+
 // One star at most in each cell of a grid on the six faces of a cube.
 vec3 starLayer(vec3 d, float cells, float layer, float radius) {
     vec3 a = abs(d);
@@ -58,7 +65,7 @@ vec3 starLayer(vec3 d, float cells, float layer, float radius) {
     float magnitude = 0.15 + 0.85 * pow(s.x, 6.0);
     float size = radius * (0.7 + 0.6 * magnitude);
     float light = magnitude * exp(-dot(toStar, toStar) / (size * size));
-    light *= 1.0 - twinkle * (0.5 + 0.5 * sin(TIME * (2.0 + 5.0 * s.y) + s.z * 2.0 * PI));
+    light *= 1.0 - twinkle * (0.5 + 0.5 * sin(cycle(2.0 + 5.0 * s.y) + s.z * 2.0 * PI));
     vec3 tint = mix(vec3(1.0, 0.75, 0.55), vec3(0.65, 0.8, 1.0), s.z);
     return light * mix(vec3(1.0), tint, colorVariation);
 }
@@ -66,7 +73,7 @@ vec3 starLayer(vec3 d, float cells, float layer, float radius) {
 void main() {
     float elevation = radians(poleElevation);
     vec3 pole = vec3(0.0, sin(elevation), -cos(elevation));
-    vec3 d = rotateAround(viewDirection(), pole, radians(rotationSpeed) * TIME);
+    vec3 d = rotateAround(viewDirection(), pole, float(turns) * 2.0 * PI * fract(TIME / loopSeconds));
 
     // The smallest star covers about a pixel of a dome of this size, but stays visible in a very large one.
     float radius = starSize * max(PI / RENDERSIZE.y, 0.0012);

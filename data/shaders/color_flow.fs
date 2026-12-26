@@ -13,9 +13,12 @@
         { "NAME": "size", "LABEL": "Size", "TYPE": "float", "MIN": 0.3, "MAX": 3.0, "DEFAULT": 1.0 },
         { "NAME": "folds", "LABEL": "Folds", "TYPE": "float", "MIN": 0.0, "MAX": 2.0, "DEFAULT": 0.6 },
         { "NAME": "brightness", "LABEL": "Brightness", "TYPE": "float", "MIN": 0.0, "MAX": 2.0, "DEFAULT": 0.9 },
-        { "NAME": "horizonFade", "LABEL": "Fade at the horizon", "TYPE": "float", "MIN": 0.0, "MAX": 1.0, "DEFAULT": 0.0 }
+        { "NAME": "horizonFade", "LABEL": "Fade at the horizon", "TYPE": "float", "MIN": 0.0, "MAX": 1.0, "DEFAULT": 0.0 },
+        { "NAME": "loopSeconds", "LABEL": "Loop (seconds)", "TYPE": "float", "MIN": 10.0, "MAX": 900.0, "DEFAULT": 120.0 }
     ]
 }*/
+
+const float PI = 3.14159265;
 
 vec3 viewDirection() {
 #ifdef CPLAY
@@ -41,20 +44,26 @@ float noise(vec3 p) {
                mix(mix(random(i + o.xxy), random(i + o.yxy), f.x), mix(random(i + o.xyy), random(i + o.yyy), f.x), f.y), f.z);
 }
 
+// A way through the noise at about this speed per second, which ends where it began.
+vec2 circle(float speed) {
+    float angle = 2.0 * PI * fract(TIME / loopSeconds);
+    return speed * loopSeconds / (2.0 * PI) * vec2(sin(angle), 1.0 - cos(angle));
+}
+
 void main() {
     vec3 d = viewDirection();
-    float time = TIME * movement * 0.045;
+    vec2 way = circle(movement * 0.045);
     vec3 p = d * 1.25 / size + vec3(5.0, 3.0, 8.0);
-    vec3 push = vec3(noise(p + vec3(0.0, time, 0.0)), noise(p + vec3(7.3, 0.0, time)), noise(p + vec3(-time, 4.1, 2.7))) - 0.5;
+    vec3 push = vec3(noise(p + vec3(way.y, way.x, 0.0)), noise(p + vec3(7.3, way.y, way.x)), noise(p + vec3(-way.x, 4.1, 2.7 + way.y))) - 0.5;
     vec3 q = p + push * 2.4 * folds;
-    vec3 push2 = vec3(noise(q * 0.9 + vec3(time * 0.7, 1.0, 9.0)), noise(q * 0.9 + vec3(3.0, -time * 0.6, 4.0)), noise(q * 0.9 + vec3(6.0, 2.0, time * 0.8))) - 0.5;
+    vec3 push2 = vec3(noise(q * 0.9 + vec3(way.x * 0.7, 1.0, 9.0 - way.y * 0.7)), noise(q * 0.9 + vec3(3.0 + way.y * 0.6, -way.x * 0.6, 4.0)), noise(q * 0.9 + vec3(6.0, 2.0 - way.y * 0.8, way.x * 0.8))) - 0.5;
     q += push2 * 1.7 * folds;
 
-    float a = noise(q + vec3(0.0, time * 0.5, 0.0));
-    float b = noise(q * 0.9 + vec3(11.0, 0.0, -time * 0.4));
+    float a = noise(q + vec3(0.0, way * 0.5));
+    float b = noise(q * 0.9 + vec3(11.0, way.yx * -0.4));
     vec3 color = mix(colorA.rgb, colorB.rgb, smoothstep(0.25, 0.75, a));
     color = mix(color, colorC.rgb, smoothstep(0.4, 0.8, b));
-    float light = smoothstep(0.55, 0.95, noise(q * 1.1 + vec3(2.0, 17.0, time * 0.6)));
+    float light = smoothstep(0.55, 0.95, noise(q * 1.1 + vec3(2.0 - way.y * 0.6, 17.0, way.x * 0.6)));
     color = mix(color, colorD.rgb, light * highlights);
     // The folds look like cloth when one side of them is a little lighter.
     color *= 0.82 + 0.55 * clamp(0.5 + push2.x + push.y, 0.0, 1.0);

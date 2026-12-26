@@ -11,7 +11,8 @@
         { "NAME": "movement", "LABEL": "Movement", "TYPE": "float", "MIN": 0.0, "MAX": 3.0, "DEFAULT": 1.0 },
         { "NAME": "particles", "LABEL": "Particles", "TYPE": "float", "MIN": 0.0, "MAX": 1.0, "DEFAULT": 0.5 },
         { "NAME": "surfaceColor", "LABEL": "Water above", "TYPE": "color", "DEFAULT": [0.16, 0.62, 0.74, 1.0] },
-        { "NAME": "deepColor", "LABEL": "Water to the sides", "TYPE": "color", "DEFAULT": [0.01, 0.10, 0.23, 1.0] }
+        { "NAME": "deepColor", "LABEL": "Water to the sides", "TYPE": "color", "DEFAULT": [0.01, 0.10, 0.23, 1.0] },
+        { "NAME": "loopSeconds", "LABEL": "Loop (seconds)", "TYPE": "float", "MIN": 10.0, "MAX": 900.0, "DEFAULT": 120.0 }
     ]
 }*/
 
@@ -53,17 +54,54 @@ float noise(vec3 p) {
                mix(mix(random(i + o.xxy), random(i + o.yxy), f.x), mix(random(i + o.xyy), random(i + o.yyy), f.x), f.y), f.z);
 }
 
+// The number of a cell when the same cells come again after count of them. Halfway into the cell,
+// as the graphics card may round mod(count, count) to count.
+float again(float cell, float count) {
+    return floor(mod(floor(cell) + 0.5, count));
+}
+
+// The same grid of noise again after a number of cells along z.
+float noise(vec3 p, float cells) {
+    vec3 i = floor(p);
+    vec3 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    vec3 a = vec3(i.xy, again(i.z, cells));
+    vec3 b = vec3(i.xy, again(i.z + 1.0, cells));
+    vec2 o = vec2(0.0, 1.0);
+    return mix(mix(mix(random(a), random(a + o.yxx), f.x), mix(random(a + o.xyx), random(a + o.yyx), f.x), f.y),
+               mix(mix(random(b), random(b + o.yxx), f.x), mix(random(b + o.xyx), random(b + o.yyx), f.x), f.y), f.z);
+}
+
+// An angle that grows by about rate radians per second, but by whole turns in a loop.
+float cycle(float rate) {
+    float whole = max(1.0, floor(abs(rate) * loopSeconds / (2.0 * PI) + 0.5));
+    return sign(rate) * whole * 2.0 * PI * fract(TIME / loopSeconds);
+}
+
+// A way through the noise at about this speed per second, which ends where it began.
+vec2 circle(float speed) {
+    float angle = 2.0 * PI * fract(TIME / loopSeconds);
+    return speed * loopSeconds / (2.0 * PI) * vec2(sin(angle), 1.0 - cos(angle));
+}
+
+// Noise that changes in place at about rate cells per second, by a whole number of them in a loop.
+// It is slowest on the borders of the cells, so each noise starts at another place between those.
+float changing(vec2 p, float rate, float start) {
+    float cells = max(3.0, floor(rate * movement * loopSeconds + 0.5));
+    return noise(vec3(p, start + (movement > 0.0 ? cells * fract(TIME / loopSeconds) : 0.0)), cells);
+}
+
 // Bright lines where waves gather the light.
-float net(vec2 p, float time) {
-    vec2 bend = vec2(noise(vec3(p * 0.8, time)), noise(vec3(p * 0.8 + 19.0, time))) - 0.5;
+float net(vec2 p) {
+    vec2 bend = vec2(changing(p * 0.8, 0.22, 0.1), changing(p * 0.8 + 19.0, 0.22, 0.6)) - 0.5;
     p += bend * 1.6;
-    float a = 1.0 - abs(noise(vec3(p * 1.1, time * 1.2 + 3.0)) * 2.0 - 1.0);
-    float b = 1.0 - abs(noise(vec3(p.yx * 1.9 + 7.0, time * 1.5 + 11.0)) * 2.0 - 1.0);
+    float a = 1.0 - abs(changing(p * 1.1 + 43.0, 0.264, 0.35) * 2.0 - 1.0);
+    float b = 1.0 - abs(changing(p.yx * 1.9 + 7.0, 0.33, 0.85) * 2.0 - 1.0);
     return pow(a, 7.0) * 0.8 + pow(b, 7.0) * 0.45 + pow(a * b, 5.0) * 0.7;
 }
 
 // Particles on tubes around the zenith, which slowly sink and sway.
-float floating(vec3 d, float time) {
+float floating(vec3 d) {
     float s = max(length(d.xz), 0.0001);
     float around = atan(d.x, -d.z) / (2.0 * PI) + 0.5;
     float radius = 1.6 * PI / RENDERSIZE.y;
@@ -71,12 +109,15 @@ float floating(vec3 d, float time) {
     for (int i = 0; i < 9; ++i) {
         float tube = float(i);
         float size = pow(1.28, tube);
-        vec2 g = vec2((around + fract(tube * 0.381)) * 13.0, (d.y / s + mod(time * 0.045 / size, 200.0)) / 0.5);
-        vec2 cell = vec2(mod(floor(g.x), 13.0), mod(floor(g.y), 400.0));
+        // They sink by a whole number of cells in a loop, and after those the same ones come again.
+        float cells = max(4.0, floor(movement * loopSeconds * 0.045 / (size * 0.5) + 0.5));
+        float sunk = movement > 0.0 ? cells * fract(TIME / loopSeconds) : 0.0;
+        vec2 g = vec2((around + fract(tube * 0.381)) * 13.0, d.y / s / 0.5 + sunk + tube * 0.618);
+        vec2 cell = vec2(again(g.x, 13.0), again(g.y, cells));
         vec3 r = random3(vec3(cell + 5.0, tube * 7.0 + 2.0));
         if (r.z > particles)
             continue;
-        vec2 sway = 0.12 * vec2(sin(time * (0.3 + 0.4 * r.x) + r.y * 40.0), cos(time * (0.25 + 0.3 * r.y) + r.x * 40.0));
+        vec2 sway = 0.12 * vec2(sin(cycle(movement * (0.3 + 0.4 * r.x)) + r.y * 40.0), cos(cycle(movement * (0.25 + 0.3 * r.y)) + r.x * 40.0));
         vec2 off = (fract(g) - (0.35 + 0.3 * r.xy) - sway) * vec2(2.0 * PI / 13.0 * s, 0.5 * s * s);
         float near = 1.0 / size;
         float dotSize = radius * (0.7 + 2.6 * near * r.x);
@@ -88,7 +129,6 @@ float floating(vec3 d, float time) {
 void main() {
     vec3 d = viewDirection();
     vec3 toSun = toDirection(sun);
-    float time = TIME * movement;
     float height = d.y * 0.5 + 0.5;
     float toward = dot(d, toSun);
 
@@ -100,7 +140,7 @@ void main() {
         // The surface is a plane above. Far away it disappears in the water.
         vec2 p = d.xz / (d.y + 0.05) * 2.6 / waveSize;
         float near = smoothstep(0.12, 0.8, d.y);
-        float light = net(p, time * 0.22) * near;
+        float light = net(p) * near;
         color += mix(surfaceColor.rgb, vec3(1.0), 0.45) * light * waves * (0.35 + 0.9 * exp((toward - 1.0) * 3.0));
         color += vec3(0.9, 1.0, 0.95) * exp((toward - 1.0) * 60.0) * (0.5 + 1.2 * light);
     }
@@ -109,11 +149,12 @@ void main() {
     vec3 aside = d - toSun * toward;
     aside /= max(length(aside), 0.0001);
     float wide = acos(clamp(toward, -1.0, 1.0));
-    float beam = noise(aside * 5.0 + vec3(0.0, time * 0.16, 3.0)) * noise(aside * 11.0 + vec3(time * 0.11, 9.0, 0.0));
+    vec2 way = circle(movement);
+    float beam = noise(aside * 5.0 + vec3(way.y * 0.16, way.x * 0.16, 3.0)) * noise(aside * 11.0 + vec3(way.x * 0.11, 9.0, way.y * 0.11));
     beam = smoothstep(0.18, 0.62, beam) * smoothstep(0.05, 0.4, wide) * exp(-wide * 1.05);
     color += mix(surfaceColor.rgb, vec3(1.0), 0.3) * beam * beams * 0.75;
 
-    color += vec3(0.75, 0.95, 1.0) * floating(d, time) * 0.5 * (0.5 + height * 0.6);
+    color += vec3(0.75, 0.95, 1.0) * floating(d) * 0.5 * (0.5 + height * 0.6);
     // A little grain hides the steps between colors on projectors.
     color += (random(vec3(floor(isf_FragNormCoord * RENDERSIZE), 1.0)) - 0.5) / 255.0;
     gl_FragColor = vec4(1.0 - exp(-color * 1.3), 1.0);
