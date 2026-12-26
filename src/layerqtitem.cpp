@@ -31,6 +31,7 @@
 #endif
 #include <layers/textlayer.h>
 #ifdef SHADER_LAYER
+#include <audio/soundanalyser.h>
 #include <layers/shaderlayer.h>
 #endif
 #ifdef WEB_LAYER
@@ -1805,6 +1806,76 @@ QVariantMap LayerQtItem::layerShaderValues() const {
     return shader ? shader->inputValues() : QVariantMap();
 }
 
+bool LayerQtItem::layerShaderEffect() const {
+    const ShaderLayer *shader = asShaderLayer(m_layer);
+    return shader && shader->isEffect();
+}
+
+void LayerQtItem::setLayerShaderEffect(bool effect) {
+    ShaderLayer *shader = asShaderLayer(m_layer);
+    if (shader && shader->usedAsEffect() != effect) {
+        shader->setUsedAsEffect(effect);
+        Q_EMIT layerShaderChanged();
+        Q_EMIT layerValueChanged();
+        Q_EMIT layerNeedsSave();
+    }
+}
+
+bool LayerQtItem::layerShaderNeedsPicture() const {
+    const ShaderLayer *shader = asShaderLayer(m_layer);
+    return shader && shader->needsPicture();
+}
+
+int LayerQtItem::layerShaderReduction() const {
+    const ShaderLayer *shader = asShaderLayer(m_layer);
+    return shader ? shader->effectReduction() : 1;
+}
+
+void LayerQtItem::setLayerShaderReduction(int reduction) {
+    ShaderLayer *shader = asShaderLayer(m_layer);
+    if (shader && shader->effectReduction() != reduction) {
+        shader->setEffectReduction(reduction);
+        Q_EMIT layerValueChanged();
+        Q_EMIT layerNeedsSave();
+    }
+}
+
+QVariantMap LayerQtItem::layerShaderSoundLinks() const {
+    const ShaderLayer *shader = asShaderLayer(m_layer);
+    return shader ? shader->soundLinks() : QVariantMap();
+}
+
+void LayerQtItem::setLayerShaderSoundLink(const QString &name, int band, double amount) {
+    ShaderLayer *shader = asShaderLayer(m_layer);
+    if (shader && shader->setSoundLink(name, band, amount)) {
+        Q_EMIT layerShaderValuesChanged();
+        Q_EMIT layerNeedsSave();
+    }
+}
+
+void LayerQtItem::pollShaderSound() {
+    const ShaderLayer *shader = asShaderLayer(m_layer);
+    const bool effectShown = shader && shader->effectShown();
+    if (effectShown != m_shaderEffectShown) {
+        m_shaderEffectShown = effectShown;
+        Q_EMIT layerShaderEffectShownChanged();
+    }
+    QVariantList bands;
+    QString problem;
+    if (shader && shader->followsSound()) {
+        // Also while the layer is hidden, so that it can be adjusted before it is shown.
+        auto &analyser = cplay::audio::SoundAnalyser::instance();
+        for (const float band : analyser.current().bands)
+            bands.append(band);
+        problem = QString::fromStdString(analyser.problem());
+    }
+    if (bands != m_shaderSound || problem != m_shaderSoundProblem) {
+        m_shaderSound = std::move(bands);
+        m_shaderSoundProblem = std::move(problem);
+        Q_EMIT layerShaderSoundChanged();
+    }
+}
+
 void LayerQtItem::setLayerShaderInput(const QString &name, const QVariantList &value) {
     ShaderLayer *shader = asShaderLayer(m_layer);
     if (shader && shader->setInputValue(name, value)) {
@@ -1848,7 +1919,7 @@ void LayerQtItem::defaultLayerShaderSize() {
 
 QSize LayerQtItem::layerShaderSize() const {
     const ShaderLayer *shader = asShaderLayer(m_layer);
-    return shader ? QSize(shader->width(), shader->height()) : QSize();
+    return shader ? QSize(shader->textureWidth(), shader->textureHeight()) : QSize();
 }
 
 void LayerQtItem::setLayerShaderSize(QSize size) {
@@ -1905,6 +1976,14 @@ QVariantList LayerQtItem::layerShaderInputs() const { return {}; }
 QString LayerQtItem::layerShaderDescription() const { return {}; }
 QVariantMap LayerQtItem::layerShaderValues() const { return {}; }
 void LayerQtItem::setLayerShaderInput(const QString &, const QVariantList &) {}
+bool LayerQtItem::layerShaderEffect() const { return false; }
+void LayerQtItem::setLayerShaderEffect(bool) {}
+bool LayerQtItem::layerShaderNeedsPicture() const { return false; }
+int LayerQtItem::layerShaderReduction() const { return 1; }
+void LayerQtItem::setLayerShaderReduction(int) {}
+QVariantMap LayerQtItem::layerShaderSoundLinks() const { return {}; }
+void LayerQtItem::setLayerShaderSoundLink(const QString &, int, double) {}
+void LayerQtItem::pollShaderSound() {}
 void LayerQtItem::triggerLayerShaderEvent(const QString &) {}
 void LayerQtItem::resetLayerShaderInputs() {}
 void LayerQtItem::restartLayerShader() {}
@@ -2894,6 +2973,7 @@ void LayerQtItem::handleWindowChanged(QQuickWindow *win) {
                     Q_EMIT layerShaderChanged();
                     Q_EMIT layerShaderValuesChanged();
                 }
+                pollShaderSound();
 #endif
 #ifdef CAPTURE_SUPPORT
                 const QString captureStatus = layerCaptureStatus();

@@ -8,7 +8,7 @@ set(CPLAY_VERSION_MAJOR 2)
 set(CPLAY_VERSION_MINOR 5)
 set(CPLAY_VERSION_PATCH 0)
 set(CPLAY_VERSION_PR_NAME "Beta")
-set(CPLAY_VERSION_PR_VERS 10)
+set(CPLAY_VERSION_PR_VERS 11)
 
 qt_add_executable(${TARGET_NAME})
 set_compile_options(${TARGET_NAME})
@@ -64,6 +64,10 @@ set(SOURCE_FILES
     audio/portaudiolock.h
     audio/sharedaudiooutput.cpp
     audio/sharedaudiooutput.h
+    audio/soundanalyser.cpp
+    audio/soundanalyser.h
+    audio/soundfeatures.cpp
+    audio/soundfeatures.h
     audio/speakersettings.h
     audio/speakertest.cpp
     audio/speakertest.h
@@ -154,6 +158,8 @@ set(SOURCE_FILES
     utils/autosave.cpp
     utils/autosave.h
     utils/documenttypes.h
+    utils/effecttexture.cpp
+    utils/effecttexture.h
     utils/glstateguard.h
     utils/isfshader.cpp
     utils/isfshader.h
@@ -1018,6 +1024,12 @@ if(BUILD_TESTING)
     target_link_libraries(cplay-isf-test PRIVATE nlohmann_json::nlohmann_json)
     # Also reads the shaders that are installed with C-Play.
     add_test(NAME cplay-isf-test COMMAND cplay-isf-test "${PROJECT_SOURCE_DIR}/data/shaders")
+
+    add_executable(cplay-sound-test ../tests/soundfeatures.cpp audio/soundfeatures.cpp audio/soundfeatures.h)
+    set_target_properties(cplay-sound-test PROPERTIES
+        WIN32_EXECUTABLE FALSE AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+    target_include_directories(cplay-sound-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    add_test(NAME cplay-sound-test COMMAND cplay-sound-test)
 
     if(WIN32)
         add_executable(cplay-file-open-test ../tests/windowsfileopen.cpp

@@ -34,17 +34,21 @@ struct ParseError : std::runtime_error {
 // ---- GLSL ------------------------------------------------------------------
 
 constexpr std::string_view Vertex = R"(#version 330 core
+// From the part of the texture that is drawn to the picture in it, which can be flipped or turned.
+uniform mat2 cplay_uvMatrix = mat2(1.0);
+uniform vec2 cplay_uvOffset = vec2(0.0);
 out vec2 cplay_uv;
 void main() {
     vec2 ndc = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0);
-    cplay_uv = ndc * 0.5 + 0.5;
+    cplay_uv = cplay_uvMatrix * (ndc * 0.5 + 0.5) + cplay_uvOffset;
     gl_Position = vec4(ndc, 0.0, 1.0);
 }
 )";
 
 // Placed before the source of the file. Names the file can use are the ones ISF defines, plus
-// cplay_direction. They are macros where a value depends on the pixel, so that the source may
-// also use them to initialize its own global variables.
+// cplay_direction, cplay_directionAt(), cplay_uvAt(), cplay_flat, cplay_sound and cplay_beat. They are macros
+// where a value depends on the pixel, so that the source may also use them to initialize its own
+// global variables.
 constexpr std::string_view Prologue = R"(#define CPLAY 1
 layout(location = 0) out vec4 cplay_outColor;
 in vec2 cplay_uv;
@@ -56,26 +60,40 @@ uniform vec2 RENDERSIZE;
 uniform vec4 DATE;
 uniform int cplay_gridMode;    // BaseLayer::GridMode the picture is shown with
 uniform float cplay_halfFov;   // dome: angle from the zenith to the edge of the image circle, in radians
+uniform vec4 cplay_sound;      // level, bass, mid and treble of the sound the master plays, 0..1
+uniform float cplay_beat;      // 1 on a beat, then falling to 0
 vec4 cplay_fragColor = vec4(0.0, 0.0, 0.0, 1.0);
+
+// As an effect on another layer (see ShaderLayer::applyTo()): its picture, in one eye of its texture.
+uniform int cplay_effect = 0;  // 0: no effect, 1: changes the picture, 2: draws over it
+uniform float cplay_strength = 1.0;
+uniform sampler2D cplay_image;
+uniform vec2 cplay_imageSize = vec2(1.0);        // pixels
+uniform mat2 cplay_imageMatrix = mat2(1.0);      // from the picture to the texture
+uniform vec2 cplay_imageOffset = vec2(0.0);
+uniform vec2 cplay_layerSize;                    // pixels of the whole texture
+uniform vec4 cplay_region = vec4(1.0, 1.0, 0.0, 0.0); // from the picture to the grid, when it is cropped
+uniform mat3 cplay_rotation = mat3(1.0);         // of a cropped fisheye picture
 
 // Direction from the dome centre to where the picture shows uv: +y the zenith, -z the front,
 // +x to the right, before the layer is rotated. A flat picture is a 90 degree wide view ahead.
 vec3 cplay_directionAt(vec2 uv) {
     const float PI = 3.14159265358979;
     if (cplay_gridMode == 2) { // dome master, the front at the bottom
-        vec2 c = uv * 2.0 - 1.0;
+        vec2 c = (uv * cplay_region.xy + cplay_region.zw) * 2.0 - 1.0;
         float rho = length(c);
         float polar = min(rho * cplay_halfFov, PI);
         vec2 side = rho > 0.0 ? c * (sin(polar) / rho) : vec2(0.0);
-        return vec3(side.x, cos(polar), side.y);
+        return cplay_rotation * vec3(side.x, cos(polar), side.y);
     }
     if (cplay_gridMode == 3) { // equirectangular, the front in the middle
+        uv = uv * cplay_region.xy + cplay_region.zw;
         float az = (uv.x * 2.0 - 1.0) * PI;
         float el = (uv.y - 0.5) * PI;
         return vec3(cos(el) * sin(az), sin(el), -cos(el) * cos(az));
     }
     if (cplay_gridMode == 4) { // equi-angular cubemap, the inverse of xyz_to_eac() in layersrenderer.cpp
-        vec2 pad = 2.0 / RENDERSIZE;
+        vec2 pad = 2.0 / cplay_layerSize;
         float column = clamp((uv.x - pad.x) / (1.0 - 2.0 * pad.x) * 3.0, 0.0, 2.9999);
         int face = int(column) + (uv.y < 0.5 ? 0 : 3);
         vec2 f = vec2(fract(column), (uv.y - (uv.y < 0.5 ? 0.0 : 0.5) - pad.y) / (0.5 - 2.0 * pad.y));
@@ -93,10 +111,81 @@ vec3 cplay_directionAt(vec2 uv) {
     return normalize(vec3(uv * 2.0 - 1.0, -1.0) * vec3(1.0, RENDERSIZE.y / RENDERSIZE.x, 1.0));
 }
 
+// The other way: where the picture shows a direction.
+vec2 cplay_uvAt(vec3 direction) {
+    const float PI = 3.14159265358979;
+    vec3 d = normalize(direction);
+    if (cplay_gridMode == 2) {
+        d = d * cplay_rotation; // turned back
+        float side = length(d.xz);
+        float rho = atan(side, d.y) / cplay_halfFov;
+        vec2 uv = (side > 0.0 ? d.xz * (rho / side) : vec2(0.0)) * 0.5 + 0.5;
+        return (uv - cplay_region.zw) / cplay_region.xy;
+    }
+    if (cplay_gridMode == 3) {
+        vec2 uv = vec2(atan(d.x, -d.z) / (2.0 * PI), asin(clamp(d.y, -1.0, 1.0)) / PI) + 0.5;
+        return (uv - cplay_region.zw) / cplay_region.xy;
+    }
+    if (cplay_gridMode == 4) {
+        vec3 n = vec3(d.y, -d.x, d.z);
+        vec3 a = abs(n);
+        int face;
+        vec2 f;
+        if (a.z >= a.x && a.z >= a.y) {
+            face = n.z > 0.0 ? 1 : 4;
+            f = (n.z > 0.0 ? vec2(n.x, -n.y) : vec2(-n.y, n.x)) / a.z;
+        } else if (a.x >= a.y) {
+            face = n.x < 0.0 ? 0 : 2;
+            f = (n.x < 0.0 ? vec2(n.z, -n.y) : vec2(-n.z, -n.y)) / a.x;
+        } else {
+            face = n.y > 0.0 ? 3 : 5;
+            f = (n.y > 0.0 ? vec2(-n.z, n.x) : vec2(n.z, n.x)) / a.y;
+        }
+        f = atan(f) * (2.0 / PI) + 0.5;
+        vec2 pad = 2.0 / cplay_layerSize;
+        return vec2((f.x + float(face % 3)) * (1.0 - 2.0 * pad.x) / 3.0 + pad.x,
+                    f.y * (0.5 - 2.0 * pad.y) + pad.y + (face > 2 ? 0.5 : 0.0));
+    }
+    vec2 p = d.xy / max(-d.z, 0.001);
+    return vec2(p.x, p.y * RENDERSIZE.x / RENDERSIZE.y) * 0.5 + 0.5;
+}
+
+// The picture of the layer. Positions outside it give its edge, or the other side of a sphere.
+vec2 cplay_textureCoord(vec2 uv) {
+    if (cplay_gridMode == 3 && cplay_region == vec4(1.0, 1.0, 0.0, 0.0))
+        uv.x = fract(uv.x);
+    vec2 edge = 0.5 / cplay_imageSize;
+    return cplay_imageMatrix * clamp(uv, edge, 1.0 - edge) + cplay_imageOffset;
+}
+vec4 cplay_texture(sampler2D image, vec2 uv) { return texture(image, cplay_textureCoord(uv)); }
+vec4 cplay_texture(sampler2D image, vec2 uv, float bias) { return texture(image, cplay_textureCoord(uv)); }
+vec4 cplay_textureLod(sampler2D image, vec2 uv, float lod) { return textureLod(image, cplay_textureCoord(uv), 0.0); }
+
+vec4 cplay_applyEffect(vec4 color) {
+    vec4 image = cplay_texture(cplay_image, cplay_uv);
+    if (cplay_effect == 2) // a picture of its own fills the shape of the layer
+        color = vec4(mix(image.rgb, color.rgb, color.a), image.a);
+    float alpha = mix(image.a, color.a, cplay_strength);
+    vec3 rgb = mix(image.rgb * image.a, color.rgb * color.a, cplay_strength);
+    return vec4(alpha > 0.0 ? rgb / alpha : color.rgb, alpha);
+}
+
 #define cplay_direction cplay_directionAt(cplay_uv)
+#define cplay_flat (cplay_gridMode < 2)
 #define cplay_fragCoord vec4(cplay_uv * RENDERSIZE, 0.0, 1.0)
 #define isf_FragNormCoord cplay_uv
 #define vv_FragNormCoord cplay_uv
+#define IMG_NORM_PIXEL(image, coord) cplay_texture(image, coord)
+#define IMG_PIXEL(image, coord) cplay_texture(image, (coord) / cplay_imageSize)
+#define IMG_THIS_NORM_PIXEL(image) cplay_texture(image, cplay_uv)
+#define IMG_THIS_PIXEL(image) cplay_texture(image, cplay_uv)
+#define IMG_SIZE(image) cplay_imageSize
+// The same for the inputs that are sound, see buildFragment().
+#define cplay_sound_IMG_NORM_PIXEL(image, coord) texture(image, coord)
+#define cplay_sound_IMG_PIXEL(image, coord) texture(image, (coord) / vec2(textureSize(image, 0)))
+#define cplay_sound_IMG_THIS_NORM_PIXEL(image) texture(image, cplay_uv)
+#define cplay_sound_IMG_THIS_PIXEL(image) texture(image, cplay_uv)
+#define cplay_sound_IMG_SIZE(image) vec2(textureSize(image, 0))
 )";
 
 // Placed after the source of the file, whose main() is renamed. {} is the variable holding the
@@ -108,7 +197,8 @@ void main() {{
     vec4 color = {};
     if (any(isnan(color)) || any(isinf(color)))
         color = vec4(0.0, 0.0, 0.0, 1.0);
-    cplay_outColor = clamp(color, 0.0, 1.0);
+    color = clamp(color, 0.0, 1.0);
+    cplay_outColor = cplay_effect == 0 ? color : cplay_applyEffect(color);
 }}
 )";
 
@@ -181,10 +271,24 @@ void blank(std::vector<Token> &tokens, size_t from, size_t to) {
     }
 }
 
-// The fragment shader for the source of a file: GLSL that a core profile accepts, with the
-// inputs declared and the names ISF defines available.
-std::string buildFragment(std::string_view source, const std::vector<Input> &inputs) {
+// The first argument of the call whose name is tokens[i], when it is a plain name.
+std::string_view firstArgument(const std::vector<Token> &tokens, size_t i) {
+    const size_t open = nextToken(tokens, i);
+    if (open >= tokens.size() || tokens[open].text != "(")
+        return {};
+    const size_t name = nextToken(tokens, open);
+    return name < tokens.size() && tokens[name].kind == Token::Identifier ? std::string_view(tokens[name].text)
+                                                                         : std::string_view();
+}
+
+// Completes shader with the fragment shader for the source of a file: GLSL that a core profile
+// accepts, with the inputs declared and the names ISF defines available.
+void buildFragment(std::string_view source, Shader &shader) {
     std::vector<Token> tokens = tokenize(source);
+    const auto isSound = [&shader](std::string_view name) {
+        return std::ranges::find(shader.waveforms, name) != shader.waveforms.end()
+               || std::ranges::find(shader.spectra, name) != shader.spectra.end();
+    };
 
     int version = 330;
     std::string extensions;
@@ -239,12 +343,22 @@ std::string buildFragment(std::string_view source, const std::vector<Input> &inp
         if (token.kind != Token::Identifier)
             continue;
 
+        if (token.text.starts_with("texture2D"))
+            token.text.erase(7, 2); // texture2D, texture2DLod, ... -> texture, textureLod, ...
+
         if (token.text == "gl_FragColor") {
             token.text = "cplay_fragColor";
         } else if (token.text == "gl_FragCoord") {
             token.text = "cplay_fragCoord";
-        } else if (token.text.starts_with("texture2D")) {
-            token.text.erase(7, 2); // texture2D, texture2DLod, ... -> texture, textureLod, ...
+        } else if (token.text == "texture" || token.text == "textureLod") {
+            // The picture can be flipped, or one half of a stereoscopic one.
+            if (!shader.image.empty() && firstArgument(tokens, i) == shader.image)
+                token.text.insert(0, "cplay_");
+        } else if (token.text.starts_with("IMG_")) {
+            if (isSound(firstArgument(tokens, i)))
+                token.text.insert(0, "cplay_sound_");
+        } else if (token.text == "cplay_sound" || token.text == "cplay_beat") {
+            shader.readsLevels = true;
         } else if (token.text == "main") {
             const size_t next = nextToken(tokens, i);
             if (next < tokens.size() && tokens[next].text == "(") {
@@ -288,7 +402,13 @@ std::string buildFragment(std::string_view source, const std::vector<Input> &inp
     std::string out = std::format("#version {} core\n", version);
     out += extensions;
     out += Prologue;
-    for (const Input &input : inputs) {
+    if (!shader.image.empty())
+        out += std::format("uniform sampler2D {};\n", shader.image);
+    for (const std::vector<std::string> *names : {&shader.waveforms, &shader.spectra}) {
+        for (const std::string &name : *names)
+            out += std::format("uniform sampler2D {};\n", name);
+    }
+    for (const Input &input : shader.inputs) {
         const char *type = "float";
         switch (input.type) {
         case InputType::Float: type = "float"; break;
@@ -306,7 +426,7 @@ std::string buildFragment(std::string_view source, const std::vector<Input> &inp
     for (const Token &token : tokens)
         out += token.text;
     out += std::vformat(Epilogue, std::make_format_args(result));
-    return out;
+    shader.fragment = std::move(out);
 }
 
 // ---- Header ----------------------------------------------------------------
@@ -379,25 +499,24 @@ InputType inputType(const std::string &type, const std::string &name) {
     if (type == "color") return InputType::Color;
     if (type == "point2D") return InputType::Point2D;
     if (type == "event") return InputType::Event;
-    if (type == "image")
-        throw ParseError(std::format("it needs an image or video (\"{}\"), which is not supported", name));
-    if (type == "audio" || type == "audioFFT")
-        throw ParseError(std::format("it needs sound (\"{}\"), which is not supported", name));
     throw ParseError(std::format("the parameter \"{}\" has the unknown type \"{}\"", name, type));
 }
 
-Input readInput(const json &object) {
+std::string readName(const json &object) {
     if (!object.is_object())
         throw ParseError("a parameter in INPUTS is not an object");
-    Input input;
-    input.name = text(object, "NAME");
-    input.type = inputType(text(object, "TYPE"), input.name);
-
+    const std::string name = text(object, "NAME");
     // The name goes into the source as is.
-    if (input.name.empty() || !isIdentifierStart(input.name[0])
-        || !std::ranges::all_of(input.name, isIdentifierPart)
-        || input.name.starts_with("gl_") || input.name.starts_with("cplay_"))
-        throw ParseError(std::format("\"{}\" cannot be used as a parameter name", input.name));
+    if (name.empty() || !isIdentifierStart(name[0]) || !std::ranges::all_of(name, isIdentifierPart)
+        || name.starts_with("gl_") || name.starts_with("cplay_"))
+        throw ParseError(std::format("\"{}\" cannot be used as a parameter name", name));
+    return name;
+}
+
+Input readInput(const json &object, const std::string &name) {
+    Input input;
+    input.name = name;
+    input.type = inputType(text(object, "TYPE"), name);
 
     input.label = text(object, "LABEL");
     if (input.label.empty())
@@ -506,10 +625,21 @@ void readHeader(std::string_view header, Shader &shader) {
     std::set<std::string> names = {"PASSINDEX", "FRAMEINDEX", "TIME", "TIMEDELTA", "RENDERSIZE", "DATE",
                                    "isf_FragNormCoord", "vv_FragNormCoord", "CPLAY", "main"};
     for (const json &object : *inputs) {
-        Input input = readInput(object);
-        if (!names.insert(input.name).second)
-            throw ParseError(std::format("the parameter name \"{}\" is used twice or reserved", input.name));
-        shader.inputs.push_back(std::move(input));
+        const std::string name = readName(object);
+        if (!names.insert(name).second)
+            throw ParseError(std::format("the parameter name \"{}\" is used twice or reserved", name));
+        const std::string type = text(object, "TYPE");
+        if (type == "image") {
+            if (!shader.image.empty())
+                throw ParseError("it needs several pictures, and an effect gets one: that of the layer it is used on");
+            shader.image = name;
+        } else if (type == "audio") {
+            shader.waveforms.push_back(name);
+        } else if (type == "audioFFT") {
+            shader.spectra.push_back(name);
+        } else {
+            shader.inputs.push_back(readInput(object, name));
+        }
     }
 }
 
@@ -569,7 +699,7 @@ ParseResult parse(std::string_view source) {
         auto shader = std::make_shared<Shader>();
         if (const auto header = findHeader(source))
             readHeader(*header, *shader);
-        shader->fragment = buildFragment(source, shader->inputs);
+        buildFragment(source, *shader);
         return {std::move(shader), {}};
     } catch (const ParseError &e) {
         return {nullptr, e.what()};

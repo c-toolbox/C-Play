@@ -29,6 +29,7 @@ class NdiSender;
 class NodeStreamSender;
 class TextLayer;
 class TextureSubdivision;
+namespace cplay { struct EffectTexture; }
 namespace nodeaudio {
 class LayerAudioOutput;
 class NodeAudioPlayer;
@@ -495,6 +496,14 @@ public:
     virtual unsigned int acquireTextureForRead();
     virtual void releaseTextureForRead(unsigned int texId);
     virtual unsigned int textureInternalFormat() const;
+    // What the renderers draw: textureId(), or the picture that Shader layers used as an effect
+    // made of it, in the same layout (see ShaderLayer::applyEffects()). Render thread.
+    unsigned int shownTextureId() const;
+    void setEffectTexture(std::shared_ptr<const cplay::EffectTexture> texture);
+    // A name by which another layer of the slide can refer to this one. Unlike identifier(), it is
+    // saved and survives undo. Empty until something refers to the layer. A copy gets none.
+    std::string referenceName() const;
+    void setReferenceName(std::string name);
     virtual int width() const;
     virtual int height() const;
     // False while width()/height() describe a stand-in (the master placeholder or the
@@ -880,6 +889,8 @@ protected:
     mutable std::mutex m_updateFrameMutex;
 
     RenderParams renderData;
+    std::shared_ptr<const cplay::EffectTexture> m_effectTexture;
+    std::string m_referenceName;
     PlaneParams planeData;
     FisheyeCrop m_fisheyeCrop;
 

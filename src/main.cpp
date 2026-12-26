@@ -31,6 +31,9 @@
 #include <layers/vulkanvideolayer.h>
 #endif
 #include <layers/textlayer.h>
+#ifdef SHADER_LAYER
+#include <layers/shaderlayer.h>
+#endif
 #include <layers/texturelayer.h>
 #ifdef DIRECTSHOW_LAYER
 #include <layers/directshowlayer.h>
@@ -1607,6 +1610,16 @@ static bool updateMasterNdiLayer(const glm::vec3 &rotXYZ, const glm::vec3 &trans
 #endif
 }
 
+// A Shader layer that changes the pictures of other layers instead of showing one.
+static bool isEffect(const BaseLayer &layer) {
+#ifdef SHADER_LAYER
+    return layer.type() == BaseLayer::LayerType::SHADER && static_cast<const ShaderLayer &>(layer).isEffect();
+#else
+    (void)layer;
+    return false;
+#endif
+}
+
 // Apply every delta in order, but render and advance the players only once.
 // A replacement list controls membership and order, even when it is empty.
 static void applyLayerFrame(const cplay::sync::LayerFrame& frame) {
@@ -1963,7 +1976,8 @@ static void postSyncPreDraw() {
                     else if (layer->ready() && (layer->alpha() > 0.f) && (SyncHelper::instance().variables.alpha < 1.f || mainVideoCropped)) {
                         layer->update();
                         layer->setTranslate(translateXYZ);
-                        layerRender->addLayer(layer);
+                        if (!isEffect(*layer))
+                            layerRender->addLayer(layer);
                     }
                 }
                 else if ((preLoadLayers || layer->shouldPreLoad()) && !layer->ready()) {
@@ -2104,7 +2118,8 @@ static void postSyncPreDraw() {
                     else if (layer->ready() && (layer->alpha() > 0.f)) {
                         layer->update();
                         layer->setTranslate(translateXYZ);
-                        layerRender->addLayer(layer);
+                        if (!isEffect(*layer))
+                            layerRender->addLayer(layer);
                     }
                 }
                 else if ((preLoadLayers || layer->shouldPreLoad()) && !layer->ready()) {
@@ -2115,6 +2130,14 @@ static void postSyncPreDraw() {
                 }
             }
         }
+
+#ifdef SHADER_LAYER
+        // Shader layers used as an effect on the ones shown. Bottom to top.
+        ShaderLayer::applyEffects({secondaryLayers.rbegin(), secondaryLayers.rend()}, [](const std::shared_ptr<BaseLayer> &layer) {
+            const auto &shown = layerRender->getLayers();
+            return std::find(shown.begin(), shown.end(), layer) != shown.end();
+        });
+#endif
 
         // Foreground image layer
         if (!masterNdiActive && foregroundImageLayer->ready() && SyncHelper::instance().variables.alphaFg > 0.f) {

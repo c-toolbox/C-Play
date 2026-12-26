@@ -36,7 +36,7 @@ public:
     ParticleCompositor &operator=(const ParticleCompositor &) = delete;
 
     // Texture to sample for the layer: its particle image while a particle effect plays,
-    // otherwise layer->textureId(). Renders at most once per frame number and layer.
+    // otherwise layer->shownTextureId(). Renders at most once per frame number and layer.
     // gridMode: the BaseLayer::GridMode the layer is drawn with.
     // context: identifies the current OpenGL context. Restores the OpenGL state it changes.
     unsigned int layerTexture(const BaseLayer *layer, int gridMode, int stereoMode, float domeFovDeg,

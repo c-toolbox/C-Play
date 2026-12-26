@@ -74,6 +74,7 @@
 #endif
 #ifdef SHADER_LAYER
 #include <layers/shaderlayer.h>
+#include <utils/effecttexture.h>
 #endif
 #ifdef CONTROL_LAYER
 #include <layers/controllayer.h>
@@ -1786,6 +1787,23 @@ unsigned int BaseLayer::textureId() const {
     if (noSignalImageEnabled())
         return m_noSignalImage->textureId();
     return renderData.texId;
+}
+
+unsigned int BaseLayer::shownTextureId() const {
+    const unsigned int texture = textureId();
+    return texture && m_effectTexture ? m_effectTexture->id : texture;
+}
+
+void BaseLayer::setEffectTexture(std::shared_ptr<const cplay::EffectTexture> texture) {
+    m_effectTexture = std::move(texture);
+}
+
+std::string BaseLayer::referenceName() const {
+    return m_referenceName;
+}
+
+void BaseLayer::setReferenceName(std::string name) {
+    m_referenceName = std::move(name);
 }
 
 void BaseLayer::waitForTexture() {

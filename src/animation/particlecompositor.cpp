@@ -239,7 +239,7 @@ unsigned int ParticleCompositor::layerTexture(const BaseLayer *layer, int gridMo
                                               float domeFovDeg, const void *context, uint64_t frame) {
     if (!layer)
         return 0;
-    const unsigned int source = layer->textureId();
+    const unsigned int source = layer->shownTextureId();
     const LayerAnimState &a = layer->animState();
     if (source == 0 || !layer->animActive() || a.particleMode == 0)
         return source;

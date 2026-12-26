@@ -10,6 +10,7 @@
 #ifdef CPLAY_PORTAUDIO
 
 #include "audio/audiomixer.h"
+#include "audio/soundanalyser.h"
 #include "audiosettings.h"
 #include <sgct/sgct.h>
 #include <algorithm>
@@ -208,7 +209,9 @@ struct VirtualStream {
 // opened on it.
 class Engine {
 public:
-    Engine(PaDeviceIndex device, bool jack) : m_device(device), m_jack(jack) {}
+    Engine(PaDeviceIndex device, bool jack) : m_device(device), m_jack(jack) {
+        SoundAnalyser::instance().addTap(m_tap);
+    }
 
     bool open(int wantChannels, double wantRate);
     void close();
@@ -247,6 +250,9 @@ private:
     std::atomic<bool> m_inCallback{false};
     std::atomic<int64_t> m_lastCallbackMs{0};
     std::atomic<bool> m_dead{false};
+    // For pictures that follow the sound: the system cannot record what ASIO and exclusive WASAPI play.
+    const std::shared_ptr<SoundTap> m_tap = std::make_shared<SoundTap>();
+    std::atomic<bool> m_tapped{false};
 
 #ifdef JACK_SUPPORT
     bool openJack(int wantChannels);
@@ -427,6 +433,7 @@ bool Engine::openDevice(int wantChannels, double wantRate) {
                 }
                 m_channels = ch;
                 m_sampleRate = rate;
+                m_tapped.store(exclusive || api->type == paASIO);
                 const PaStreamInfo *streamInfo = Pa_GetStreamInfo(m_stream);
                 m_outputLatency = streamInfo ? streamInfo->outputLatency : params.suggestedLatency;
                 if (exclusivePasses.size() > 1 && !exclusive)
@@ -521,6 +528,8 @@ void Engine::mix(float *out, int outChannels, unsigned long frames) {
         if (stream && stream->running.load())
             stream->render(out, outChannels, frames);
     }
+    if (m_tapped.load(std::memory_order_relaxed))
+        m_tap->write(out, outChannels, frames, static_cast<int>(m_sampleRate));
     m_lastCallbackMs.store(nowMs(), std::memory_order_relaxed);
     m_inCallback.store(false);
 }

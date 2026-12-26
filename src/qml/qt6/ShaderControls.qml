@@ -15,12 +15,49 @@ import QtQuick.Layouts
 import org.kde.kirigami as Kirigami
 import org.ctoolbox.cplay
 
-// Panel of a Shader layer in the layer view: its time and texture size, and a control for each
-// parameter the shader has.
+// Panel of a Shader layer in the layer view: what it is used for, its time and texture size, and a
+// control for each parameter the shader has, which can follow the sound.
 Rectangle {
     id: root
 
     required property LayerQtItem layerView
+
+    // As an effect: the layers it can change (see LayersModel::effectTargets()).
+    property var targets: []
+    readonly property bool followsSound: layerView.layerShaderSound.length > 0
+
+    function updateTargets() {
+        targets = layerView.layerShaderEffect ? CPlay.slides.selected.effectTargets(layerView.layerIdx) : [];
+    }
+
+    Component.onCompleted: updateTargets()
+
+    Connections {
+        function onLayerShaderChanged() {
+            root.updateTargets();
+        }
+
+        target: root.layerView
+    }
+    Connections {
+        function onDataChanged() {
+            Qt.callLater(root.updateTargets);
+        }
+        function onModelReset() {
+            Qt.callLater(root.updateTargets);
+        }
+        function onRowsInserted() {
+            Qt.callLater(root.updateTargets);
+        }
+        function onRowsMoved() {
+            Qt.callLater(root.updateTargets);
+        }
+        function onRowsRemoved() {
+            Qt.callLater(root.updateTargets);
+        }
+
+        target: CPlay.slides.selected
+    }
 
     color: Qt.alpha(Kirigami.Theme.backgroundColor, 0.92)
     radius: 5
@@ -145,6 +182,25 @@ Rectangle {
 
                 Label {
                     Layout.alignment: Qt.AlignRight
+                    text: qsTr("Use as:")
+                }
+                ComboBox {
+                    Layout.fillWidth: true
+                    currentIndex: root.layerView.layerShaderEffect ? 1 : 0
+                    enabled: !root.layerView.layerShaderNeedsPicture
+                    focusPolicy: Qt.NoFocus
+                    model: [qsTr("A picture of its own"), qsTr("Effect on other layers")]
+
+                    onActivated: index => root.layerView.layerShaderEffect = index === 1
+
+                    ToolTip.visible: hovered
+                    ToolTip.text: root.layerView.layerShaderNeedsPicture
+                                  ? qsTr("This shader changes a picture, so it can only be an effect on other layers.")
+                                  : qsTr("As an effect the shader is drawn over the pictures of the layers you choose. They keep their place, grid and fades.")
+                }
+
+                Label {
+                    Layout.alignment: Qt.AlignRight
                     text: qsTr("Speed:")
                 }
                 RowLayout {
@@ -173,9 +229,30 @@ Rectangle {
 
                 Label {
                     Layout.alignment: Qt.AlignRight
+                    text: qsTr("Detail:")
+                    visible: root.layerView.layerShaderEffect
+                }
+                ComboBox {
+                    Layout.fillWidth: true
+                    currentIndex: root.layerView.layerShaderReduction === 4 ? 2 : root.layerView.layerShaderReduction === 2 ? 1 : 0
+                    focusPolicy: Qt.NoFocus
+                    model: [qsTr("As the layer"), qsTr("Half the size"), qsTr("A quarter of the size")]
+                    visible: root.layerView.layerShaderEffect
+
+                    onActivated: index => root.layerView.layerShaderReduction = 1 << index
+
+                    ToolTip.visible: hovered
+                    ToolTip.text: qsTr("Size of the picture the effect makes of each layer. A smaller one takes less of the graphics card on every machine.")
+                }
+
+                Label {
+                    Layout.alignment: Qt.AlignRight
                     text: qsTr("Size:")
+                    visible: !root.layerView.layerShaderEffect
                 }
                 RowLayout {
+                    visible: !root.layerView.layerShaderEffect
+
                     DeferredSpinBox {
                         id: widthSpinBox
 
@@ -214,6 +291,98 @@ Rectangle {
                         ToolTip.text: qsTr("Use the size that suits the grid of the layer")
                     }
                 }
+            }
+
+            Label {
+                Layout.fillWidth: true
+                Layout.topMargin: Kirigami.Units.smallSpacing
+                font.bold: true
+                text: qsTr("Effect on")
+                visible: root.layerView.layerShaderEffect
+            }
+            Repeater {
+                model: root.targets
+
+                delegate: CheckBox {
+                    required property var modelData
+
+                    Layout.fillWidth: true
+                    checked: modelData.used
+                    focusPolicy: Qt.NoFocus
+                    text: qsTr("%1 (%2)").arg(modelData.title).arg(modelData.type)
+
+                    onToggled: {
+                        CPlay.slides.selected.setEffectTarget(root.layerView.layerIdx, modelData.row, checked);
+                        CPlay.slides.needsSync = true;
+                        Qt.callLater(root.updateTargets);
+                    }
+                }
+            }
+            Label {
+                Layout.fillWidth: true
+                font.pointSize: 9
+                opacity: 0.7
+                text: {
+                    if (root.targets.length === 0)
+                        return qsTr("There is no other layer with a picture in this slide.");
+                    if (!root.targets.some(target => target.used))
+                        return qsTr("Choose the layers that the effect changes.");
+                    if (!root.layerView.layerShaderEffectShown)
+                        return qsTr("Not seen now: show this layer and at least one of those it changes.");
+                    return qsTr("The visibility of this layer is the strength of the effect.");
+                }
+                visible: root.layerView.layerShaderEffect
+                wrapMode: Text.Wrap
+            }
+
+            // The sound as the shader gets it.
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.topMargin: Kirigami.Units.smallSpacing
+                spacing: Kirigami.Units.smallSpacing
+                visible: root.followsSound
+
+                Repeater {
+                    model: [qsTr("Level"), qsTr("Bass"), qsTr("Mid"), qsTr("Treble"), qsTr("Beat")]
+
+                    delegate: ColumnLayout {
+                        id: bandMeter
+
+                        required property int index
+                        required property string modelData
+
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: 1
+                        spacing: 2
+
+                        Label {
+                            font.pointSize: 8
+                            text: bandMeter.modelData
+                        }
+                        Rectangle {
+                            Layout.fillWidth: true
+                            color: Qt.alpha(Kirigami.Theme.textColor, 0.2)
+                            implicitHeight: 5
+                            radius: 2
+
+                            Rectangle {
+                                color: Kirigami.Theme.highlightColor
+                                height: parent.height
+                                radius: 2
+                                width: parent.width * (root.layerView.layerShaderSound[bandMeter.index] ?? 0)
+                            }
+                        }
+                    }
+                }
+            }
+            Label {
+                Layout.fillWidth: true
+                color: Kirigami.Theme.negativeTextColor
+                font.pointSize: 9
+                text: root.layerView.layerShaderSoundProblem
+                textFormat: Text.PlainText
+                visible: text !== ""
+                wrapMode: Text.Wrap
             }
 
             RowLayout {
@@ -256,6 +425,9 @@ Rectangle {
                     readonly property var values: root.layerView.layerShaderValues[modelData.name] ?? [0, 0, 0, 0]
                     // A point without a range is in pixels of the picture.
                     readonly property bool inPixels: type === "point2D" && !modelData.hasRange
+                    readonly property bool canFollowSound: type === "float" || type === "event"
+                    // Band and amount while it follows the sound.
+                    readonly property var soundLink: root.layerView.layerShaderSoundLinks[modelData.name]
 
                     function set(newValues) {
                         root.layerView.setLayerShaderInput(modelData.name, newValues);
@@ -264,13 +436,49 @@ Rectangle {
                     Layout.fillWidth: true
                     spacing: 0
 
-                    Label {
+                    RowLayout {
                         Layout.fillWidth: true
-                        elide: Text.ElideRight
-                        font.pointSize: 9
-                        text: inputRow.modelData.label
-                        textFormat: Text.PlainText
-                        visible: inputRow.type !== "bool" && inputRow.type !== "event"
+                        spacing: Kirigami.Units.smallSpacing
+
+                        Label {
+                            Layout.fillWidth: true
+                            elide: Text.ElideRight
+                            font.pointSize: 9
+                            text: inputRow.modelData.label
+                            textFormat: Text.PlainText
+                            visible: inputRow.type !== "bool" && inputRow.type !== "event"
+                        }
+                        Button {
+                            focusPolicy: Qt.NoFocus
+                            icon.name: "media-playback-start"
+                            text: inputRow.modelData.label
+                            visible: inputRow.type === "event"
+
+                            onClicked: root.layerView.triggerLayerShaderEvent(inputRow.modelData.name)
+
+                            ToolTip.visible: hovered
+                            ToolTip.text: qsTr("Trigger this now, on all machines")
+                        }
+                        ToolButton {
+                            Layout.preferredHeight: Kirigami.Units.gridUnit * 1.4
+                            checkable: true
+                            checked: inputRow.soundLink !== undefined
+                            focusPolicy: Qt.NoFocus
+                            font.pointSize: 9
+                            icon.height: Kirigami.Units.iconSizes.small
+                            icon.name: "audio-volume-high"
+                            icon.width: Kirigami.Units.iconSizes.small
+                            text: inputRow.type === "event" ? qsTr("On each beat") : qsTr("Follow the sound")
+                            visible: inputRow.canFollowSound
+
+                            // The bass, by half of the range; an event uses neither.
+                            onToggled: root.layerView.setLayerShaderSoundLink(inputRow.modelData.name, checked ? 1 : -1, 0.5)
+
+                            ToolTip.visible: hovered
+                            ToolTip.text: inputRow.type === "event"
+                                          ? qsTr("Trigger this on each beat of the sound that the master plays")
+                                          : qsTr("Move this parameter with the sound that the master plays")
+                        }
                     }
                     NumberControl {
                         Layout.fillWidth: true
@@ -280,6 +488,41 @@ Rectangle {
                         visible: inputRow.type === "float"
 
                         onModified: newValue => inputRow.set([newValue])
+                    }
+                    RowLayout {
+                        Layout.fillWidth: true
+                        spacing: Kirigami.Units.smallSpacing
+                        visible: inputRow.type === "float" && inputRow.soundLink !== undefined
+
+                        ComboBox {
+                            Layout.preferredWidth: Kirigami.Units.gridUnit * 6
+                            currentIndex: inputRow.soundLink?.band ?? 0
+                            focusPolicy: Qt.NoFocus
+                            model: [qsTr("Level"), qsTr("Bass"), qsTr("Mid"), qsTr("Treble"), qsTr("Beat")]
+
+                            onActivated: index => root.layerView.setLayerShaderSoundLink(inputRow.modelData.name, index, inputRow.soundLink.amount)
+
+                            ToolTip.visible: hovered
+                            ToolTip.text: qsTr("The part of the sound that moves the parameter")
+                        }
+                        Slider {
+                            Layout.fillWidth: true
+                            focusPolicy: Qt.NoFocus
+                            from: -1
+                            to: 1
+                            value: inputRow.soundLink?.amount ?? 0
+
+                            onMoved: root.layerView.setLayerShaderSoundLink(inputRow.modelData.name, inputRow.soundLink.band, value)
+
+                            ToolTip.visible: hovered
+                            ToolTip.text: qsTr("How far a loud sound moves the parameter from the value above, to the right up and to the left down")
+                        }
+                        Label {
+                            Layout.preferredWidth: Kirigami.Units.gridUnit * 2.5
+                            font.pointSize: 9
+                            horizontalAlignment: Text.AlignRight
+                            text: qsTr("%1 %").arg(Math.round((inputRow.soundLink?.amount ?? 0) * 100))
+                        }
                     }
                     CheckBox {
                         checked: inputRow.values[0] !== 0
@@ -350,17 +593,6 @@ Rectangle {
                         visible: inputRow.type === "point2D"
 
                         onModified: newValue => inputRow.set([inputRow.values[0], newValue])
-                    }
-                    Button {
-                        focusPolicy: Qt.NoFocus
-                        icon.name: "media-playback-start"
-                        text: inputRow.modelData.label
-                        visible: inputRow.type === "event"
-
-                        onClicked: root.layerView.triggerLayerShaderEvent(inputRow.modelData.name)
-
-                        ToolTip.visible: hovered
-                        ToolTip.text: qsTr("Trigger this now, on all machines")
                     }
                 }
             }

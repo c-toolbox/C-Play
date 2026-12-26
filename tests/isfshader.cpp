@@ -136,11 +136,42 @@ void testSource() {
     check(parsed("void main() { gl_FragColor = vec4(1.0); }")->inputs.empty(), "plain fragment shader");
 }
 
+// A picture to change is not a parameter, and is always read through cplay_texture().
+void testPicture() {
+    const auto shader = parsed(withInputs(R"({ "NAME": "inputImage", "TYPE": "image" }, { "NAME": "amount", "TYPE": "float" })",
+        "uniform sampler2D other;\n"
+        "void main() {\n"
+        "    vec4 a = IMG_THIS_PIXEL(inputImage) + IMG_NORM_PIXEL(inputImage, vec2(0.5));\n"
+        "    a += texture2D(inputImage, vec2(0.1)) + texture( inputImage, vec2(0.2));\n"
+        "    a += texture2D(other, vec2(0.3));\n"
+        "    gl_FragColor = a * amount;\n"
+        "}"));
+    check(shader->image == "inputImage" && !shader->usesSound(), "picture input");
+    check(shader->inputs.size() == 1 && shader->inputs[0].name == "amount", "the picture is not a parameter");
+    const std::string &code = shader->fragment;
+    check(contains(code, "uniform sampler2D inputImage"), "declaration of the picture");
+    check(contains(code, "cplay_texture(inputImage, vec2(0.1))") && contains(code, "cplay_texture( inputImage, vec2(0.2))"), "texture() of the picture");
+    check(contains(code, " texture(other, vec2(0.3))"), "texture() of something else");
+    check(parsed(withInputs(""))->image.empty(), "no picture");
+}
+
+void testSound() {
+    const auto shader = parsed(withInputs(R"({ "NAME": "wave", "TYPE": "audio" }, { "NAME": "bars", "TYPE": "audioFFT", "MAX": 64 })",
+        "void main() { gl_FragColor = IMG_NORM_PIXEL(wave, vec2(0.5)) + IMG_NORM_PIXEL(bars, vec2(0.1)) + texture2D(bars, vec2(0.2)); }"));
+    check(shader->inputs.empty() && shader->image.empty(), "sound is not a parameter");
+    check(shader->waveforms == std::vector<std::string>{"wave"} && shader->spectra == std::vector<std::string>{"bars"}, "sound inputs");
+    check(shader->usesSound() && !shader->readsLevels, "uses the sound");
+    check(contains(shader->fragment, "cplay_sound_IMG_NORM_PIXEL(wave") && contains(shader->fragment, " texture(bars, vec2(0.2))"), "reading the sound");
+
+    check(parsed("void main() { gl_FragColor = vec4(cplay_beat); }")->readsLevels, "reads the beat");
+    check(parsed("void main() { gl_FragColor = cplay_sound; }")->usesSound(), "reads the levels");
+    check(!parsed("void main() { gl_FragColor = vec4(1.0); } // cplay_beat")->usesSound(), "a comment about the beat");
+}
+
 void testUnsupported() {
     checkError("", "empty");
     checkError("/*{ \"INPUTS\": [ }*/ void main() {}", "not valid JSON");
-    checkError(withInputs("{ \"NAME\": \"inputImage\", \"TYPE\": \"image\" }"), "inputImage");
-    checkError(withInputs("{ \"NAME\": \"wave\", \"TYPE\": \"audio\" }"), "sound");
+    checkError(withInputs("{ \"NAME\": \"a\", \"TYPE\": \"image\" }, { \"NAME\": \"b\", \"TYPE\": \"image\" }"), "several pictures");
     checkError(withInputs("{ \"NAME\": \"x\", \"TYPE\": \"cube\" }"), "unknown type");
     checkError(withInputs("{ \"NAME\": \"a b\", \"TYPE\": \"float\" }"), "parameter name");
     checkError(withInputs("{ \"NAME\": \"x; } void y() {\", \"TYPE\": \"float\" }"), "parameter name");
@@ -167,7 +198,7 @@ void testErrors() {
 }
 
 // The shaders that come with C-Play: readable, labelled, and drawn from the direction so that
-// they have no seams on a dome.
+// they have no seams on a dome. The name says what a shader is for.
 void testLibrary(const std::filesystem::path &folder) {
     int count = 0;
     for (const auto &entry : std::filesystem::directory_iterator(folder)) {
@@ -180,7 +211,9 @@ void testLibrary(const std::filesystem::path &folder) {
         const ParseResult result = parse(source);
         check(result.shader != nullptr, name + ": " + result.error);
         check(!result.shader->description.empty() && result.shader->credit == "C-Play", name + ": description or credit");
+        check(result.shader->image.empty() != name.starts_with("effect_"), name + ": is or is not an effect");
         check(contains(source, "#ifdef CPLAY") && contains(source, "cplay_direction"), name + ": not drawn from the direction");
+        check(result.shader->usesSound() || !name.starts_with("sound_"), name + ": does not use the sound");
         check(!result.shader->inputs.empty(), name + ": no parameters");
         for (const Input &input : result.shader->inputs) {
             check(input.label != input.name, name + ": no label for " + input.name);
@@ -198,6 +231,8 @@ int main(int argc, char **argv) {
         testInputs();
         testInputDefaults();
         testSource();
+        testPicture();
+        testSound();
         testUnsupported();
         testErrors();
         if (argc > 1)

@@ -259,6 +259,10 @@ public:
     // Moves row from[k] to row to[k], in order, holding the layers lock for the whole batch.
     Q_INVOKABLE void moveLayers(const QList<int> &from, const QList<int> &to);
     Q_INVOKABLE void updateLayer(int i);
+    // The layers that the Shader layer in row layerIdx can be an effect on, those with a picture in
+    // the slide that owns it: maps with their row there, title, type, and whether it is ("used").
+    Q_INVOKABLE QVariantList effectTargets(int layerIdx) const;
+    Q_INVOKABLE void setEffectTarget(int layerIdx, int targetRow, bool used);
     Q_INVOKABLE void lockLayer(int i);
     Q_INVOKABLE void unlockLayer(int i);
     Q_INVOKABLE bool isLocked(int i);
@@ -700,6 +704,11 @@ public:
 
 private:
     BaseLayer *rowLayer(int row) const;
+    // The slide that owns the layer in row layerIdx, which becomes its row there.
+    const LayersModel *ownerOfRow(int &layerIdx) const;
+    // Render thread, with m_layersMutex held: tells the Shader layers used as an effect which layers
+    // theirs are now.
+    void resolveEffectTargets();
     int ownIndexOfRow(int row) const;
     int ownIndexOf(const BaseLayer *layer) const;
     int referenceIndexOf(const BaseLayer *layer) const;

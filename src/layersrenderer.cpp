@@ -539,7 +539,7 @@ void LayersRenderer::renderLayer(const sgct::RenderData& data, const BaseLayer* 
     const unsigned int texture = layer->animActive() && anim.hasParticles()
         ? particles.layerTexture(layer, layer->gridMode(), layer->renderStereoMode(), static_cast<float>(meshFov),
                                  &data.window, sgct::Engine::instance().currentFrameNumber())
-        : layer->textureId();
+        : layer->shownTextureId();
     // A layer can be ready before its first frame arrived (e.g. a live source that is
     // connected but has not delivered video yet). Texture 0 would draw it as a black
     // shape fading in, so skip it like the master preview does.

@@ -53,10 +53,18 @@ struct Shader {
     std::string description;
     std::string credit;
     std::vector<Input> inputs;
+    // Name of the input that is the picture of another layer. Empty: the shader draws a picture of
+    // its own.
+    std::string image;
+    // Names of the inputs that are the sound: its waveform and its spectrum.
+    std::vector<std::string> waveforms;
+    std::vector<std::string> spectra;
+    bool readsLevels = false; // cplay_sound or cplay_beat
     // Complete GLSL fragment shader. Line numbers in its compile errors are those of the file.
     std::string fragment;
 
     const Input *input(std::string_view name) const;
+    bool usesSound() const { return readsLevels || !waveforms.empty() || !spectra.empty(); }
 };
 
 struct ParseResult {

@@ -433,7 +433,8 @@ Kirigami.ApplicationWindow {
                     Layout.fillWidth: true
                     focusPolicy: Qt.NoFocus
                     textRole: "mode"
-                    enabled: layerViewItem.layerTypeName !== "Audio"
+                    // An effect is drawn on the grid of each of its layers.
+                    enabled: layerViewItem.layerTypeName !== "Audio" && !layerViewItem.layerShaderEffect
 
                     model: ListModel {
                         id: gridModeForLayerList
@@ -675,7 +676,7 @@ Kirigami.ApplicationWindow {
                     text: qsTr("Shader")
 
                     ToolTip {
-                        text: qsTr("Show the parameters, time and texture size of the shader")
+                        text: qsTr("Show the parameters of the shader, what it is used for, and how it follows the sound")
                     }
                 }
 

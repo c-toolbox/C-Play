@@ -16,6 +16,9 @@
 #include "userinterfacesettings.h"
 #include <animation/maskglsl.h>
 #include <layers/layergraveyard.h>
+#ifdef SHADER_LAYER
+#include <layers/shaderlayer.h>
+#endif
 #include <utils/texturesubdivision.h>
 #include <ndi/ndisendermodel.h>
 #include <QDebug>
@@ -2973,7 +2976,7 @@ void LayersRendererQtOpenGLObject::renderLayer(const BaseLayer* layer, int eyeMo
     const unsigned int texture = animActive && anim.hasParticles()
         ? m_particles.layerTexture(layer, gridMode, layer->renderStereoMode() > 0 ? stereoMode : 0,
                                    static_cast<float>(m_meshFov), QOpenGLContext::currentContext(), m_particleFrame)
-        : layer->textureId();
+        : layer->shownTextureId();
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, texture);
     glEnable(GL_BLEND);
@@ -3937,6 +3940,20 @@ void LayersRendererQtOpenGLObject::updateLayers() {
             }
         }
     }
+
+#ifdef SHADER_LAYER
+    // Shader layers used as an effect, on the pictures the layers have now. Bottom to top.
+    std::vector<std::shared_ptr<BaseLayer>> layers;
+    if (Application::instance().slidesModel()->tryRenderStack(layers)) {
+        auto* master = Application::instance().slidesModel()->masterSlide();
+        const bool masterShown = master && !master->slideSkipped();
+        for (int l = masterShown ? master->numberOfLayers() - 1 : -1; l >= 0; l--) {
+            if (std::shared_ptr<BaseLayer> layer = master->layerShared(l))
+                layers.push_back(std::move(layer));
+        }
+        ShaderLayer::applyEffects(layers);
+    }
+#endif
 }
 
 void LayersRendererQtOpenGLObject::renderLayers(float angle,

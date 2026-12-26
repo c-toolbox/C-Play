@@ -184,6 +184,16 @@ class LayerQtItem : public QQuickItem {
     Q_PROPERTY(double layerShaderSpeed READ layerShaderSpeed WRITE setLayerShaderSpeed NOTIFY layerValueChanged)
     Q_PROPERTY(bool layerShaderPaused READ layerShaderPaused WRITE setLayerShaderPaused NOTIFY layerValueChanged)
     Q_PROPERTY(bool layerShaderRestart READ layerShaderRestart WRITE setLayerShaderRestart NOTIFY layerValueChanged)
+    // As an effect on other layers (see ShaderLayer::isEffect() and LayersModel::effectTargets()).
+    Q_PROPERTY(bool layerShaderEffect READ layerShaderEffect WRITE setLayerShaderEffect NOTIFY layerShaderChanged)
+    Q_PROPERTY(bool layerShaderNeedsPicture READ layerShaderNeedsPicture NOTIFY layerShaderChanged)
+    Q_PROPERTY(int layerShaderReduction READ layerShaderReduction WRITE setLayerShaderReduction NOTIFY layerValueChanged)
+    Q_PROPERTY(bool layerShaderEffectShown READ layerShaderEffectShown NOTIFY layerShaderEffectShownChanged)
+    // Following the sound: band and amount by name of the parameter, the bands now, and why there
+    // is no sound (see ShaderLayer::setSoundLink() and audio::SoundFrame).
+    Q_PROPERTY(QVariantMap layerShaderSoundLinks READ layerShaderSoundLinks NOTIFY layerShaderValuesChanged)
+    Q_PROPERTY(QVariantList layerShaderSound READ layerShaderSound NOTIFY layerShaderSoundChanged)
+    Q_PROPERTY(QString layerShaderSoundProblem READ layerShaderSoundProblem NOTIFY layerShaderSoundChanged)
     Q_PROPERTY(bool layerSupportsTextureDivision READ layerSupportsTextureDivision NOTIFY layerValueChanged)
     Q_PROPERTY(bool layerQRCodeDetectionEnabled READ layerQRCodeDetectionEnabled WRITE setLayerQRCodeDetectionEnabled NOTIFY layerValueChanged)
     Q_PROPERTY(int layerTextureDivisionMode READ layerTextureDivisionMode WRITE setLayerTextureDivisionMode NOTIFY layerValueChanged)
@@ -541,6 +551,18 @@ public:
     void setLayerShaderPaused(bool paused);
     bool layerShaderRestart() const;
     void setLayerShaderRestart(bool restart);
+    bool layerShaderEffect() const;
+    void setLayerShaderEffect(bool effect);
+    bool layerShaderNeedsPicture() const;
+    int layerShaderReduction() const;
+    void setLayerShaderReduction(int reduction);
+    bool layerShaderEffectShown() const { return m_shaderEffectShown; }
+    QVariantMap layerShaderSoundLinks() const;
+    // A band of -1 ends it.
+    Q_INVOKABLE void setLayerShaderSoundLink(const QString &name, int band, double amount);
+    // Empty while nothing in the shader follows the sound.
+    QVariantList layerShaderSound() const { return m_shaderSound; }
+    QString layerShaderSoundProblem() const { return m_shaderSoundProblem; }
 
     bool layerSupportsTextureDivision() const;
     bool layerQRCodeDetectionEnabled() const;
@@ -673,6 +695,8 @@ Q_SIGNALS:
     void layerErrorChanged();
     void layerShaderChanged();
     void layerShaderValuesChanged();
+    void layerShaderEffectShownChanged();
+    void layerShaderSoundChanged();
     void layerSourceDescriptionChanged();
     // Emitted by the window timer when the layer's file or its existence changes.
     void layerFileStatusChanged();
@@ -737,6 +761,10 @@ private:
 #endif
     QString m_lastEmittedError;           // last reported loader error text (timer-polled)
     quint64 m_lastEmittedShaderRevision = 0; // Shader layer: last reported shader (timer-polled)
+    void pollShaderSound(); // and whether it is shown as an effect
+    bool m_shaderEffectShown = false;
+    QVariantList m_shaderSound;
+    QString m_shaderSoundProblem;
     QString m_lastEmittedSourceDescription;
     QString m_fileStatusPath;          // path the existence state below refers to
     bool m_layerFileMissing = false;

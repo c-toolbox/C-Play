@@ -66,6 +66,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QUuid>
 #include <QOpenGLContext>
 #include <QScopedValueRollback>
 #include <QQuickView>
@@ -1914,6 +1915,95 @@ void LayersModel::overwriteLayerProperties(BaseLayer* srcLayer, int dstLayerIdx)
     setLayersNeedsSave(true);
 }
 
+const LayersModel *LayersModel::ownerOfRow(int &layerIdx) const {
+    const BaseLayer *layer = rowLayer(layerIdx);
+    const int ref = referenceIndexOf(layer);
+    if (ref < 0)
+        return layer ? this : nullptr;
+    const LayersModel *owner = m_refs[ref].owner;
+    layerIdx = owner ? owner->rowOfLayer(layer) : -1;
+    return layerIdx >= 0 ? owner : nullptr;
+}
+
+#ifdef SHADER_LAYER
+namespace {
+const ShaderLayer *asEffect(const BaseLayer *layer) {
+    const auto *shader = layer && layer->type() == BaseLayer::SHADER ? static_cast<const ShaderLayer *>(layer) : nullptr;
+    return shader && shader->isEffect() ? shader : nullptr;
+}
+}
+
+QVariantList LayersModel::effectTargets(int layerIdx) const {
+    QVariantList list;
+    const LayersModel *slide = ownerOfRow(layerIdx);
+    const ShaderLayer *effect = slide ? asEffect(slide->rowLayer(layerIdx)) : nullptr;
+    if (!effect)
+        return list;
+    const std::vector<std::string> names = effect->effectTargets();
+    for (int row = 0; row < slide->m_order.size(); ++row) {
+        const BaseLayer *layer = slide->rowLayer(row);
+        if (!layer || !layer->hasTexture())
+            continue;
+        const std::string name = layer->referenceName();
+        list.append(QVariantMap{{QStringLiteral("row"), row},
+                                {QStringLiteral("title"), QString::fromStdString(layer->title())},
+                                {QStringLiteral("type"), QString::fromStdString(layer->typeName())},
+                                {QStringLiteral("used"), !name.empty() && std::ranges::find(names, name) != names.end()}});
+    }
+    return list;
+}
+
+void LayersModel::setEffectTarget(int layerIdx, int targetRow, bool used) {
+    auto *slide = const_cast<LayersModel *>(ownerOfRow(layerIdx));
+    if (!slide)
+        return;
+    std::lock_guard<std::recursive_mutex> layersLock(slide->m_layersMutex);
+    auto *effect = const_cast<ShaderLayer *>(asEffect(slide->rowLayer(layerIdx)));
+    BaseLayer *target = slide->rowLayer(targetRow);
+    if (!effect || !target || !target->hasTexture())
+        return;
+
+    if (target->referenceName().empty()) {
+        target->setReferenceName(QUuid::createUuid().toString(QUuid::Id128).left(12).toStdString());
+        slide->markLayerNeedsSave(targetRow);
+    }
+    // The names of layers that are not in the slide now stay: undo can bring them back.
+    std::vector<std::string> names = effect->effectTargets();
+    std::erase(names, target->referenceName());
+    if (used)
+        names.push_back(target->referenceName());
+    effect->setEffectTargets(std::move(names));
+    slide->setLayersNeedsSave(true);
+}
+
+void LayersModel::resolveEffectTargets() {
+    for (const auto &entry : m_layers) {
+        const ShaderLayer *effect = asEffect(entry.first.get());
+        if (!effect)
+            continue;
+        std::vector<uint32_t> identifiers;
+        for (const std::string &name : effect->effectTargets()) {
+            // A copy of a slide has layers with the same names as the slide it is a copy of, and
+            // those can be shown here as well: its own go first.
+            const size_t found = identifiers.size();
+            for (const auto &own : m_layers) {
+                if (own.first && own.first->referenceName() == name)
+                    identifiers.push_back(own.first->identifier());
+            }
+            for (int i = 0; i < m_refs.size() && identifiers.size() == found; ++i) {
+                if (m_refs[i].layer && m_refs[i].layer->referenceName() == name)
+                    identifiers.push_back(m_refs[i].layer->identifier());
+            }
+        }
+        const_cast<ShaderLayer *>(effect)->setTargetIdentifiers(std::move(identifiers));
+    }
+}
+#else
+QVariantList LayersModel::effectTargets(int) const { return {}; }
+void LayersModel::setEffectTarget(int, int, bool) {}
+void LayersModel::resolveEffectTargets() {}
+#endif
+
 LayersTypeModel *LayersModel::layersTypeModel() {
     return m_layerTypeModel;
 }
@@ -2202,6 +2292,13 @@ int LayersModel::decodeLayerFromJSON(const QJsonObject &o, const QStringList &fo
                 if (o.contains(QStringLiteral("shaderRestart")))
                     shaderLayer->setRestartWhenShown(o.value(QStringLiteral("shaderRestart")).toBool(true));
                 shaderLayer->setInputsFromJson(o.value(QStringLiteral("shaderInputs")).toObject());
+                shaderLayer->setSoundLinksFromJson(o.value(QStringLiteral("shaderSound")).toObject());
+                shaderLayer->setUsedAsEffect(o.value(QStringLiteral("shaderEffect")).toBool(false));
+                shaderLayer->setEffectReduction(o.value(QStringLiteral("shaderReduction")).toInt(1));
+                std::vector<std::string> targets;
+                for (const QJsonValue &target : o.value(QStringLiteral("shaderTargets")).toArray())
+                    targets.push_back(target.toString().toStdString());
+                shaderLayer->setEffectTargets(std::move(targets));
             }
 #endif
 #ifdef PDF_SUPPORT
@@ -2409,6 +2506,7 @@ int LayersModel::decodeLayerFromJSON(const QJsonObject &o, const QStringList &fo
                 }
             }
 
+            m_layers[idx].first->setReferenceName(o.value(QStringLiteral("layerId")).toString().toStdString());
             if (o.contains(QStringLiteral("keepVisibilityForNumSlides"))) {
                 int keepVisibilityForNumSlides = o.value(QStringLiteral("keepVisibilityForNumSlides")).toInt();
                 m_layers[idx].first->setKeepVisibilityForNumSlides(keepVisibilityForNumSlides);
@@ -2807,13 +2905,25 @@ QJsonObject LayersModel::encodeLayerToJSON(const std::shared_ptr<BaseLayer> &lay
 #ifdef SHADER_LAYER
     if (layer->type() == BaseLayer::SHADER) {
         std::shared_ptr<ShaderLayer> shaderLayer = std::static_pointer_cast<ShaderLayer>(layer);
-        layerData.insert(QStringLiteral("width"), QJsonValue(shaderLayer->width()));
-        layerData.insert(QStringLiteral("height"), QJsonValue(shaderLayer->height()));
+        layerData.insert(QStringLiteral("width"), QJsonValue(shaderLayer->textureWidth()));
+        layerData.insert(QStringLiteral("height"), QJsonValue(shaderLayer->textureHeight()));
         layerData.insert(QStringLiteral("shaderSpeed"), QJsonValue(shaderLayer->speed()));
         layerData.insert(QStringLiteral("shaderRestart"), QJsonValue(shaderLayer->restartWhenShown()));
         const QJsonObject shaderInputs = shaderLayer->inputsToJson();
         if (!shaderInputs.isEmpty())
             layerData.insert(QStringLiteral("shaderInputs"), shaderInputs);
+        const QJsonObject shaderSound = shaderLayer->soundLinksToJson();
+        if (!shaderSound.isEmpty())
+            layerData.insert(QStringLiteral("shaderSound"), shaderSound);
+        if (shaderLayer->usedAsEffect())
+            layerData.insert(QStringLiteral("shaderEffect"), true);
+        if (shaderLayer->effectReduction() != 1)
+            layerData.insert(QStringLiteral("shaderReduction"), shaderLayer->effectReduction());
+        QJsonArray shaderTargets;
+        for (const std::string &target : shaderLayer->effectTargets())
+            shaderTargets.append(QString::fromStdString(target));
+        if (!shaderTargets.isEmpty())
+            layerData.insert(QStringLiteral("shaderTargets"), shaderTargets);
     }
 #endif
 
@@ -3000,6 +3110,8 @@ QJsonObject LayersModel::encodeLayerToJSON(const std::shared_ptr<BaseLayer> &lay
     layerData.insert(QStringLiteral("visibility"), QJsonValue(static_cast<int>(alpha * 100.f)));
     if (layer->visibilityLocked())
         layerData.insert(QStringLiteral("visibilityMax"), layer->visibilityMaximum());
+    if (!layer->referenceName().empty())
+        layerData.insert(QStringLiteral("layerId"), QString::fromStdString(layer->referenceName()));
     layerData.insert(QStringLiteral("keepVisibilityForNumSlides"), QJsonValue(layer->keepVisibilityForNumSlides()));
 
     switch (layer->type()) {
@@ -3400,6 +3512,7 @@ bool LayersModel::runRenderOnLayersThatShouldUpdate(bool updateRendering, bool p
     // m_layers underneath this loop: the render thread kept a reference into the freed
     // QList and crashed. Same for m_draggedLayersAwaitingGridGuess.
     std::lock_guard<std::recursive_mutex> layersLock(m_layersMutex);
+    resolveEffectTargets();
     for (int i = 0; i < m_layers.size(); i++) {
         auto& layer = m_layers[i].first;
         if (outputsOnly && layer
