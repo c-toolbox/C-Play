@@ -494,6 +494,22 @@ GridLayout {
             fileToLoadAsMultiVideoLayerDialog.acceptedOnes = true;
         }
     }
+    CPlayFileDialog {
+        id: fileToLoadAsShaderLayerDialog
+
+        parentWindow: root.Window.window
+        fileMode: CPlayFileDialog.OpenFile
+        currentFolder: CPlay.pathToUrl(LocationSettings.shaderFileDialogLastLocation)
+        nameFilters: ["Shader files (*.fs *.isf *.frag *.glsl)", "All files (*)"]
+        title: "Choose shader file"
+
+        onAccepted: {
+            fileForLayer.text = CPlay.player.checkAndCorrectPath(fileToLoadAsShaderLayerDialog.selectedFile);
+            layerTitle.text = CPlay.player.returnFileBaseName(fileForLayer.text);
+            LocationSettings.shaderFileDialogLastLocation = CPlay.parentUrl(fileToLoadAsShaderLayerDialog.selectedFile);
+            LocationSettings.save();
+        }
+    }
 
     Label {
         Layout.alignment: Qt.AlignRight
@@ -679,6 +695,8 @@ GridLayout {
                     fileToLoadAsAudioLayerDialog.open();
                 else if (typeComboBoxItem.currentText === "MultiVideo")
                     fileToLoadAsMultiVideoLayerDialog.open();
+                else if (typeComboBoxItem.currentText === "Shader")
+                    fileToLoadAsShaderLayerDialog.open();
             }
         }
     }
@@ -1788,7 +1806,7 @@ GridLayout {
     Label {
         Layout.alignment: Qt.AlignRight
         text: qsTr("Stereo:")
-        visible: root.showStereoParams && typeComboBoxItem.currentText !== "Audio" && typeComboBoxItem.currentText !== "Text" && typeComboBoxItem.currentText !== "Control" && typeComboBoxItem.currentText !== "REST" && typeComboBoxItem.currentText !== "TCP"
+        visible: root.showStereoParams && typeComboBoxItem.currentText !== "Audio" && typeComboBoxItem.currentText !== "Text" && typeComboBoxItem.currentText !== "Control" && typeComboBoxItem.currentText !== "REST" && typeComboBoxItem.currentText !== "TCP" && typeComboBoxItem.currentText !== "Shader"
     }
     ComboBox {
         id: stereoscopicModeForLayer
@@ -1796,7 +1814,7 @@ GridLayout {
         Layout.fillWidth: true
         focusPolicy: Qt.NoFocus
         textRole: "mode"
-        visible: root.showStereoParams && typeComboBoxItem.currentText !== "Audio" && typeComboBoxItem.currentText !== "Text" && typeComboBoxItem.currentText !== "Control" && typeComboBoxItem.currentText !== "REST" && typeComboBoxItem.currentText !== "TCP"
+        visible: root.showStereoParams && typeComboBoxItem.currentText !== "Audio" && typeComboBoxItem.currentText !== "Text" && typeComboBoxItem.currentText !== "Control" && typeComboBoxItem.currentText !== "REST" && typeComboBoxItem.currentText !== "TCP" && typeComboBoxItem.currentText !== "Shader"
 
         model: ListModel {
             id: stereoscopicModeForLayerList
@@ -1824,7 +1842,7 @@ GridLayout {
         onActivated: {}
     }
     Item {
-        visible: root.showSpacers && typeComboBoxItem.currentText !== "Audio" && typeComboBoxItem.currentText !== "Text" && typeComboBoxItem.currentText !== "Control" && typeComboBoxItem.currentText !== "REST" && typeComboBoxItem.currentText !== "TCP"
+        visible: root.showSpacers && typeComboBoxItem.currentText !== "Audio" && typeComboBoxItem.currentText !== "Text" && typeComboBoxItem.currentText !== "Control" && typeComboBoxItem.currentText !== "REST" && typeComboBoxItem.currentText !== "TCP" && typeComboBoxItem.currentText !== "Shader"
         Layout.fillWidth: true
     }
 

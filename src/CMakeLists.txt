@@ -95,6 +95,8 @@ set(SOURCE_FILES
     layers/streammodel.h
     layers/textlayer.cpp
     layers/textlayer.h
+    layers/shaderlayer.cpp
+    layers/shaderlayer.h
     layers/texturelayer.cpp
     layers/texturelayer.h
     layers/videolayer.cpp
@@ -152,6 +154,9 @@ set(SOURCE_FILES
     utils/autosave.cpp
     utils/autosave.h
     utils/documenttypes.h
+    utils/glstateguard.h
+    utils/isfshader.cpp
+    utils/isfshader.h
     utils/controlnumbers.h
     utils/listtext.h
     utils/documentvalidation.h
@@ -569,6 +574,7 @@ set(QML_SRC_FILES
     qml/qt6/PresentationTimeline.qml
     qml/qt6/SlideTimeline.qml
     qml/qt6/LayerEffectsPane.qml
+    qml/qt6/ShaderControls.qml
     qml/qt6/BackgroundImage.qml
     qml/qt6/ForegroundImage.qml
     qml/qt6/SaveAsCPlayFile.qml
@@ -749,6 +755,7 @@ target_compile_definitions(${TARGET_NAME} PRIVATE
     YOUTUBE_LAYER
     CONTROL_LAYER
     TEXT_LAYER
+    SHADER_LAYER
     REST_LAYER
     NETWORK_SYNC_SETTINGS
     IMAGE_SETTINGS
@@ -1003,6 +1010,14 @@ if(BUILD_TESTING)
     target_include_directories(cplay-sync-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(cplay-sync-test PRIVATE sgct)
     add_test(NAME cplay-sync-test COMMAND cplay-sync-test)
+
+    add_executable(cplay-isf-test ../tests/isfshader.cpp utils/isfshader.cpp utils/isfshader.h)
+    set_target_properties(cplay-isf-test PROPERTIES
+        WIN32_EXECUTABLE FALSE AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+    target_include_directories(cplay-isf-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(cplay-isf-test PRIVATE nlohmann_json::nlohmann_json)
+    # Also reads the shaders that are installed with C-Play.
+    add_test(NAME cplay-isf-test COMMAND cplay-isf-test "${PROJECT_SOURCE_DIR}/data/shaders")
 
     if(WIN32)
         add_executable(cplay-file-open-test ../tests/windowsfileopen.cpp

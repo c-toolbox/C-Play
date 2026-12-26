@@ -37,6 +37,9 @@
 #include <capture/capturelayer.h>
 #endif
 #include <layers/textlayer.h>
+#ifdef SHADER_LAYER
+#include <layers/shaderlayer.h>
+#endif
 #ifdef WEB_LAYER
 #include <layers/weblayer.h>
 #endif
@@ -986,6 +989,12 @@ int LayersModel::addLayer(QString title, int type, QString filepath, int stereoM
         }
         newLayer->setStereoMode(static_cast<uint8_t>(stereoMode));
         newLayer->setGridMode(static_cast<uint8_t>(gridMode));
+#ifdef SHADER_LAYER
+        if (type == BaseLayer::SHADER) {
+            newLayer->setStereoMode(BaseLayer::StereoMode::No_2D);
+            static_cast<ShaderLayer*>(newLayer)->useDefaultTextureSize();
+        }
+#endif
         newLayer->setAlpha(static_cast<float>(PresentationSettings::defaultLayerVisibility()) * 0.01f);
         newLayer->setPlaneElevation(GridSettings::plane_Elevation_Degrees());
         newLayer->setPlaneDistance(GridSettings::plane_Distance_CM());
@@ -1059,6 +1068,11 @@ int LayersModel::addTcpLayer(const QString &title, const QString &commandId) {
 }
 
 int LayersModel::getLayerTypeBasedOnMime(QUrl fileUrl) {
+#ifdef SHADER_LAYER
+    // Shaders have no MIME type of their own.
+    if (DocumentTypes::isShaderFile(QFileInfo(fileUrl.toLocalFile())))
+        return BaseLayer::LayerType::SHADER;
+#endif
     QMimeDatabase db;
     QMimeType type = db.mimeTypeForUrl(fileUrl);
     QString typeName = type.name();
@@ -2061,6 +2075,9 @@ int LayersModel::decodeLayerFromJSON(const QJsonObject &o, const QStringList &fo
 #ifdef  PDF_SUPPORT
                 || type == BaseLayer::PDF
 #endif //  PDF_SUPPORT
+#ifdef SHADER_LAYER
+                || type == BaseLayer::SHADER
+#endif
                 || type == BaseLayer::AUDIO) {
                 const QString foundPath = checkAndCorrectPath(path, forRelativePaths);
                 if (!foundPath.isEmpty()) {
@@ -2173,6 +2190,18 @@ int LayersModel::decodeLayerFromJSON(const QJsonObject &o, const QStringList &fo
                     QColor textColor(color);
                     textLayer->setColor(color.toStdString(), textColor.redF(), textColor.greenF(), textColor.blueF());
                 }
+            }
+#endif
+#ifdef SHADER_LAYER
+            if (type == BaseLayer::SHADER) {
+                std::shared_ptr<ShaderLayer> shaderLayer = std::static_pointer_cast<ShaderLayer>(m_layers[idx].first);
+                if (o.contains(QStringLiteral("width")) && o.contains(QStringLiteral("height")))
+                    shaderLayer->setTextureSize(o.value(QStringLiteral("width")).toInt(), o.value(QStringLiteral("height")).toInt());
+                if (o.contains(QStringLiteral("shaderSpeed")))
+                    shaderLayer->setSpeed(o.value(QStringLiteral("shaderSpeed")).toDouble(1.0));
+                if (o.contains(QStringLiteral("shaderRestart")))
+                    shaderLayer->setRestartWhenShown(o.value(QStringLiteral("shaderRestart")).toBool(true));
+                shaderLayer->setInputsFromJson(o.value(QStringLiteral("shaderInputs")).toObject());
             }
 #endif
 #ifdef PDF_SUPPORT
@@ -2717,6 +2746,9 @@ QJsonObject LayersModel::encodeLayerToJSON(const std::shared_ptr<BaseLayer> &lay
 #ifdef  PDF_SUPPORT
         || layer->type() == BaseLayer::PDF
 #endif //  PDF_SUPPORT
+#ifdef SHADER_LAYER
+        || layer->type() == BaseLayer::SHADER
+#endif
         || layer->type() == BaseLayer::AUDIO) {
         QString checkedFilePath = makePathRelativeTo(QString::fromStdString(layer->filepath()), forRelativePaths);
         layerData.insert(QStringLiteral("path"), QJsonValue(checkedFilePath));
@@ -2769,6 +2801,19 @@ QJsonObject LayersModel::encodeLayerToJSON(const std::shared_ptr<BaseLayer> &lay
         layerData.insert(QStringLiteral("height"), QJsonValue(textLayer->height()));
         layerData.insert(QStringLiteral("alignment"), QJsonValue(QString::fromStdString(textLayer->alignmentStr())));
         layerData.insert(QStringLiteral("color"), QJsonValue(QString::fromStdString(textLayer->colorHex())));
+    }
+#endif
+
+#ifdef SHADER_LAYER
+    if (layer->type() == BaseLayer::SHADER) {
+        std::shared_ptr<ShaderLayer> shaderLayer = std::static_pointer_cast<ShaderLayer>(layer);
+        layerData.insert(QStringLiteral("width"), QJsonValue(shaderLayer->width()));
+        layerData.insert(QStringLiteral("height"), QJsonValue(shaderLayer->height()));
+        layerData.insert(QStringLiteral("shaderSpeed"), QJsonValue(shaderLayer->speed()));
+        layerData.insert(QStringLiteral("shaderRestart"), QJsonValue(shaderLayer->restartWhenShown()));
+        const QJsonObject shaderInputs = shaderLayer->inputsToJson();
+        if (!shaderInputs.isEmpty())
+            layerData.insert(QStringLiteral("shaderInputs"), shaderInputs);
     }
 #endif
 

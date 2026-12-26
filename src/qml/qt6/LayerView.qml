@@ -352,14 +352,15 @@ Kirigami.ApplicationWindow {
                 Label {
                     Layout.alignment: Qt.AlignRight
                     text: qsTr("Stereo:")
-                    enabled: layerViewItem.layerTypeName !== "Audio"
+                    enabled: stereoscopicModeForLayer.enabled
                 }
                 ComboBox {
                     id: stereoscopicModeForLayer
 
                     focusPolicy: Qt.NoFocus
                     textRole: "mode"
-                    enabled: layerViewItem.layerTypeName !== "Audio"
+                    // A shader draws one picture, for both eyes.
+                    enabled: layerViewItem.layerTypeName !== "Audio" && layerViewItem.layerTypeName !== "Shader"
 
                     model: ListModel {
                         id: stereoscopicModeForLayerList
@@ -662,6 +663,21 @@ Kirigami.ApplicationWindow {
                     }
                 }
                 
+
+                ToolButton {
+                    id: shaderControlsButton
+
+                    checkable: true
+                    checked: true
+                    visible: layerViewItem.layerTypeName === "Shader"
+                    focusPolicy: Qt.NoFocus
+                    icon.name: "settings-configure"
+                    text: qsTr("Shader")
+
+                    ToolTip {
+                        text: qsTr("Show the parameters, time and texture size of the shader")
+                    }
+                }
 
                 // Web layers: use the page with mouse and keyboard through this preview.
                 ToolButton {
@@ -1259,7 +1275,8 @@ Kirigami.ApplicationWindow {
                 font.family: "Helvetica"
                 font.pointSize: 12
                 horizontalAlignment: Text.AlignHCenter
-                text: qsTr("Could not play: %1").arg(layerViewItem.layerError)
+                text: layerViewItem.layerTypeName === "Shader" ? layerViewItem.layerError
+                                                               : qsTr("Could not play: %1").arg(layerViewItem.layerError)
                 verticalAlignment: Text.AlignVCenter
                 wrapMode: Text.WordWrap
             }
@@ -1571,6 +1588,20 @@ Kirigami.ApplicationWindow {
                         styleColor: "black"
                     }
                 }
+            }
+        }
+        // Parameters, time and texture size of a Shader layer
+        Loader {
+            anchors.bottom: parent.bottom
+            anchors.margins: 8
+            anchors.right: parent.right
+            anchors.top: parent.top
+            active: layerViewItem.layerIdx !== -1 && layerViewItem.layerTypeName === "Shader" && shaderControlsButton.checked
+            width: Math.min(Kirigami.Units.gridUnit * 20, parent.width / 2)
+            z: 15
+
+            sourceComponent: ShaderControls {
+                layerView: layerViewItem
             }
         }
         // Sublayer ROI highlight rectangle

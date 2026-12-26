@@ -34,6 +34,10 @@ if(CPLAY_INSTALL_DEPENDENCIES OR NOT WIN32)
         ]])
         install(DIRECTORY "${PROJECT_SOURCE_DIR}/data/multivideo" DESTINATION "${CMAKE_INSTALL_PREFIX}/bin/data" OPTIONAL)
         install(CODE [[
+            message("Copying Shaders")
+        ]])
+        install(DIRECTORY "${PROJECT_SOURCE_DIR}/data/shaders" DESTINATION "${CMAKE_INSTALL_PREFIX}/bin/data" OPTIONAL)
+        install(CODE [[
             message("Copying MPV Configs")
         ]])
         install(DIRECTORY "${PROJECT_SOURCE_DIR}/data/mpv-conf" DESTINATION "${CMAKE_INSTALL_PREFIX}/bin/data" OPTIONAL)

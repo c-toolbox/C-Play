@@ -29,6 +29,7 @@ The types available depend on the platform and the features enabled in your C-Pl
 | [Audio](#audio) | Soundtracks or audio cues without an image | An audio file |
 | [PDF](#pdf) | Pages from a document or slide deck | A PDF file |
 | [Text](#text) | Titles, captions, and labels | Text entered in the dialog |
+| [Shader](#shader) | Moving backgrounds, skies, and patterns drawn by the graphics card (v2.5) | An ISF or GLSL shader file |
 | [NDI](#ndi) | Live video and audio from a network sender | A discovered NDI source |
 | [OMT](#omt) | Live video and audio from an OMT network sender | A discovered OMT source |
 | [Spout](#spout) | GPU video shared by another local Windows application | A sender or predefined Spout setup |
@@ -73,6 +74,12 @@ Choose **PDF** and browse to a PDF document. Open Inspect view to select the pag
 Choose **Text**, enter the label or caption, and add the layer. In Inspect view, edit the text and adjust font, font size, alignment, color, and texture dimensions. Text can contain multiple lines. Use plane mapping to place a label at a specific position, or choose another mapping when the text should follow that surface. Make the chosen font available on machines that render the layer.
 
 The default text settings come from **Settings → Configure → Text & subtitles**. A Text layer is useful for authored content; [master placeholders](/media/layer-operations#master-placeholders-for-node-sources) generate a label automatically for a node source.
+
+### Shader
+
+*C-Play v2.5 and newer.*
+
+Choose **Shader** and browse to a shader file, such as one of the [22 for domes](/media/shaders#shaders-that-come-with-c-play) in `data/shaders`. The graphics card of every machine then draws the picture, in step with the others. In Inspect view, change its parameters, speed, and texture size. See [Shader layers](/media/shaders) for the files that work and how to write one for a dome.
 
 ## Live sources
 

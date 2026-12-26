@@ -30,6 +30,9 @@
 #include <layers/pdflayer.h>
 #endif
 #include <layers/textlayer.h>
+#ifdef SHADER_LAYER
+#include <layers/shaderlayer.h>
+#endif
 #ifdef WEB_LAYER
 #include <layers/weblayer.h>
 #endif
@@ -96,6 +99,8 @@ LayerQtItem::LayerQtItem()
     : m_layerIdx(-1), m_layer(nullptr), m_ownsLayer(false), m_updatingLayer(true), m_renderer(nullptr), m_audioTracksModel(new TracksModel(this)), m_timer(nullptr),
     m_viewOffset(0, 0), m_viewSize(0, 0), m_roiOffset(0, 0), m_roiSize(0, 0) {
     connect(this, &QQuickItem::windowChanged, this, &LayerQtItem::handleWindowChanged);
+    connect(this, &LayerQtItem::layerChanged, this, &LayerQtItem::layerShaderChanged);
+    connect(this, &LayerQtItem::layerValueChanged, this, &LayerQtItem::layerShaderValuesChanged);
 }
 
 LayerQtItem::~LayerQtItem() {
@@ -235,7 +240,14 @@ void LayerQtItem::setLayerGridMode(int mode) {
             recordPlacementEdit("gridMode");
             Q_EMIT layerNeedsSave();
         }
+#ifdef SHADER_LAYER
+        const int previousMode = target->gridMode();
+#endif
         target->setGridMode(static_cast<uint8_t>(mode));
+#ifdef SHADER_LAYER
+        if (target->type() == BaseLayer::SHADER)
+            static_cast<ShaderLayer *>(target)->gridModeChanged(previousMode);
+#endif
         applyDivisionMerge();
         Q_EMIT layerValueChanged();
     }
@@ -1382,6 +1394,13 @@ WebLayer *asWebLayer(BaseLayer *layer) {
     return nullptr;
 }
 #endif
+#ifdef SHADER_LAYER
+ShaderLayer *asShaderLayer(BaseLayer *layer) {
+    if (layer && layer->type() == BaseLayer::SHADER)
+        return static_cast<ShaderLayer *>(layer);
+    return nullptr;
+}
+#endif
 } // namespace
 
 int LayerQtItem::layerWebWidth() const {
@@ -1769,6 +1788,137 @@ void LayerQtItem::setLayerTextRenderSize(QSize size) {
 void LayerQtItem::setLayerTextRenderSize(QSize) {
 #endif
 }
+
+#ifdef SHADER_LAYER
+QVariantList LayerQtItem::layerShaderInputs() const {
+    const ShaderLayer *shader = asShaderLayer(m_layer);
+    return shader ? shader->inputDefinitions() : QVariantList();
+}
+
+QString LayerQtItem::layerShaderDescription() const {
+    const ShaderLayer *shader = asShaderLayer(m_layer);
+    return shader ? shader->description() : QString();
+}
+
+QVariantMap LayerQtItem::layerShaderValues() const {
+    const ShaderLayer *shader = asShaderLayer(m_layer);
+    return shader ? shader->inputValues() : QVariantMap();
+}
+
+void LayerQtItem::setLayerShaderInput(const QString &name, const QVariantList &value) {
+    ShaderLayer *shader = asShaderLayer(m_layer);
+    if (shader && shader->setInputValue(name, value)) {
+        Q_EMIT layerShaderValuesChanged();
+        Q_EMIT layerNeedsSave();
+    }
+}
+
+void LayerQtItem::triggerLayerShaderEvent(const QString &name) {
+    if (ShaderLayer *shader = asShaderLayer(m_layer))
+        shader->triggerEvent(name);
+}
+
+void LayerQtItem::resetLayerShaderInputs() {
+    if (ShaderLayer *shader = asShaderLayer(m_layer)) {
+        shader->resetInputs();
+        Q_EMIT layerShaderValuesChanged();
+        Q_EMIT layerNeedsSave();
+    }
+}
+
+void LayerQtItem::restartLayerShader() {
+    if (ShaderLayer *shader = asShaderLayer(m_layer))
+        shader->restartTime();
+}
+
+void LayerQtItem::reloadLayerShader() {
+    if (ShaderLayer *shader = asShaderLayer(m_layer))
+        shader->reloadFile();
+    // A missing file can be back: do not wait for the next periodic check.
+    m_fileCheckClock.invalidate();
+    refreshLayerFileStatus();
+}
+
+void LayerQtItem::defaultLayerShaderSize() {
+    int width = 0;
+    int height = 0;
+    ShaderLayer::defaultTextureSize(layerGridMode(), width, height);
+    setLayerShaderSize(QSize(width, height));
+}
+
+QSize LayerQtItem::layerShaderSize() const {
+    const ShaderLayer *shader = asShaderLayer(m_layer);
+    return shader ? QSize(shader->width(), shader->height()) : QSize();
+}
+
+void LayerQtItem::setLayerShaderSize(QSize size) {
+    ShaderLayer *shader = asShaderLayer(m_layer);
+    if (shader && layerShaderSize() != size) {
+        shader->setTextureSize(size.width(), size.height());
+        Q_EMIT layerValueChanged();
+        Q_EMIT layerNeedsSave();
+    }
+}
+
+double LayerQtItem::layerShaderSpeed() const {
+    const ShaderLayer *shader = asShaderLayer(m_layer);
+    return shader ? shader->speed() : 1.0;
+}
+
+void LayerQtItem::setLayerShaderSpeed(double speed) {
+    ShaderLayer *shader = asShaderLayer(m_layer);
+    if (shader && shader->speed() != speed) {
+        shader->setSpeed(speed);
+        Q_EMIT layerValueChanged();
+        Q_EMIT layerNeedsSave();
+    }
+}
+
+bool LayerQtItem::layerShaderPaused() const {
+    const ShaderLayer *shader = asShaderLayer(m_layer);
+    return shader && shader->timePaused();
+}
+
+void LayerQtItem::setLayerShaderPaused(bool paused) {
+    ShaderLayer *shader = asShaderLayer(m_layer);
+    if (shader && shader->timePaused() != paused) {
+        shader->setTimePaused(paused);
+        Q_EMIT layerValueChanged();
+    }
+}
+
+bool LayerQtItem::layerShaderRestart() const {
+    const ShaderLayer *shader = asShaderLayer(m_layer);
+    return shader && shader->restartWhenShown();
+}
+
+void LayerQtItem::setLayerShaderRestart(bool restart) {
+    ShaderLayer *shader = asShaderLayer(m_layer);
+    if (shader && shader->restartWhenShown() != restart) {
+        shader->setRestartWhenShown(restart);
+        Q_EMIT layerValueChanged();
+        Q_EMIT layerNeedsSave();
+    }
+}
+#else
+QVariantList LayerQtItem::layerShaderInputs() const { return {}; }
+QString LayerQtItem::layerShaderDescription() const { return {}; }
+QVariantMap LayerQtItem::layerShaderValues() const { return {}; }
+void LayerQtItem::setLayerShaderInput(const QString &, const QVariantList &) {}
+void LayerQtItem::triggerLayerShaderEvent(const QString &) {}
+void LayerQtItem::resetLayerShaderInputs() {}
+void LayerQtItem::restartLayerShader() {}
+void LayerQtItem::reloadLayerShader() {}
+void LayerQtItem::defaultLayerShaderSize() {}
+QSize LayerQtItem::layerShaderSize() const { return {}; }
+void LayerQtItem::setLayerShaderSize(QSize) {}
+double LayerQtItem::layerShaderSpeed() const { return 1.0; }
+void LayerQtItem::setLayerShaderSpeed(double) {}
+bool LayerQtItem::layerShaderPaused() const { return false; }
+void LayerQtItem::setLayerShaderPaused(bool) {}
+bool LayerQtItem::layerShaderRestart() const { return false; }
+void LayerQtItem::setLayerShaderRestart(bool) {}
+#endif
 
 bool LayerQtItem::layerSupportsTextureDivision() const {
     return m_layer && m_layer->supportsTextureSubdivision();
@@ -2542,6 +2692,9 @@ QString LayerQtItem::layerFilePath() const {
 #ifdef MULTI_VIDEO_LAYER
     case BaseLayer::MULTIVIDEO:
 #endif
+#ifdef SHADER_LAYER
+    case BaseLayer::SHADER:
+#endif
         return QDir::toNativeSeparators(QString::fromStdString(m_layer->filepath()));
     default:
         return QString();
@@ -2732,6 +2885,16 @@ void LayerQtItem::handleWindowChanged(QQuickWindow *win) {
                     Q_EMIT layerErrorChanged();
                 }
                 refreshLayerFileStatus();
+#ifdef SHADER_LAYER
+                // The file is read again when it changes, and can then have other parameters.
+                const ShaderLayer *shader = asShaderLayer(m_layer);
+                const quint64 shaderRevision = shader ? shader->shaderRevision() : 0;
+                if (shaderRevision != m_lastEmittedShaderRevision) {
+                    m_lastEmittedShaderRevision = shaderRevision;
+                    Q_EMIT layerShaderChanged();
+                    Q_EMIT layerShaderValuesChanged();
+                }
+#endif
 #ifdef CAPTURE_SUPPORT
                 const QString captureStatus = layerCaptureStatus();
                 if (captureStatus != m_lastEmittedCaptureStatus) {

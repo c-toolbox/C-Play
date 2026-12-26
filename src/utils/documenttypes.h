@@ -90,4 +90,11 @@ inline bool isVideoFile(const QFileInfo &file) {
         || (isVideoSuffix(file.suffix()) && !mime.inherits(QStringLiteral("text/plain")));
 }
 
+// Fragment shaders, for Shader layers. ISF files are named .fs or .isf.
+inline bool isShaderFile(const QFileInfo &file) {
+    const QString suffix = file.suffix().toLower();
+    return suffix == QStringLiteral("fs") || suffix == QStringLiteral("isf") || suffix == QStringLiteral("frag")
+        || suffix == QStringLiteral("glsl");
+}
+
 } // namespace DocumentTypes

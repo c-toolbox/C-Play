@@ -86,6 +86,10 @@
       </code>
       <default code="true">documentFolder</default>
     </entry>
+    <entry name="ShaderFileDialogLastLocation" type="String">
+      <label>Shader file dialog last location, at first the shaders that come with C-Play</label>
+      <default>./data/shaders</default>
+    </entry>
     <entry name="LastPlayedFile" type="String">
       <label>Last played file</label>
     </entry>

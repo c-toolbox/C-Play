@@ -54,6 +54,8 @@ An additional powerful feature in C-Play is the presentation tool, where you can
 
 - *Text* (With custom fonts, also used for subtitles)
 
+- *Shader* (Moving graphics drawn by the graphics card of every machine, from ISF or GLSL files)
+
 - *Control* (Automate C-Play playback, loading, fades, and orientation)
 
 - *REST* (Send HTTP or WebSocket commands to external applications and systems)

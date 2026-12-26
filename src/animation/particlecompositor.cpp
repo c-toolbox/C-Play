@@ -8,6 +8,7 @@
 #include "particlecompositor.h"
 #include "layereffects.h"
 #include <layers/baselayer.h>
+#include <utils/glstateguard.h>
 #include <sgct/log.h>
 #include <sgct/opengl.h>
 #include <glm/gtc/constants.hpp>
@@ -213,52 +214,6 @@ GLuint compile(GLenum type, const char *src) {
     return shader;
 }
 
-// Restores the OpenGL state changed while rendering particles.
-struct StateGuard {
-    GLint drawFbo = 0, readFbo = 0, program = 0, vao = 0, activeTexture = 0, texture = 0;
-    GLint viewport[4] = {};
-    GLboolean blend = GL_FALSE, scissor = GL_FALSE, depth = GL_FALSE, cull = GL_FALSE, stencil = GL_FALSE;
-    GLboolean colorMask[4] = {GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE};
-    GLfloat clearColor[4] = {};
-
-    StateGuard() {
-        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &drawFbo);
-        glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &readFbo);
-        glGetIntegerv(GL_CURRENT_PROGRAM, &program);
-        glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &vao);
-        glGetIntegerv(GL_ACTIVE_TEXTURE, &activeTexture);
-        glActiveTexture(GL_TEXTURE0);
-        glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture);
-        glGetIntegerv(GL_VIEWPORT, viewport);
-        glGetBooleanv(GL_COLOR_WRITEMASK, colorMask);
-        glGetFloatv(GL_COLOR_CLEAR_VALUE, clearColor);
-        blend = glIsEnabled(GL_BLEND);
-        scissor = glIsEnabled(GL_SCISSOR_TEST);
-        depth = glIsEnabled(GL_DEPTH_TEST);
-        cull = glIsEnabled(GL_CULL_FACE);
-        stencil = glIsEnabled(GL_STENCIL_TEST);
-    }
-
-    ~StateGuard() {
-        auto setEnabled = [](GLenum cap, GLboolean on) { on ? glEnable(cap) : glDisable(cap); };
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(drawFbo));
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(readFbo));
-        glUseProgram(static_cast<GLuint>(program));
-        glBindVertexArray(static_cast<GLuint>(vao));
-        glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(texture));
-        glActiveTexture(static_cast<GLenum>(activeTexture));
-        glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
-        glColorMask(colorMask[0], colorMask[1], colorMask[2], colorMask[3]);
-        glClearColor(clearColor[0], clearColor[1], clearColor[2], clearColor[3]);
-        setEnabled(GL_BLEND, blend);
-        setEnabled(GL_SCISSOR_TEST, scissor);
-        setEnabled(GL_DEPTH_TEST, depth);
-        setEnabled(GL_CULL_FACE, cull);
-        setEnabled(GL_STENCIL_TEST, stencil);
-    }
-};
-
 // Texture regions of the eyes, as the layer shaders pick them (see "stereoscopicMode").
 std::vector<glm::vec4> eyeRegions(int stereoMode) {
     switch (stereoMode) {
@@ -413,7 +368,7 @@ void ParticleCompositor::releaseTarget(Target &t) {
 void ParticleCompositor::render(Context &ctx, Target &t, unsigned int source, int width, int height,
                                 const LayerAnimState &a, int gridMode, int stereoMode, bool roiEnabled,
                                 const glm::vec4 &roi, float domeFovDeg) {
-    StateGuard guard;
+    GlStateGuard guard;
 
     GLint maxSize = kMaxTextureSize;
     glGetIntegerv(GL_MAX_TEXTURE_SIZE, &maxSize);

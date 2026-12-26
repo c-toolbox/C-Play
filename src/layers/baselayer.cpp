@@ -72,6 +72,9 @@
 #include "application.h"
 #include "subtitlesettings.h"
 #endif
+#ifdef SHADER_LAYER
+#include <layers/shaderlayer.h>
+#endif
 #ifdef CONTROL_LAYER
 #include <layers/controllayer.h>
 #endif
@@ -201,6 +204,10 @@ std::string BaseLayer::typeDescription(BaseLayer::LayerType e) {
     case TEXT:
         return "Text";
 #endif
+#ifdef SHADER_LAYER
+    case SHADER:
+        return "Shader";
+#endif
 #ifdef CONTROL_LAYER
     case CONTROL:
         return "Control";
@@ -327,6 +334,12 @@ BaseLayer *BaseLayer::createLayer(bool isMaster, int layerType, FUNC_V1, FUNC_V2
     case static_cast<int>(BaseLayer::LayerType::TEXT): {
         TextLayer* newText = new TextLayer();
         newLayer = newText;
+        break;
+    }
+#endif
+#ifdef SHADER_LAYER
+    case static_cast<int>(BaseLayer::LayerType::SHADER): {
+        newLayer = new ShaderLayer();
         break;
     }
 #endif

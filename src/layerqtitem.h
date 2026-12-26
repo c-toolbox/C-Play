@@ -176,6 +176,14 @@ class LayerQtItem : public QQuickItem {
     Q_PROPERTY(QColor layerTextFontColor READ layerTextFontColor WRITE setLayerTextFontColor NOTIFY layerValueChanged)
     Q_PROPERTY(int layerTextAlignment READ layerTextAlignment WRITE setLayerTextAlignment NOTIFY layerValueChanged)
     Q_PROPERTY(QSize layerTextRenderSize READ layerTextRenderSize WRITE setLayerTextRenderSize NOTIFY layerValueChanged)
+    // Shader layer: its parameters (see ShaderLayer::inputDefinitions()) and their values by name.
+    Q_PROPERTY(QVariantList layerShaderInputs READ layerShaderInputs NOTIFY layerShaderChanged)
+    Q_PROPERTY(QString layerShaderDescription READ layerShaderDescription NOTIFY layerShaderChanged)
+    Q_PROPERTY(QVariantMap layerShaderValues READ layerShaderValues NOTIFY layerShaderValuesChanged)
+    Q_PROPERTY(QSize layerShaderSize READ layerShaderSize WRITE setLayerShaderSize NOTIFY layerValueChanged)
+    Q_PROPERTY(double layerShaderSpeed READ layerShaderSpeed WRITE setLayerShaderSpeed NOTIFY layerValueChanged)
+    Q_PROPERTY(bool layerShaderPaused READ layerShaderPaused WRITE setLayerShaderPaused NOTIFY layerValueChanged)
+    Q_PROPERTY(bool layerShaderRestart READ layerShaderRestart WRITE setLayerShaderRestart NOTIFY layerValueChanged)
     Q_PROPERTY(bool layerSupportsTextureDivision READ layerSupportsTextureDivision NOTIFY layerValueChanged)
     Q_PROPERTY(bool layerQRCodeDetectionEnabled READ layerQRCodeDetectionEnabled WRITE setLayerQRCodeDetectionEnabled NOTIFY layerValueChanged)
     Q_PROPERTY(int layerTextureDivisionMode READ layerTextureDivisionMode WRITE setLayerTextureDivisionMode NOTIFY layerValueChanged)
@@ -515,6 +523,25 @@ public:
     QSize layerTextRenderSize() const;
     void setLayerTextRenderSize(QSize size);
 
+    QVariantList layerShaderInputs() const;
+    QString layerShaderDescription() const;
+    QVariantMap layerShaderValues() const;
+    // A list of numbers: one, or as many as a colour (4) or a point (2) has.
+    Q_INVOKABLE void setLayerShaderInput(const QString &name, const QVariantList &value);
+    Q_INVOKABLE void triggerLayerShaderEvent(const QString &name);
+    Q_INVOKABLE void resetLayerShaderInputs();
+    Q_INVOKABLE void restartLayerShader();
+    Q_INVOKABLE void reloadLayerShader();
+    Q_INVOKABLE void defaultLayerShaderSize();
+    QSize layerShaderSize() const;
+    void setLayerShaderSize(QSize size);
+    double layerShaderSpeed() const;
+    void setLayerShaderSpeed(double speed);
+    bool layerShaderPaused() const;
+    void setLayerShaderPaused(bool paused);
+    bool layerShaderRestart() const;
+    void setLayerShaderRestart(bool restart);
+
     bool layerSupportsTextureDivision() const;
     bool layerQRCodeDetectionEnabled() const;
     void setLayerQRCodeDetectionEnabled(bool enabled);
@@ -644,6 +671,8 @@ Q_SIGNALS:
     void layerHasAudioChanged();
     // Emitted by the window timer when the layer's loader failure state changes.
     void layerErrorChanged();
+    void layerShaderChanged();
+    void layerShaderValuesChanged();
     void layerSourceDescriptionChanged();
     // Emitted by the window timer when the layer's file or its existence changes.
     void layerFileStatusChanged();
@@ -707,6 +736,7 @@ private:
     QString m_lastEmittedCaptureStatus;   // last reported Capture layer state (timer-polled)
 #endif
     QString m_lastEmittedError;           // last reported loader error text (timer-polled)
+    quint64 m_lastEmittedShaderRevision = 0; // Shader layer: last reported shader (timer-polled)
     QString m_lastEmittedSourceDescription;
     QString m_fileStatusPath;          // path the existence state below refers to
     bool m_layerFileMissing = false;

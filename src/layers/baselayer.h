@@ -89,6 +89,9 @@ public:
 #ifdef TEXT_LAYER
         TEXT,
 #endif
+#ifdef SHADER_LAYER
+        SHADER,
+#endif
 #ifdef CONTROL_LAYER
         CONTROL,
 #endif

@@ -61,6 +61,8 @@ An additional powerful feature in C-Play is the [presentation tool](/playback/pr
 
 - [*Text*](/media/layers#text) (With custom fonts, also used for [subtitles](/settings/subtitles))
 
+- [*Shader*](/media/layers#shader) (Moving graphics drawn by the graphics card of every machine, from ISF or GLSL files *(Added in 2.5)*)
+
 - [*Control*](/media/layers#control) (Automate C-Play playback, loading, fades, and orientation)
 
 - [*REST*](/media/layers#rest) (Send HTTP or WebSocket commands to external applications and systems, see [REST + C-Troll + OBS](/system-integration/rest-troll-obs))
