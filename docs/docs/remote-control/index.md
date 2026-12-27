@@ -12,3 +12,4 @@ Below you find links to the API as well as an example UI.
  - [Presenter view and movie view (web)](/remote-control/web-views)
  - [TCP control client](/remote-control/tcp)
  - [iPad (Web) UI example](/remote-control/ui)
+ - [Claude (MCP server)](/remote-control/mcp)

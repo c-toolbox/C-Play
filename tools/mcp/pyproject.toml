@@ -1,0 +1,26 @@
+[project]
+name = "cplay-mcp"
+version = "1.0.0"
+description = "MCP server for C-Play: lets Claude control a running show and make show files"
+readme = "README.md"
+license = "GPL-3.0-or-later"
+requires-python = ">=3.11"
+dependencies = [
+    "httpx2>=2.18,<3",
+    "mcp>=2.4,<3",
+    "pillow>=12",
+    "pypdf>=6",
+]
+
+[project.scripts]
+cplay-mcp = "cplay_mcp.__main__:main"
+
+[dependency-groups]
+dev = ["pytest>=9"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
