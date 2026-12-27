@@ -2,7 +2,7 @@
     "DESCRIPTION": "Below the surface of the sea: moving light on the water above, beams of sunlight and small particles that float by.",
     "CREDIT": "C-Play",
     "ISFVSN": "2",
-    "CATEGORIES": ["Generator", "Dome", "Nature"],
+    "CATEGORIES": ["Generator", "Dome", "Nature", "Water"],
     "INPUTS": [
         { "NAME": "sun", "LABEL": "Sunlight from: azimuth and elevation (degrees)", "TYPE": "point2D", "MIN": [-180.0, 20.0], "MAX": [180.0, 90.0], "DEFAULT": [15.0, 62.0] },
         { "NAME": "beams", "LABEL": "Beams of light", "TYPE": "float", "MIN": 0.0, "MAX": 2.0, "DEFAULT": 1.0 },

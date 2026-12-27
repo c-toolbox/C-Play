@@ -239,12 +239,13 @@ void testLibrary(const std::filesystem::path &folder) {
         check(result.shader->usesDirection && !result.shader->categories.empty(), name + ": no categories, or not for a dome");
         check(std::filesystem::exists(folder / "previews" / (entry.path().stem().string() + ".jpg")), name + ": no picture in previews");
         check(!result.shader->inputs.empty(), name + ": no parameters");
-        // What moves by itself repeats without a seam. Tools stand still or step on, and effects and
-        // sound follow something that has a time of its own.
+        // What moves by itself repeats without a seam. Tools stand still or step on, and sound follows
+        // something that has a time of its own. So do most effects, but some move by themselves, as rain does.
         const auto isTool = [](const std::string &category) { return category == "Test pattern" || category == "Overlay"; };
-        const bool moves = result.shader->image.empty() && !result.shader->usesSound() && std::ranges::none_of(result.shader->categories, isTool);
-        check((result.shader->loop() > 0.f) == moves, name + ": should " + (moves ? "" : "not ") + "have a loop");
-        loops += result.shader->loop() > 0.f;
+        const bool moves = !result.shader->usesSound() && std::ranges::none_of(result.shader->categories, isTool);
+        const bool repeats = result.shader->loop() > 0.f;
+        check(repeats == moves || (!result.shader->image.empty() && !repeats), name + ": should " + (moves ? "" : "not ") + "have a loop");
+        loops += repeats;
         for (const Input &input : result.shader->inputs) {
             check(input.label != input.name, name + ": no label for " + input.name);
             check(input.clamped(input.defaultValue) == input.defaultValue, name + ": default out of range for " + input.name);

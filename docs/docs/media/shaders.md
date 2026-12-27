@@ -43,7 +43,8 @@ These are in `data/shaders`. All of them are made for domes and have no seams on
 | <img src={require('@site/static/assets/shaders/milky_way.webp').default} alt="milky_way" width="150" style={{maxWidth: 'none'}} loading="lazy" /> | `milky_way.fs` | The Milky Way with dust lanes and stars. Choose where its brightest part is |
 | <img src={require('@site/static/assets/shaders/nebula.webp').default} alt="nebula" width="150" style={{maxWidth: 'none'}} loading="lazy" /> | `nebula.fs` | Glowing clouds of gas all around, in two colors |
 | <img src={require('@site/static/assets/shaders/star_travel.webp').default} alt="star_travel" width="150" style={{maxWidth: 'none'}} loading="lazy" /> | `star_travel.fs` | A flight through the stars, towards any point of the dome |
-| <img src={require('@site/static/assets/shaders/meteor_shower.webp').default} alt="meteor_shower" width="150" style={{maxWidth: 'none'}} loading="lazy" /> | `meteor_shower.fs` | Meteors from one point of the sky, and a large one with the **Fireball** button. *Transparent* |
+| <img src={require('@site/static/assets/shaders/meteor_shower.webp').default} alt="meteor_shower" width="150" style={{maxWidth: 'none'}} loading="lazy" /> | `meteor_shower.fs` | Meteors from one point of the sky that flare up, change color and leave a glowing trace, and a very bright one with the **Fireball** button. *Transparent* |
+| <img src={require('@site/static/assets/shaders/meteor_night.webp').default} alt="meteor_night" width="150" style={{maxWidth: 'none'}} loading="lazy" /> | `meteor_night.fs` | A clear night by a mountain lake during a meteor shower, with the Milky Way and stars that twinkle. The lake mirrors it all. Press **Fireball** for a very bright meteor that leaves a glowing trace |
 | <img src={require('@site/static/assets/shaders/black_hole.webp').default} alt="black_hole" width="150" style={{maxWidth: 'none'}} loading="lazy" /> | `black_hole.fs` | A black hole that bends the light of its disk and of the stars |
 | <img src={require('@site/static/assets/shaders/gas_giant.webp').default} alt="gas_giant" width="150" style={{maxWidth: 'none'}} loading="lazy" /> | `gas_giant.fs` | A planet with bands of clouds and a ring |
 
@@ -56,7 +57,7 @@ These are in `data/shaders`. All of them are made for domes and have no seams on
 | <img src={require('@site/static/assets/shaders/day_and_night.webp').default} alt="day_and_night" width="150" style={{maxWidth: 'none'}} loading="lazy" /> | `day_and_night.fs` | A whole day in one loop: sunrise, sunset, turning stars and a full moon |
 | <img src={require('@site/static/assets/shaders/sky_gradient.webp').default} alt="sky_gradient" width="150" style={{maxWidth: 'none'}} loading="lazy" /> | `sky_gradient.fs` | A calm sky with a glow in one direction |
 | <img src={require('@site/static/assets/shaders/clouds.webp').default} alt="clouds" width="150" style={{maxWidth: 'none'}} loading="lazy" /> | `clouds.fs` | Drifting clouds, from a clear day to a red evening. Use a low brightness where a light dome would disturb |
-| <img src={require('@site/static/assets/shaders/underwater.webp').default} alt="underwater" width="150" style={{maxWidth: 'none'}} loading="lazy" /> | `underwater.fs` | Below the surface of the sea, with beams of sunlight |
+| <img src={require('@site/static/assets/shaders/above_the_clouds.webp').default} alt="above_the_clouds" width="150" style={{maxWidth: 'none'}} loading="lazy" /> | `above_the_clouds.fs` | A flight over a sea of clouds at sunset, past towers in the last light. Move the sun for daylight or dusk, and lower **Clouds** to see the sea through the gaps. Heavy for the graphics card: lower **Quality** if the frame rate suffers |
 | <img src={require('@site/static/assets/shaders/snowfall.webp').default} alt="snowfall" width="150" style={{maxWidth: 'none'}} loading="lazy" /> | `snowfall.fs` | Snow all around the audience, with wind. *Transparent* |
 | <img src={require('@site/static/assets/shaders/noctilucent_clouds.webp').default} alt="noctilucent_clouds" width="150" style={{maxWidth: 'none'}} loading="lazy" /> | `noctilucent_clouds.fs` | Silver-blue clouds that shine in the summer night, with fine waves in them |
 | <img src={require('@site/static/assets/shaders/rainbow.webp').default} alt="rainbow" width="150" style={{maxWidth: 'none'}} loading="lazy" /> | `rainbow.fs` | A double rainbow after rain, with the sun behind the audience |
@@ -64,6 +65,16 @@ These are in `data/shaders`. All of them are made for domes and have no seams on
 | <img src={require('@site/static/assets/shaders/solar_eclipse.webp').default} alt="solar_eclipse" width="150" style={{maxWidth: 'none'}} loading="lazy" /> | `solar_eclipse.fs` | The moon covers the sun: the corona appears, with stars and a red horizon all around |
 | <img src={require('@site/static/assets/shaders/thunderstorm.webp').default} alt="thunderstorm" width="150" style={{maxWidth: 'none'}} loading="lazy" /> | `thunderstorm.fs` | Dark clouds with lightning, and a strike in front with the **Lightning** button. See the [warning about flashes](#flashes) |
 | <img src={require('@site/static/assets/shaders/fireworks.webp').default} alt="fireworks" width="150" style={{maxWidth: 'none'}} loading="lazy" /> | `fireworks.fs` | Fireworks over the horizon, and a large one with the **Launch** button. *Transparent* |
+
+### Water
+
+| Picture | File | What it shows |
+| --- | --- | --- |
+| <img src={require('@site/static/assets/shaders/open_sea.webp').default} alt="open_sea" width="150" style={{maxWidth: 'none'}} loading="lazy" /> | `open_sea.fs` | The open sea at sunset, seen from a ship, with a path of glitter below the sun. Move the sun for daylight or dusk |
+| <img src={require('@site/static/assets/shaders/under_the_surface.webp').default} alt="under_the_surface" width="150" style={{maxWidth: 'none'}} loading="lazy" /> | `under_the_surface.fs` | A few meters below the surface, looking up. All of the sky fits into a round window, as in real water, and rays of light move around it |
+| <img src={require('@site/static/assets/shaders/underwater.webp').default} alt="underwater" width="150" style={{maxWidth: 'none'}} loading="lazy" /> | `underwater.fs` | Below the surface of the sea, with beams of sunlight |
+| <img src={require('@site/static/assets/shaders/soap_bubble.webp').default} alt="soap_bubble" width="150" style={{maxWidth: 'none'}} loading="lazy" /> | `soap_bubble.fs` | The dome as a huge soap bubble around the audience, with colors that flow in whirls. **Pop** bursts it, and a new one closes a few seconds later. *Transparent* |
+| <img src={require('@site/static/assets/shaders/bubbles.webp').default} alt="bubbles" width="150" style={{maxWidth: 'none'}} loading="lazy" /> | `bubbles.fs` | Soap bubbles that rise around the audience, sway in the wind and burst. Sky, ground and sun mirror in them. *Transparent* |
 
 ### Fire
 
@@ -95,7 +106,7 @@ These need sound from the master, see [Follow the sound](#follow-the-sound).
 
 ### Effects
 
-These change the picture of other layers, see [Use a shader as an effect](#use-a-shader-as-an-effect). The pictures show them on `stained_glass.fs`.
+These change the picture of other layers, see [Use a shader as an effect](#use-a-shader-as-an-effect). The pictures show them on `stained_glass.fs`, the last three on `above_the_clouds.fs`.
 
 | Picture | File | What it shows |
 | --- | --- | --- |
@@ -110,6 +121,9 @@ These change the picture of other layers, see [Use a shader as an effect](#use-a
 | <img src={require('@site/static/assets/shaders/effect_ripple.webp').default} alt="effect_ripple" width="150" style={{maxWidth: 'none'}} loading="lazy" /> | `effect_ripple.fs` | A wave that runs through the picture with the **Ripple** button, or on each beat |
 | <img src={require('@site/static/assets/shaders/effect_glitch.webp').default} alt="effect_glitch" width="150" style={{maxWidth: 'none'}} loading="lazy" /> | `effect_glitch.fs` | Disturbs the picture as on a broken screen |
 | <img src={require('@site/static/assets/shaders/effect_pulse.webp').default} alt="effect_pulse" width="150" style={{maxWidth: 'none'}} loading="lazy" /> | `effect_pulse.fs` | The picture zooms with the bass, turns with the mid and lights up on the beat. *Follows the sound* |
+| <img src={require('@site/static/assets/shaders/effect_soap_bubble.webp').default} alt="effect_soap_bubble" width="150" style={{maxWidth: 'none'}} loading="lazy" /> | `effect_soap_bubble.fs` | The picture seen from inside a huge soap bubble, which **Pop** bursts |
+| <img src={require('@site/static/assets/shaders/effect_bubbles.webp').default} alt="effect_bubbles" width="150" style={{maxWidth: 'none'}} loading="lazy" /> | `effect_bubbles.fs` | Soap bubbles that rise through the picture, which mirrors in each of them |
+| <img src={require('@site/static/assets/shaders/effect_rain.webp').default} alt="effect_rain" width="150" style={{maxWidth: 'none'}} loading="lazy" /> | `effect_rain.fs` | Rain on a dome of glass in front of the picture. Each drop shows it upside down, and large ones run down and leave a clear track |
 
 ### Tools
 
@@ -121,7 +135,7 @@ These change the picture of other layers, see [Use a shader as an effect](#use-a
 
 ### Combine them
 
-The ones marked *Transparent* let the layers below show through. Place them over another shader, a photo or a video: for example `meteor_shower.fs` or `aurora.fs` over `milky_way.fs`, `snowfall.fs` or `embers.fs` over a panorama, and `cardinal_points.fs` over any sky. Turn off their **Transparent background** parameter, where there is one, to use them alone on black.
+The ones marked *Transparent* let the layers below show through. Place them over another shader, a photo or a video: for example `meteor_shower.fs` or `aurora.fs` over `milky_way.fs`, `snowfall.fs` or `embers.fs` over a panorama, and `cardinal_points.fs` over any sky. Turn off their **Transparent background** parameter, where there is one, to use them alone on black. For soap bubbles in front of a picture, `effect_bubbles.fs` and `effect_soap_bubble.fs` look more real than the transparent ones, because the picture mirrors in them.
 
 Every shader is drawn by every machine, so each layer adds to the work of the graphics card. To make your own version, copy a file to another name and change it there: an update of C-Play replaces the files in `data/shaders`.
 
@@ -133,15 +147,17 @@ Flashing light that fills a dome can harm people with photosensitive epilepsy. T
 
 The lightning in `thunderstorm.fs` swells and fades, and strikes at least two seconds apart. Even with the most lightning, no place in the picture flashes more than twice in a second at the normal brightness. Pressing **Lightning** again and again adds more. Set **Lightning: amount** to 0 for clouds only.
 
+**Fireball** in the meteor shaders and **Pop** in the soap bubbles change the light of a large part of the dome once. Do not press them many times in a row.
+
 ## Loops
 
-The shaders under [Space](#space), [Sky and nature](#sky-and-nature), [Fire](#fire) and [Patterns](#patterns) always move, and they repeat without a seam: the end leads into the beginning with no jump or pause. You can leave one running for as long as you like.
+The shaders under [Space](#space), [Sky and nature](#sky-and-nature), [Water](#water), [Fire](#fire) and [Patterns](#patterns) always move, and they repeat without a seam: the end leads into the beginning with no jump or pause. You can leave one running for as long as you like.
 
 * **Loop (seconds)** is the time until the picture is the same again. Clouds, snow, light and colors keep about the same speed in a shorter or longer loop. They change a little, so that everything is back in its place at the end.
 * **Turns in a loop** is how many whole turns the picture makes in that time, and in which direction. 0 holds it still. A shorter loop makes the same turns faster: one turn in 120 seconds is 3 degrees per second, which already is a lot when it fills a dome.
 * The **Speed** of the layer changes the loop too: at half the speed it takes twice as long.
 
-Buttons such as **Launch** work at any time and do not disturb the loop. Effects, shaders that follow the sound and the tools have no loop of their own, as they follow the layers they change or the music.
+Buttons such as **Launch** work at any time and do not disturb the loop. Effects, shaders that follow the sound and the tools have no loop of their own, as they follow the layers they change or the music. Only the effects with soap bubbles and rain move by themselves, and they loop as well.
 
 ## Use a shader as an effect
 
