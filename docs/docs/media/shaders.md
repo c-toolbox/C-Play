@@ -51,12 +51,26 @@ These are in `data/shaders`. All of them are made for domes and have no seams on
 
 | Picture | File | What it shows |
 | --- | --- | --- |
-| <img src={require('@site/static/assets/shaders/aurora.webp').default} alt="aurora" width="150" style={{maxWidth: 'none'}} loading="lazy" /> | `aurora.fs` | Northern lights. The heaviest of these: lower its **Quality** if the frame rate suffers. *Transparent* |
+| <img src={require('@site/static/assets/shaders/aurora.webp').default} alt="aurora" width="150" style={{maxWidth: 'none'}} loading="lazy" /> | `aurora.fs` | Northern lights as winding curtains. Lower its **Quality** if the frame rate suffers. *Transparent* |
+| <img src={require('@site/static/assets/shaders/aurora_storm.webp').default} alt="aurora_storm" width="150" style={{maxWidth: 'none'}} loading="lazy" /> | `aurora_storm.fs` | A strong aurora seen from right below, with rays that meet overhead. It takes as much of the graphics card as `aurora.fs`, and has the same **Quality**. *Transparent* |
+| <img src={require('@site/static/assets/shaders/day_and_night.webp').default} alt="day_and_night" width="150" style={{maxWidth: 'none'}} loading="lazy" /> | `day_and_night.fs` | A whole day in one loop: sunrise, sunset, turning stars and a full moon |
 | <img src={require('@site/static/assets/shaders/sky_gradient.webp').default} alt="sky_gradient" width="150" style={{maxWidth: 'none'}} loading="lazy" /> | `sky_gradient.fs` | A calm sky with a glow in one direction |
 | <img src={require('@site/static/assets/shaders/clouds.webp').default} alt="clouds" width="150" style={{maxWidth: 'none'}} loading="lazy" /> | `clouds.fs` | Drifting clouds, from a clear day to a red evening. Use a low brightness where a light dome would disturb |
 | <img src={require('@site/static/assets/shaders/underwater.webp').default} alt="underwater" width="150" style={{maxWidth: 'none'}} loading="lazy" /> | `underwater.fs` | Below the surface of the sea, with beams of sunlight |
 | <img src={require('@site/static/assets/shaders/snowfall.webp').default} alt="snowfall" width="150" style={{maxWidth: 'none'}} loading="lazy" /> | `snowfall.fs` | Snow all around the audience, with wind. *Transparent* |
+| <img src={require('@site/static/assets/shaders/noctilucent_clouds.webp').default} alt="noctilucent_clouds" width="150" style={{maxWidth: 'none'}} loading="lazy" /> | `noctilucent_clouds.fs` | Silver-blue clouds that shine in the summer night, with fine waves in them |
+| <img src={require('@site/static/assets/shaders/rainbow.webp').default} alt="rainbow" width="150" style={{maxWidth: 'none'}} loading="lazy" /> | `rainbow.fs` | A double rainbow after rain, with the sun behind the audience |
+| <img src={require('@site/static/assets/shaders/sun_halo.webp').default} alt="sun_halo" width="150" style={{maxWidth: 'none'}} loading="lazy" /> | `sun_halo.fs` | The sun with all the rings and arcs that ice crystals make. **Day to moonlit night** turns it into the moon |
+| <img src={require('@site/static/assets/shaders/solar_eclipse.webp').default} alt="solar_eclipse" width="150" style={{maxWidth: 'none'}} loading="lazy" /> | `solar_eclipse.fs` | The moon covers the sun: the corona appears, with stars and a red horizon all around |
+| <img src={require('@site/static/assets/shaders/thunderstorm.webp').default} alt="thunderstorm" width="150" style={{maxWidth: 'none'}} loading="lazy" /> | `thunderstorm.fs` | Dark clouds with lightning, and a strike in front with the **Lightning** button. See the [warning about flashes](#flashes) |
 | <img src={require('@site/static/assets/shaders/fireworks.webp').default} alt="fireworks" width="150" style={{maxWidth: 'none'}} loading="lazy" /> | `fireworks.fs` | Fireworks over the horizon, and a large one with the **Launch** button. *Transparent* |
+
+### Fire
+
+| Picture | File | What it shows |
+| --- | --- | --- |
+| <img src={require('@site/static/assets/shaders/burning_dome.webp').default} alt="burning_dome" width="150" style={{maxWidth: 'none'}} loading="lazy" /> | `burning_dome.fs` | The dome itself burns: flames climb from the horizon on all sides, over panels with glowing cracks. **Height of the flames** goes from a low ring of fire to the whole dome. **Fire** changes its color |
+| <img src={require('@site/static/assets/shaders/embers.webp').default} alt="embers" width="150" style={{maxWidth: 'none'}} loading="lazy" /> | `embers.fs` | Glowing sparks that rise all around the audience. *Transparent* |
 
 ### Patterns
 
@@ -107,13 +121,21 @@ These change the picture of other layers, see [Use a shader as an effect](#use-a
 
 ### Combine them
 
-The ones marked *Transparent* let the layers below show through. Place them over another shader, a photo or a video: for example `meteor_shower.fs` or `aurora.fs` over `milky_way.fs`, `snowfall.fs` over a panorama, and `cardinal_points.fs` over any sky. Turn off their **Transparent background** parameter, where there is one, to use them alone on black.
+The ones marked *Transparent* let the layers below show through. Place them over another shader, a photo or a video: for example `meteor_shower.fs` or `aurora.fs` over `milky_way.fs`, `snowfall.fs` or `embers.fs` over a panorama, and `cardinal_points.fs` over any sky. Turn off their **Transparent background** parameter, where there is one, to use them alone on black.
 
 Every shader is drawn by every machine, so each layer adds to the work of the graphics card. To make your own version, copy a file to another name and change it there: an update of C-Play replaces the files in `data/shaders`.
 
+### Flashes
+
+:::warning
+Flashing light that fills a dome can harm people with photosensitive epilepsy. Tell the audience before a show with lightning or other flashes, and try it at the real brightness first.
+:::
+
+The lightning in `thunderstorm.fs` swells and fades, and strikes at least two seconds apart. Even with the most lightning, no place in the picture flashes more than twice in a second at the normal brightness. Pressing **Lightning** again and again adds more. Set **Lightning: amount** to 0 for clouds only.
+
 ## Loops
 
-The shaders under [Space](#space), [Sky and nature](#sky-and-nature) and [Patterns](#patterns) always move, and they repeat without a seam: the end leads into the beginning with no jump or pause. You can leave one running for as long as you like.
+The shaders under [Space](#space), [Sky and nature](#sky-and-nature), [Fire](#fire) and [Patterns](#patterns) always move, and they repeat without a seam: the end leads into the beginning with no jump or pause. You can leave one running for as long as you like.
 
 * **Loop (seconds)** is the time until the picture is the same again. Clouds, snow, light and colors keep about the same speed in a shorter or longer loop. They change a little, so that everything is back in its place at the end.
 * **Turns in a loop** is how many whole turns the picture makes in that time, and in which direction. 0 holds it still. A shorter loop makes the same turns faster: one turn in 120 seconds is 3 degrees per second, which already is a lot when it fills a dome.

@@ -7,6 +7,10 @@
 install(FILES org.ctoolbox.cplay.desktop DESTINATION ${KDE_INSTALL_APPDIR})
 install(FILES org.ctoolbox.cplay.appdata.xml DESTINATION ${KDE_INSTALL_METAINFODIR})
 
+# The shaders of the Shader layer, with their pictures. They belong to this version of C-Play, so they
+# are installed with it, also when the dependencies are not.
+install(DIRECTORY shaders DESTINATION "${CMAKE_INSTALL_PREFIX}/bin/data")
+
 # Outside Windows there are no dependencies to deploy, but C-Play still looks for its data next to
 # the executable (bin/data), so the data items are always installed there.
 if(CPLAY_INSTALL_DEPENDENCIES OR NOT WIN32)
@@ -33,10 +37,6 @@ if(CPLAY_INSTALL_DEPENDENCIES OR NOT WIN32)
             message("Copying MultiVideo")
         ]])
         install(DIRECTORY "${PROJECT_SOURCE_DIR}/data/multivideo" DESTINATION "${CMAKE_INSTALL_PREFIX}/bin/data" OPTIONAL)
-        install(CODE [[
-            message("Copying Shaders")
-        ]])
-        install(DIRECTORY "${PROJECT_SOURCE_DIR}/data/shaders" DESTINATION "${CMAKE_INSTALL_PREFIX}/bin/data" OPTIONAL)
         install(CODE [[
             message("Copying MPV Configs")
         ]])

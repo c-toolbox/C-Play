@@ -79,7 +79,7 @@ The default text settings come from **Settings → Configure → Text & subtitle
 
 *C-Play v2.5 and newer.*
 
-Choose **Shader** and click **Browse** to [choose one by its picture](/media/shaders#choose-a-shader-by-its-picture). C-Play comes with [36 for domes](/media/shaders#shaders-that-come-with-c-play), and the moving ones [loop without a seam](/media/shaders#loops). You can also select a file. The graphics card of every machine then draws the picture, in step with the others. In Inspect view, change its parameters, speed, and texture size. A shader can also be an [effect on other layers](/media/shaders#use-a-shader-as-an-effect) and [follow the sound](/media/shaders#follow-the-sound). See [Shader layers](/media/shaders) for the files that work and how to write one for a dome.
+Choose **Shader** and click **Browse** to [choose one by its picture](/media/shaders#choose-a-shader-by-its-picture). C-Play comes with [45 for domes](/media/shaders#shaders-that-come-with-c-play), and the moving ones [loop without a seam](/media/shaders#loops). You can also select a file. The graphics card of every machine then draws the picture, in step with the others. In Inspect view, change its parameters, speed, and texture size. A shader can also be an [effect on other layers](/media/shaders#use-a-shader-as-an-effect) and [follow the sound](/media/shaders#follow-the-sound). See [Shader layers](/media/shaders) for the files that work and how to write one for a dome.
 
 ## Live sources
 
