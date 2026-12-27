@@ -29,6 +29,8 @@ class TcpControlManager : public QObject {
     Q_PROPERTY(QVariantList commands READ commands NOTIFY commandsChanged)
     Q_PROPERTY(QString lastError READ lastError NOTIFY lastErrorChanged)
     Q_PROPERTY(QString configurationPath READ configurationPath CONSTANT)
+    // What could not be read from the configuration file; empty when all of it is used.
+    Q_PROPERTY(QString configurationProblem READ configurationProblem NOTIFY configurationProblemChanged)
     Q_PROPERTY(bool active READ active NOTIFY activeChanged)
     Q_PROPERTY(QStringList eventTopics READ eventTopics CONSTANT)
     Q_PROPERTY(QVariantList incomingClients READ incomingClients NOTIFY incomingClientsChanged)
@@ -43,10 +45,12 @@ public:
     QVariantList incomingSessions() const;
     QString lastError() const { return m_lastError; }
     QString configurationPath() const { return m_configurationPath; }
+    QString configurationProblem() const { return m_configurationProblem; }
     bool active() const { return m_active; }
     void setActive(bool active);
     QStringList eventTopics() const;
     void setEventFeed(ControlEventFeed *feed);
+    // Uses every valid entry and reports the others in configurationProblem. False when nothing can be read.
     bool loadConfiguration(const QString &sourcePath = {});
     TcpControlClient *clientForServer(const QString &id) const { return m_clients.value(id); }
     // Formats a list topic like the matching REST list endpoint; nullopt falls back to generic formatting.
@@ -85,6 +89,7 @@ Q_SIGNALS:
     void serversChanged();
     void commandsChanged();
     void lastErrorChanged();
+    void configurationProblemChanged();
     void activeChanged();
     void messageReceived(const QString &serverId, const QByteArray &payload);
     void controlMessageReceived(const QString &serverId, const QByteArray &payload);
@@ -106,6 +111,9 @@ private:
     static TcpControlClient::Options options(const QVariantMap &server);
     bool persist(const QVariantList &servers, const QVariantList &commands) { return persist(servers, commands, m_incomingClients); }
     bool persist(const QVariantList &servers, const QVariantList &commands, const QVariantList &incomingClients);
+    // Copies a file that was not read completely, before the first save replaces it.
+    bool backUpUnreadConfiguration();
+    void setConfigurationProblem(const QString &problem);
     void reconcile();
     // Servers with connectOnStartup=false start stopped until connectServer().
     void resetManualStops();
@@ -141,6 +149,8 @@ private:
     TcpControlServer *m_listener;
     QString m_configurationPath;
     QString m_lastError;
+    QString m_configurationProblem;
+    bool m_configurationUnread = false;
     QVariantList m_servers;
     QVariantList m_commands;
     QVariantList m_incomingClients;

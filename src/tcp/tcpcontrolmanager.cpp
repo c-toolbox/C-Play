@@ -6,6 +6,8 @@
  */
 #include "tcpcontrolmanager.h"
 #include "controleventfeed.h"
+#include <QDateTime>
+#include <QDebug>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -318,6 +320,8 @@ bool TcpControlManager::persist(const QVariantList &servers, const QVariantList 
             error(tr("Cannot create TCP configuration directory"));
             return false;
         }
+        if (!backUpUnreadConfiguration())
+            return false;
         QSaveFile file(m_configurationPath);
         const auto bytes = QJsonDocument(QJsonObject {
             {QStringLiteral("version"), 1}, {QStringLiteral("servers"), QJsonArray::fromVariantList(servers)},
@@ -333,12 +337,47 @@ bool TcpControlManager::persist(const QVariantList &servers, const QVariantList 
     return true;
 }
 
-bool TcpControlManager::loadConfiguration(const QString &sourcePath) {
-    QFile file(sourcePath.isEmpty() ? m_configurationPath : sourcePath);
-    if (!file.open(QIODevice::ReadOnly)) {
-        error(tr("Cannot read TCP configuration: %1").arg(file.errorString()));
-        return false;
+void TcpControlManager::setConfigurationProblem(const QString &problem) {
+    if (m_configurationProblem == problem) return;
+    m_configurationProblem = problem;
+    if (!problem.isEmpty()) qWarning().noquote() << "TCP control:" << problem;
+    Q_EMIT configurationProblemChanged();
+}
+
+bool TcpControlManager::backUpUnreadConfiguration() {
+    if (!m_configurationUnread) return true;
+    if (QFileInfo::exists(m_configurationPath)) {
+        const QFileInfo info(m_configurationPath);
+        const QString copy = info.completeBaseName() + QStringLiteral(".backup-")
+            + QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss")) + QStringLiteral(".json");
+        QFile file(m_configurationPath);
+        if (!file.copy(info.dir().filePath(copy))) {
+            error(tr("TCP configuration not saved: the file with entries that could not be read cannot be copied first: %1")
+                .arg(file.errorString()));
+            return false;
+        }
+        setConfigurationProblem(m_configurationProblem + QLatin1Char(' ') + tr("Copied to %1.").arg(copy));
     }
+    m_configurationUnread = false;
+    return true;
+}
+
+bool TcpControlManager::loadConfiguration(const QString &sourcePath) {
+    const bool ownFile = sourcePath.isEmpty();
+    QFile file(ownFile ? m_configurationPath : sourcePath);
+    const QString path = QDir::toNativeSeparators(QFileInfo(file).absoluteFilePath());
+    // The file stays as it is until the operator saves something, and is copied then.
+    const auto report = [&](const QString &problem) {
+        m_configurationUnread = ownFile;
+        setConfigurationProblem(ownFile ? problem + QLatin1Char(' ') + tr("The file is copied before new settings are saved.") : problem);
+    };
+    const auto unreadable = [&](const QString &description) {
+        error(description);
+        report(tr("Nothing could be used from %1: %2.").arg(path, description));
+        return false;
+    };
+    if (!file.open(QIODevice::ReadOnly))
+        return unreadable(tr("Cannot read TCP configuration: %1").arg(file.errorString()));
     QJsonParseError parseError;
     const auto doc = QJsonDocument::fromJson(file.readAll(), &parseError);
     file.close(); // Release the Windows handle before atomically rewriting a migrated file.
@@ -346,68 +385,109 @@ bool TcpControlManager::loadConfiguration(const QString &sourcePath) {
     if (parseError.error != QJsonParseError::NoError || !doc.isObject()
         || root.value(QStringLiteral("version")).toInt() != 1 || !root.value(QStringLiteral("servers")).isArray() || !root.value(QStringLiteral("commands")).isArray()
         || (root.contains(QStringLiteral("incomingClients")) && !root.value(QStringLiteral("incomingClients")).isArray())) {
-        error(tr("Invalid TCP configuration format"));
-        return false;
+        return unreadable(parseError.error == QJsonParseError::NoError ? tr("Invalid TCP configuration format")
+            : tr("Invalid TCP configuration format: %1 at character %2").arg(parseError.errorString()).arg(parseError.offset));
     }
+    // One wrong entry must not take the others with it. The reason is the last error.
+    QStringList unused;
+    const auto skip = [&](const QString &kind, qsizetype position, const QJsonValue &value) {
+        QString name = value.toObject().value(QStringLiteral("name")).toString().trimmed();
+        if (name.isEmpty()) name = value.toObject().value(QStringLiteral("id")).toString();
+        name = name.isEmpty() ? tr("number %1").arg(position) : QLatin1Char('"') + name + QLatin1Char('"');
+        unused.append(tr("%1 %2 (%3)").arg(kind, name, value.isObject() ? m_lastError : tr("Not a JSON object")));
+    };
     QVariantList servers, commands;
     QSet<QString> ids;
     QHash<QString, QString> migratedIds;
     bool idsChanged = false;
-    for (const auto value : root.value(QStringLiteral("servers")).toArray()) {
+    const auto serverEntries = root.value(QStringLiteral("servers")).toArray();
+    QHash<QString, int> oldIdCount;
+    for (const auto value : serverEntries) ++oldIdCount[value.toObject().value(QStringLiteral("id")).toString()];
+    // IDs of servers that are not used: their commands must never go to another server.
+    QSet<QString> unusedServerIds;
+    qsizetype position = 0;
+    for (const auto value : serverEntries) {
+        ++position;
         QVariantMap server;
-        if (!value.isObject() || !normalizeServer(value.toObject().toVariantMap(), server))
-            return false;
+        const QString oldId = value.toObject().value(QStringLiteral("id")).toString();
+        bool valid = value.isObject() && normalizeServer(value.toObject().toVariantMap(), server);
         const QString id = server.value(QStringLiteral("id")).toString();
-        if (id.isEmpty() || ids.contains(id)) {
-            error(tr("Missing or duplicate TCP server ID"));
-            return false;
+        if (valid && ids.contains(id)) {
+            error(tr("Duplicate TCP server host and port"));
+            valid = false;
+        } else if (valid && !oldId.isEmpty() && oldId != id && oldIdCount.value(oldId) > 1) {
+            // Only the server at the address that the ID names is certain to be the one meant.
+            error(tr("Duplicate TCP server ID"));
+            valid = false;
+        }
+        if (!valid) {
+            skip(tr("server"), position, value);
+            unusedServerIds.insert(oldId);
+            continue;
         }
         ids.insert(id);
-        const QString oldId = value.toObject().value(QStringLiteral("id")).toString();
-        if (!oldId.isEmpty()) {
-            if (migratedIds.contains(oldId)) {
-                error(tr("Duplicate TCP server ID"));
-                return false;
-            }
-            migratedIds.insert(oldId, id);
-        }
+        if (!oldId.isEmpty()) migratedIds.insert(oldId, id);
         idsChanged = idsChanged || oldId != id;
         servers.append(server);
     }
+    // The new ID of the server that an entry refers to, or an empty one when that server is not used.
+    const auto serverReference = [&](const QString &id) {
+        return migratedIds.contains(id) ? migratedIds.value(id) : unusedServerIds.contains(id) ? QString() : id;
+    };
     ids.clear();
+    position = 0;
     for (const auto value : root.value(QStringLiteral("commands")).toArray()) {
+        ++position;
         QVariantMap command;
         auto input = value.toObject().toVariantMap();
-        const QString oldServerId = input.value(QStringLiteral("serverId")).toString();
-        if (migratedIds.contains(oldServerId)) input[QStringLiteral("serverId")] = migratedIds.value(oldServerId);
-        if (!value.isObject() || !normalizeCommand(input, servers, command))
-            return false;
+        input[QStringLiteral("serverId")] = serverReference(input.value(QStringLiteral("serverId")).toString());
+        bool valid = value.isObject() && normalizeCommand(input, servers, command);
         const QString id = command.value(QStringLiteral("id")).toString();
-        if (id.isEmpty() || ids.contains(id)) {
+        if (valid && (id.isEmpty() || ids.contains(id))) {
             error(tr("Missing or duplicate TCP command ID"));
-            return false;
+            valid = false;
+        }
+        if (!valid) {
+            skip(tr("command"), position, value);
+            continue;
         }
         ids.insert(id);
         commands.append(command);
     }
     ids.clear();
+    position = 0;
     QVariantList incomingClients;
     for (const auto value : root.value(QStringLiteral("incomingClients")).toArray()) {
+        ++position;
         QVariantMap profile;
         auto input = value.toObject().toVariantMap();
-        const QString oldServerId = input.value(QStringLiteral("commandServerId")).toString();
-        if (migratedIds.contains(oldServerId)) input[QStringLiteral("commandServerId")] = migratedIds.value(oldServerId);
-        if (!value.isObject() || !normalizeIncomingClient(input, servers, profile))
-            return false;
+        if (input.contains(QStringLiteral("commandServerId")))
+            input[QStringLiteral("commandServerId")] = serverReference(input.value(QStringLiteral("commandServerId")).toString());
+        bool valid = value.isObject() && normalizeIncomingClient(input, servers, profile);
         const QString id = profile.value(QStringLiteral("id")).toString();
-        if (ids.contains(id)) {
+        if (valid && ids.contains(id)) {
             error(tr("Duplicate incoming TCP client address"));
-            return false;
+            valid = false;
+        }
+        if (!valid) {
+            skip(tr("client profile"), position, value);
+            continue;
         }
         ids.insert(id);
         incomingClients.append(profile);
     }
-    if (idsChanged && sourcePath.isEmpty() && !persist(servers, commands, incomingClients)) return false;
+    QString saveError;
+    if (unused.isEmpty()) {
+        if (ownFile) m_configurationUnread = false;
+        setConfigurationProblem({});
+        // The migrated IDs are the same at every load, so the settings are used even if they cannot be saved.
+        if (idsChanged && ownFile && !persist(servers, commands, incomingClients)) saveError = m_lastError;
+    } else {
+        constexpr int maximumListed = 5;
+        QString entries = unused.mid(0, maximumListed).join(QStringLiteral(", "));
+        if (unused.size() > maximumListed) entries += tr(" and %1 more").arg(unused.size() - maximumListed);
+        report(tr("Not used from %1: %2.").arg(path, entries));
+    }
     m_servers = servers;
     m_commands = commands;
     clearCommandPayloads();
@@ -415,7 +495,7 @@ bool TcpControlManager::loadConfiguration(const QString &sourcePath) {
     applyIncomingProfiles();
     resetManualStops();
     m_subscriptions.clear();
-    m_lastError.clear();
+    m_lastError = saveError;
     reconcile();
     Q_EMIT serversChanged();
     Q_EMIT commandsChanged();

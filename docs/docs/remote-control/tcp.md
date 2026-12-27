@@ -35,7 +35,9 @@ Server IDs are always the configured endpoint: `host:port`, such as `127.0.0.1:9
 
 Profiles and commands are saved atomically in `C-Play/tcp-control.json` beneath Qt's generic configuration directory. The settings page displays the exact path. Copy this file with a presentation to another master to preserve its server and command references. Presentations store each TCP layer's `tcpCommandId`; they do not embed device endpoints or payloads.
 
-Existing multi-server configurations with arbitrary or UUID server IDs migrate on load: IDs derive from host/port and commands are remapped while their IDs remain unchanged. A saved user configuration is rewritten atomically with the migrated references; predefined source files load into memory. Duplicate endpoints or ambiguous old IDs reject the complete configuration without applying partial changes.
+Existing multi-server configurations with arbitrary or UUID server IDs migrate on load: IDs derive from host/port and commands are remapped while their IDs remain unchanged. A saved user configuration is rewritten atomically with the migrated references; predefined source files load into memory.
+
+An entry that is not valid, such as a command with an unknown event topic, is left out and every other entry is used. A server with the same endpoint as an earlier one is left out as well. When several servers have the same ID, only the one whose endpoint it is gets used. Commands of a server that is left out are left out too and never sent to another server. The top of the settings page lists what was left out and why. C-Play does not change such a file by itself. Before the first save it copies the file to `tcp-control.backup-<date>-<time>.json` in the same folder, also when the file cannot be read at all, for example because of a missing comma. To use the entries again, close C-Play and correct them in the file, or copy them back from the backup after a save.
 
 The original single-server `[TcpControl]` configuration is imported once as **Legacy TCP control** when it is enabled and the multi-server configuration file does not exist. An existing file is never replaced by migration.
 

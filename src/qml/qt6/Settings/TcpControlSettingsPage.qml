@@ -9,6 +9,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
 import org.ctoolbox.cplay
 
 SettingsBasePage {
@@ -133,6 +134,12 @@ SettingsBasePage {
     ColumnLayout {
         width: parent.width
         spacing: 12
+        Kirigami.InlineMessage {
+            Layout.fillWidth: true
+            type: Kirigami.MessageType.Warning
+            text: root.manager.configurationProblem
+            visible: text !== ""
+        }
         SettingsHeader { Layout.fillWidth: true; text: qsTr("Incoming TCP control") }
         CheckBox { id: listenerEnabled; text: qsTr("Enable TCP server on master"); checked: TcpControlSettings.serverEnabled }
         RowLayout {
