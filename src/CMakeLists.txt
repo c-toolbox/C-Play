@@ -8,7 +8,7 @@ set(CPLAY_VERSION_MAJOR 2)
 set(CPLAY_VERSION_MINOR 5)
 set(CPLAY_VERSION_PATCH 0)
 set(CPLAY_VERSION_PR_NAME "Beta")
-set(CPLAY_VERSION_PR_VERS 12)
+set(CPLAY_VERSION_PR_VERS 13)
 
 qt_add_executable(${TARGET_NAME})
 set_compile_options(${TARGET_NAME})
@@ -165,6 +165,8 @@ set(SOURCE_FILES
     utils/effecttexture.cpp
     utils/effecttexture.h
     utils/glstateguard.h
+    utils/glyphfont.cpp
+    utils/glyphfont.h
     utils/isfshader.cpp
     utils/isfshader.h
     utils/controlnumbers.h
@@ -1057,6 +1059,9 @@ find_package(nlohmann_json CONFIG REQUIRED)
 # implementation exactly once.
 find_package(stbimage CONFIG REQUIRED)
 list(APPEND TARGET_LIBRARIES unofficial::stbimage::stbimage-read-impl)
+# Text layers draw their letters with FreeType (utils/glyphfont.cpp).
+find_package(Freetype REQUIRED)
+list(APPEND TARGET_LIBRARIES Freetype::Freetype)
 
 target_link_libraries(${TARGET_NAME} PRIVATE ${TARGET_LIBRARIES})
 target_compile_features(${TARGET_NAME} PRIVATE cxx_std_23)

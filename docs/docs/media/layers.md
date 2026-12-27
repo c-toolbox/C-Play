@@ -71,7 +71,7 @@ Choose **PDF** and browse to a PDF document. Open Inspect view to select the pag
 
 ### Text
 
-Choose **Text**, enter the label or caption, and add the layer. In Inspect view, edit the text and adjust font, font size, alignment, color, and texture dimensions. Text can contain multiple lines. Use plane mapping to place a label at a specific position, or choose another mapping when the text should follow that surface. Make the chosen font available on machines that render the layer.
+Choose **Text**, enter the label or caption, and add the layer. In Inspect view, edit the text and adjust font, font size, alignment, color, and texture dimensions. Text can contain multiple lines. Use plane mapping to place a label at a specific position, or choose another mapping when the text should follow that surface. Make the chosen font available on machines that render the layer. Letters such as å, ä, ö, é, and ß are drawn when the font contains them; a character that the font lacks is left out.
 
 The default text settings come from **Settings → Configure → Text & subtitles**. A Text layer is useful for authored content; [master placeholders](/media/layer-operations#master-placeholders-for-node-sources) generate a label automatically for a node source.
 

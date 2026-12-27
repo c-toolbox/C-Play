@@ -7,6 +7,7 @@
 
 #include "textlayer.h"
 #include "application.h"
+#include "utils/glyphfont.h"
 #include <sgct/opengl.h>
 #include <sgct/sgct.h>
 #include <glm/glm.hpp>
@@ -14,10 +15,10 @@
 #include <glm/gtc/type_ptr.hpp>
 #include <algorithm>
 
-#ifdef SGCT_HAS_TEXT
-#include <freetype/freetype.h>
-#include <sgct/font.h>
-#include <sgct/fontmanager.h>
+namespace {
+// The values are synced and stored in the settings. Scoped, as BaseLayer has a Left and a Right too.
+enum class TextAlign { Left = 0, Center = 1, Right = 2 };
+}
 
 static std::vector<std::string> split(std::string str, char delimiter) {
     std::stringstream ss(std::move(str));
@@ -31,26 +32,6 @@ static std::vector<std::string> split(std::string str, char delimiter) {
     return tmpVec;
 }
 
-static float getLineWidth(sgct::text::Font& font, const std::string& line) {
-    if (line.empty())
-        return 0;
-
-    // figure out width
-    float lineWidth = 0.f;
-    for (size_t j = 0; j < line.length() - 1; j++) {
-        const char c = line.c_str()[j];
-        const sgct::text::Font::FontFaceData& ffd = font.fontFaceData(c);
-        lineWidth += ffd.distToNextChar;
-    }
-    // add last char width
-    const char c = line.c_str()[line.length() - 1];
-    const sgct::text::Font::FontFaceData& ffd = font.fontFaceData(c);
-    lineWidth += ffd.size.x;
-
-    return lineWidth;
-}
-#endif
-
 TextLayer::TextLayer() {
 #ifdef TEXT_LAYER
     setType(BaseLayer::LayerType::TEXT);
@@ -60,7 +41,7 @@ TextLayer::TextLayer() {
     m_fontName = "";
     m_fontPath = "";
     m_fontSize = 64;
-    m_alignment = 1; // Center
+    m_alignment = static_cast<int>(TextAlign::Center);
     m_colorHex = "#FFFFFF";
     m_color = glm::vec4{ 1.f, 1.f, 1.f, 1.f };
     renderData.width = 1280;
@@ -112,32 +93,18 @@ void TextLayer::updateFrame() {
     }
     m_data.text = std::move(currentText);
 
-#ifdef SGCT_HAS_TEXT
     if (m_fontName.empty()) {
         sgct::Log::Warning("TextLayer: Font name is empty.");
         return;
     }
-    sgct::text::Font* font = sgct::text::FontManager::instance().font(m_fontName, m_fontSize);
-    if (font == nullptr) {
-        // Trying to add the font to the font manager
-        if (!m_fontPath.empty()) {
-            if (sgct::text::FontManager::instance().addFont(m_fontName, m_fontPath, true)) {
-                font = sgct::text::FontManager::instance().font(m_fontName, m_fontSize);
-                if (font == nullptr) {
-                    sgct::Log::Warning(std::format("TextLayer: Font {} with path {} could not be added.", m_fontName, m_fontPath));
-                    return;
-                }
-            }
-            else {
-                sgct::Log::Warning(std::format("TextLayer: Font {} with path {} was not found.", m_fontName, m_fontPath));
-                return;
-            }
-        }
-        else {
-            sgct::Log::Warning(std::format("TextLayer: Font path is empty for font {}", m_fontName));
-            return;
-        }
+    if (m_fontPath.empty()) {
+        sgct::Log::Warning(std::format("TextLayer: Font path is empty for font {}", m_fontName));
+        return;
     }
+    std::lock_guard fontLock(GlyphFont::mutex());
+    GlyphFont* font = GlyphFont::get(m_fontPath, m_fontSize);
+    if (font == nullptr)
+        return;
 
     glBindFramebuffer(GL_FRAMEBUFFER, m_data.fboId);
 
@@ -153,65 +120,37 @@ void TextLayer::updateFrame() {
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 
-    glBindVertexArray(font->vao());
-
-    std::vector<std::string> lines = split(m_data.text, '\n');
+    std::vector<std::u32string> lines;
+    for (const std::string& line : split(m_data.text, '\n'))
+        lines.push_back(GlyphFont::toCodePoints(line));
     glm::vec2 res = glm::vec2(m_data.fboWidth, m_data.fboHeight);
     const float h = font->height() * 1.59f;
     if (m_fitToTexture) {
         float longest = 1.f;
         for (const auto& line : lines)
-            longest = std::max(longest, getLineWidth(*font, line));
+            longest = std::max(longest, font->lineWidth(line));
         const float blockHeight = std::max(1.f, h * static_cast<float>(lines.size()));
         const float scale = std::min({ 1.f, res.x * 0.8f / longest, res.y * 0.8f / blockHeight });
         res /= scale;
     }
     const glm::mat4 orthoMatrix = glm::ortho(0.f, res.x, 0.f, res.y);
-    const float offsetX = 0;
     const float offsetY = m_centerVertically ? (res.y + h * (static_cast<float>(lines.size()) - 1.f) - font->height()) / 2.f
                                              : h * lines.size();
     const float marginX = res.x / 7.f;
-    sgct::text::Alignment alignment = static_cast<sgct::text::Alignment>(m_alignment);
+    const TextAlign alignment = static_cast<TextAlign>(m_alignment);
     for (size_t i = 0; i < lines.size(); i++) {
-        glm::vec3 offset(offsetX, offsetY - h * i, 0.f);
-
-        if (alignment == sgct::text::Alignment::TopCenter) {
-            offset.x = (res.x / 2) - (getLineWidth(*font, lines[i]) / 2.f);
-        }
-        else if (alignment == sgct::text::Alignment::TopRight) {
-            offset.x = res.x - getLineWidth(*font, lines[i]);
-        }
-        else { //TopLeft
-            offset.x = marginX;
-        }
-
-        for (const char c : lines[i]) {
-            const sgct::text::Font::FontFaceData& ffd = font->fontFaceData(c);
-
-            glBindTexture(GL_TEXTURE_2D, ffd.texId);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-
-            const glm::mat4 trans = glm::translate(
-                orthoMatrix,
-                glm::vec3(offset.x + ffd.pos.x, offset.y + ffd.pos.y, offset.z)
-            );
-            const glm::mat4 scale = glm::scale(trans, glm::vec3(ffd.size.x, ffd.size.y, 1.f));
-            sgct::text::FontManager::instance().bindShader(scale, m_color, 0);
-
-            glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-
-            offset += glm::vec3(ffd.distToNextChar, 0.f, 0.f);
-        }
+        glm::vec2 pos(marginX, offsetY - h * i);
+        if (alignment == TextAlign::Center)
+            pos.x = (res.x / 2) - (font->lineWidth(lines[i]) / 2.f);
+        else if (alignment == TextAlign::Right)
+            pos.x = res.x - font->lineWidth(lines[i]);
+        font->drawLine(lines[i], pos, orthoMatrix, m_color);
     }
 
     glDisable(GL_BLEND);
-    glBindVertexArray(0);
-    sgct::ShaderProgram::unbind();
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
     glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
     publishTextureFence();
-#endif
 }
 
 bool TextLayer::ready() const {
@@ -265,19 +204,14 @@ int TextLayer::alignment() const {
 }
 
 std::string TextLayer::alignmentStr() const {
-#ifdef SGCT_HAS_TEXT
-    switch (static_cast<sgct::text::Alignment>(m_alignment)) {
-    case sgct::text::Alignment::TopLeft:
+    switch (static_cast<TextAlign>(m_alignment)) {
+    case TextAlign::Left:
         return "left";
-    case sgct::text::Alignment::TopRight:
+    case TextAlign::Right:
         return "right";
-    case sgct::text::Alignment::TopCenter:
     default:
         return "center";
     }
-#else
-    return "center";
-#endif
 }
 
 void TextLayer::setAlignment(int a) {
@@ -287,22 +221,18 @@ void TextLayer::setAlignment(int a) {
 }
 
 void TextLayer::setAlignmentFromStr(const std::string& str) {
-#ifdef SGCT_HAS_TEXT
     std::string strToLower = str;
     std::transform(strToLower.begin(), strToLower.end(), strToLower.begin(),
         [](unsigned char c) { return static_cast<unsigned char>(std::tolower(c)); });
     if (strToLower == "left") {
-        setAlignment(static_cast<int>(sgct::text::Alignment::TopLeft));
+        setAlignment(static_cast<int>(TextAlign::Left));
     }
     else if(strToLower == "right"){
-        setAlignment(static_cast<int>(sgct::text::Alignment::TopRight));
+        setAlignment(static_cast<int>(TextAlign::Right));
     }
     else { // center
-        setAlignment(static_cast<int>(sgct::text::Alignment::TopCenter));
+        setAlignment(static_cast<int>(TextAlign::Center));
     }
-#else
-    setAlignment(1);
-#endif
 }
 
 float TextLayer::colorR() const {
