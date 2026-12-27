@@ -6,7 +6,8 @@
 LAYERS = """\
 LAYER TYPES
 Image, PDF, Video, MultiVideo (*.cplaymulti), Audio, Shader (C-Play 2.5): source is a file. The nodes need it at the same place too.
-Text: text, font, font_size, color, align. Drawn with ASCII characters only: for others (such as a, o with dots or rings) use a picture.
+Text: text, font, font_size, color, align. Characters that the font lacks are left out: use a picture for emoji, arrows and symbols.
+  C-Play 2.4 leaves out all letters outside ASCII, such as å, ä and ö.
 Web, Stream, YouTube, WebRTC (WHEP): source is a URL. NDI, OMT, Spout: source is the name of the sender.
 Control: a command to C-Play itself when the slide is shown, see get_format_help control.
 REST: an HTTP request when the slide is shown. properties: url, method (0 GET, 1 POST, 2 PUT, 3 DELETE, 4 WS, 5 WSS), parameters

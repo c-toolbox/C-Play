@@ -241,12 +241,41 @@ async def test_effects_in_sequence(show):
 async def test_text_grows(show):
     await show.call("create_presentation", path="show.cplaypres", slides=[{"layers": [{"type": "Text", "text": "Hi", "font_size": 100}]}])
     before = show.read()["slides"][0]["layers"][0]
-    result = await show.edit({"edit": "update_layer", "slide": 1, "layer": 1, "changes": {"text": "Två\nlines of text"}})
+    await show.edit({"edit": "update_layer", "slide": 1, "layer": 1, "changes": {"text": "Två\nlines of text"}})
     after = show.read()["slides"][0]["layers"][0]
     assert after["height"] > before["height"] and after["width"] > before["width"]
     # The letters stay as large as they were.
     assert after["plane"][0]["height"] / after["height"] == pytest.approx(before["plane"][0]["height"] / before["height"], rel=0.01)
-    assert "cannot draw these characters in Text layers: å" in result["remarks"][0]
+
+
+async def test_remarks_on_what_needs_2_5(show):
+    (show.folder / "media" / "glow.fs").write_text("")
+    slides = [{"auto_advance_seconds": 5, "layers": [
+        {"type": "Text", "text": "Två år \u2212 5 \u20ac \u2192 \U0001f680"}, {"type": "Text", "text": "Sjö"}, {"type": "Text", "text": "x \u2192"},
+        {"type": "Shader", "source": "media/glow.fs"}]}]
+
+    async def remarks():
+        return (await show.call("create_presentation", path="show.cplaypres", slides=slides, overwrite=True))["remarks"]
+
+    symbols = 'Most fonts lack \u2192\U0001f680 (in "Två år'
+    without = await remarks()
+    assert sorted(remark for remark in without if "need C-Play 2.5" in remark) == [
+        "Letters outside ASCII in Text layers need C-Play 2.5.", "Shader layers need C-Play 2.5.",
+        "Slides that go on to the next one by themselves need C-Play 2.5."]
+    assert any(remark.startswith(symbols) for remark in without)
+
+    movie = {}
+
+    def running(request):
+        if request.url.path != "/events":
+            return httpx2.Response(200, json={"files": []})
+        return httpx2.Response(200, json={"sequence": "1", "values": {"presentation": {"canSave": False, "needsSave": False}, "movie": movie}})
+
+    show.cplay = running
+    assert await remarks() == without  # C-Play 2.4.1
+    movie["standby"] = {"state": "idle"}
+    assert [remark for remark in await remarks() if "2.5" in remark] == []
+    assert any(remark.startswith(symbols) for remark in await remarks())
 
 
 async def test_backup_and_open_presentation(show):

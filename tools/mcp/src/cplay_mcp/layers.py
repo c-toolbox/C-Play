@@ -8,6 +8,7 @@ the venue in C-Play, so only what was asked for is written.
 """
 
 import math
+import re
 from pathlib import Path
 from typing import Annotated, Any, Literal, Protocol
 
@@ -26,6 +27,10 @@ RELATIVE_TYPES = ("Image", "Video", "Audio", "PDF", "Shader")
 SOURCE_TYPES = ("NDI", "OMT", "Spout", "Stream", "YouTube", "WebRTC", "Web")
 COMMAND_TYPES = ("Control", "REST", "TCP")
 INVISIBLE_TYPES = ("Audio", "NodeStream", *COMMAND_TYPES)
+
+NEEDS_2_5 = "need C-Play 2.5."  # The end of remarks that are left out when a C-Play 2.5 runs.
+# Arrows, mathematical signs, symbols, Chinese, Japanese and Korean, and emoji, which Noto Sans and most other fonts lack. Not the minus sign.
+SYMBOLS = "\u2190-\u2211\u2213-\u2bff\u2e80-\ua4cf\uac00-\U0010ffff"
 
 OPERATIONS = ("Play", "Pause", "Stop", "Rewind", "Seek", "SetPosition", "SetSpeed", "SetVolume", "SetSlideVolume", "FadeSlideVolumeDown",
               "FadeSlideVolumeUp", "FadeVolumeDown", "FadeVolumeUp", "FadeImageDown", "FadeImageUp", "SetSyncVolumeVisibilityFading",
@@ -95,7 +100,7 @@ class LayerChanges(Arguments):
     stereo: Stereo | None = None
     placement: Annotated[Placement | None, Field(description="For mapping plane")] = None
     orientation: Annotated[Orientation | None, Field(description="For mapping dome and sphere")] = None
-    text: Annotated[str | None, Field(description="For Text layers. Several lines with \\n. Only ASCII characters can be drawn")] = None
+    text: Annotated[str | None, Field(description="For Text layers. Several lines with \\n. No emoji, arrows or symbols: fonts lack them")] = None
     font: str | None = None
     font_size: Annotated[int | None, Field(ge=8, le=1000, description="Pixels; also sets how large the text is shown. About 120 for a title, "
                                                                       "80 for text")] = None
@@ -150,7 +155,7 @@ def new_layer(spec: LayerSpec, media: Media, master: bool, remarks: list[str]) -
     if kind == "Web":
         data |= {"width": 2048, "height": 2048}
     if kind == "Shader":
-        remarks.append("Shader layers need C-Play 2.5.")
+        remarks.append(f"Shader layers {NEEDS_2_5}")
     layer = Layer(data)
     change_layer(layer, spec, media, master, remarks)
     if not data["title"]:
@@ -422,8 +427,10 @@ def _change_text(data: dict[str, Any], changes: LayerChanges, remarks: list[str]
         if value is not None:
             data[key] = value.replace("\r\n", "\n") if key == "text" else value
     if changes.text and not changes.text.isascii():
-        missing = "".join(dict.fromkeys(character for character in changes.text if not character.isascii()))
-        remarks.append(f'C-Play cannot draw these characters in Text layers: {missing} (in "{changes.text[:40]}"). Use a picture for such text.')
+        if symbols := "".join(dict.fromkeys(re.findall(f"[{SYMBOLS}]", changes.text))):
+            remarks.append(f'Most fonts lack {symbols} (in "{changes.text[:40]}"), and C-Play leaves out what the font lacks. Use a picture for it.')
+        if re.search(rf"[^\x00-\x7f{SYMBOLS}]", changes.text):
+            remarks.append(f"Letters outside ASCII in Text layers {NEEDS_2_5}")
     if changes.text is None and changes.font_size is None:
         return
     size = data.setdefault("size", 48)
@@ -447,7 +454,7 @@ def _text_size(text: str, size: int) -> tuple[int, int]:
     """Pixels a text needs, as C-Play cuts off what does not fit. The widths are those of Noto Sans, rounded up."""
 
     def width(line: str) -> float:
-        return sum(0.95 if letter in "MWmw@%" else 0.42 if letter in "iljtfrI.,:;'!|()[] -" else 0.78 if letter.isupper() else 0.65 for letter in line)
+        return sum(0.95 if letter in "MWmw@%&ÆæŒœ©®—…‰" else 0.42 if letter in "iljtfrI.,:;'!|()[] -" else 0.78 if letter.isupper() else 0.65 for letter in line)
 
     lines = text.split("\n")
     # The font size is in points, so an em has 4/3 of it in pixels. Left-aligned text starts at a seventh of the width.

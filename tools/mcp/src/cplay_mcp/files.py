@@ -24,8 +24,8 @@ from .client import CPlay
 from .common import (FILE_ENDS, MAPPINGS, STEREO_MODES, Arguments, FileEnd, Mapping, Percent, Placement, Seconds, SectionEnd, Stereo,
                      compact, pick, tidy, tool, with_remarks)
 from .guide import TOPICS
-from .layers import (LayerChanges, LayerSpec, Orientation, change_layer, change_plane, describe_layer, guess_mapping, mapping_of, new_layer,
-                     pdf_pages, picture_size, set_effects)
+from .layers import (NEEDS_2_5, LayerChanges, LayerSpec, Orientation, change_layer, change_plane, describe_layer, guess_mapping, mapping_of,
+                     new_layer, pdf_pages, picture_size, set_effects)
 from .presentation import Layer, Presentation, Slide
 
 SHOW_FILES = (".cplaypres", ".cplaylist", ".cplayfile", ".cplaymulti", ".cplaycue")
@@ -288,7 +288,7 @@ class FileTools:
             editor.add_slide(spec, number)
         remark = await self._is_open(file)
         self._write(file, presentation.document())
-        return with_remarks(_overview(file, presentation), [*editor.remarks, remark or OPEN_ONCE])
+        return with_remarks(_overview(file, presentation), [*await self._still_true(editor.remarks), remark or OPEN_ONCE])
 
     @tool(overwrites=True)
     async def edit_presentation(
@@ -320,7 +320,7 @@ class FileTools:
         editor.report_kept_layers(before)
         remark = await self._is_open(file, discard_unsaved_changes)
         self._write(file, presentation.document())
-        return with_remarks(_overview(file, presentation), [*editor.remarks, *([remark] if remark else [])])
+        return with_remarks(_overview(file, presentation), [*await self._still_true(editor.remarks), *([remark] if remark else [])])
 
     @tool(overwrites=True)
     async def write_playlist(self, path: ShowFile, items: Annotated[list[PlaylistItem], Field(min_length=1)], overwrite: Overwrite = False) -> dict[str, Any]:
@@ -446,6 +446,12 @@ class FileTools:
                             "(save_presentation) or lose them (edit_presentation with discard_unsaved_changes).")
         return "This presentation is open in C-Play, which still has the old version. Load it again with open_recent_file."
 
+    async def _still_true(self, remarks: list[str]) -> list[str]:
+        """The remarks without those on what needs C-Play 2.5, when that is what runs."""
+        if any(remark.endswith(NEEDS_2_5) for remark in remarks) and await self._cplay.is_2_5():
+            return [remark for remark in remarks if not remark.endswith(NEEDS_2_5)]
+        return remarks
+
 
 OPEN_ONCE = "C-Play only lets its recent files be opened from outside, so open a new file once in C-Play itself."
 
@@ -534,7 +540,7 @@ class _Editor:
         if changes.auto_advance_seconds is not None:
             data["autoAdvanceMs"] = round(changes.auto_advance_seconds * 1000)
             if data["autoAdvanceMs"]:
-                self.remarks.append("Going on to the next slide by itself needs C-Play 2.5.")
+                self.remarks.append(f"Slides that go on to the next one by themselves {NEEDS_2_5}")
         for key, value in (changes.properties or {}).items():
             if key not in SLIDE_PROPERTIES:
                 raise ToolError(f'Slides have no property "{key}". Choose from: {", ".join(sorted(SLIDE_PROPERTIES))}')

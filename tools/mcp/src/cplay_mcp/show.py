@@ -589,6 +589,7 @@ class ShowTools:
     @tool(reads=True)
     async def list_recent_files(self) -> dict[str, Any]:
         """The presentations, playlists and media files that were opened last in C-Play, newest first."""
+        await self._cplay.state("presentation", "movie")  # Says so when C-Play is still starting: the answers below are empty then.
         presentations = (await self._cplay.get("/presentation_recent")).json()["files"]
         movie = (await self._cplay.get("/movie_recent")).json()
         return {"presentations": [file["path"] for file in presentations], "playlists": [file["path"] for file in movie["playlists"]],
@@ -648,6 +649,7 @@ class ShowTools:
     @tool(reads=True)
     async def get_cue_lists(self, name: Annotated[str | None, Field(description="Read the cues of this list")] = None) -> dict[str, Any]:
         """The cue lists (*.cplaycue) of the movie view, or the cues in one of them. Run a cue with load_video."""
+        movie = (await self._cplay.state("movie"))["movie"]
         if name is None:
             lists = (await self._cplay.get("/movie_cuelists")).json()
             return {"folder": lists["folder"], "cue_lists": [file["name"] for file in lists["files"]]}
@@ -655,7 +657,6 @@ class ShowTools:
         if reply.status_code == 404:
             raise ToolError(f'There is no cue list "{name}". Call get_cue_lists without a name to see them.')
         content = reply.json()
-        movie = (await self._cplay.state("movie"))["movie"]
         return compact({"name": name, "playlist": content.get("playlist"),
                         "cues": [_cue(number, cue, movie) for number, cue in enumerate(content["cues"], 1)]})
 

@@ -90,6 +90,13 @@ class CPlay:
         """The current values of these topics of the event feed."""
         return (await self._snapshot(topics))[0]
 
+    async def is_2_5(self) -> bool:
+        """Whether a C-Play 2.5 or newer runs. The prepared second video is new in it."""
+        try:
+            return "standby" in (await self.state("movie"))["movie"]
+        except ToolError:
+            return False
+
     async def wait_for(self, topics: tuple[str, ...], done: Callable[[dict[str, Any]], bool], timeout: float) -> tuple[dict[str, Any], bool]:
         """Follows topics until done(values). Returns the last values, and False when the time ran out."""
         end = time.monotonic() + timeout

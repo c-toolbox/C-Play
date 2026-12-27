@@ -20,7 +20,7 @@ Claude changes the show that is running, also in front of an audience. Claude as
 
 ## What you need
 
-- C-Play 2.4.1 or newer, with the web server on (the default) and built with `BUILD_CPLAY_WEB_VIEWS` (the default). Crossfades need 2.5.
+- C-Play 2.4.1 or newer, with the web server on (the default) and built with `BUILD_CPLAY_WEB_VIEWS` (the default). Crossfades, Shader layers, slides that go on by themselves, and letters such as å, ä and ö in Text layers need 2.5.
 - [uv](https://docs.astral.sh/uv/getting-started/installation/) on the computer where Claude runs. It gets Python and the libraries by itself at the first start.
 - The folder `tools/mcp` of the C-Play source code on that computer.
 
@@ -82,5 +82,5 @@ Claude cannot quit or start C-Play, and cannot use its [TCP control](/remote-con
 - **Unsaved changes** in C-Play are not overwritten. Claude has to save or discard them first. C-Play can also count slides that were shown as changes.
 - **Backup**: the version of a file from before Claude's changes is kept next to it, with `.bak` at the end of its name.
 - **Nodes** need the media at the same place as the master, see [media folders of the nodes](/media/node-media-folders).
-- **Text layers** can only show letters from A to Z, digits and common signs. Letters such as å, ä and ö are left out, so use a picture for such texts.
+- **Text layers** leave out characters that their font lacks. Most fonts have no emoji, arrows or symbols, so use a picture for those.
 - Passwords, stream keys and mpv options of layers can only be set in C-Play.

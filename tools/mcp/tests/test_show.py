@@ -238,3 +238,14 @@ def test_every_tool_is_described():
         for name, method in vars(owner).items():
             if not name.startswith("_") and callable(method):
                 assert method.__doc__, name
+
+
+@pytest.mark.anyio
+async def test_c_play_that_is_still_starting():
+    def starting(request):
+        return httpx2.Response(200, json={"sequence": "1", "values": {}} if request.url.path == "/events" else {})
+
+    async with Client(create_server(CPlay(transport=httpx2.MockTransport(starting)))) as client:
+        for tool, arguments in (("get_status", {}), ("list_recent_files", {}), ("open_recent_file", {"path": "a.cplaypres"}), ("get_cue_lists", {})):
+            result = await client.call_tool(tool, arguments)
+            assert result.is_error and "still starting" in result.content[0].text, tool
