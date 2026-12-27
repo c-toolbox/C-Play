@@ -237,29 +237,10 @@ void SlideVisibilityModel::resetTable() {
     int rows = static_cast<int>(newVisibilityLayers.size());
 
     //Fill matrix
+    newKeepVisibilityMatrix.reserve(static_cast<size_t>(rows) * static_cast<size_t>(columns));
     for (int row = 0; row < rows; row++) {
-        for (int column = 0; column < columns; column++) {
-            int layerNum = 0;
-            int slideNum = 0;
-            bool storedValue = false;
-            for (const auto& s : slides) {
-                const Layers& slideLayers = s->getLayers();
-                for (int i = 0; i < slideLayers.size(); i++) {
-                    if (row == layerNum) {
-                        if (!storedValue) {
-                            newKeepVisibilityMatrix.push_back(column - slideNum);
-                            storedValue = true;
-                        }                    
-                    }
-                    layerNum++;
-                }
-                slideNum++;
-            }
-            if (!storedValue) {
-                newKeepVisibilityMatrix.push_back(column - slideNum);
-                storedValue = true;
-            }
-        }
+        for (int column = 0; column < columns; column++)
+            newKeepVisibilityMatrix.push_back(column - newLayerOwnerSlide[row]);
     }
 
     m_keepVisibilityMatrix = newKeepVisibilityMatrix;
@@ -657,11 +638,13 @@ void SlidesModel::setTriggeredSlideIdx(int value) {
         m_slides[m_previousTriggeredSlideIdx]->stopTimeline();
 
     updateTimelineSuppression();
-    // Same for shows/hides of single layers started on the left slide (needs the suppression above).
-    if (m_previousTriggeredSlideIdx != m_triggeredSlideIdx
-        && m_previousTriggeredSlideIdx >= 0 && m_previousTriggeredSlideIdx < m_slides.size()
-        && m_slides[m_previousTriggeredSlideIdx])
-        m_slides[m_previousTriggeredSlideIdx]->stopLeftSlideLayerTransitions();
+    // Same for shows/hides of single layers started on another slide (needs the suppression above).
+    if (m_previousTriggeredSlideIdx != m_triggeredSlideIdx) {
+        for (int i = 0; i < m_slides.size(); ++i) {
+            if (i != m_triggeredSlideIdx && m_slides[i])
+                m_slides[i]->stopLeftSlideLayerTransitions();
+        }
+    }
     if (m_triggeredSlideIdx >= 0 && m_triggeredSlideIdx < m_slides.size() && m_slides[m_triggeredSlideIdx])
         m_slides[m_triggeredSlideIdx]->applyCarriedPoses();
     // The render stack follows the triggered slide; nodes need the new layer order.
@@ -678,6 +661,12 @@ int SlidesModel::triggeredSlideVisibility() {
         return 0;
 }
 
+// A layer of the slide that is left. One that was not fully shown yet waits for the fade to come
+// down to it, instead of flashing up first.
+static float leavingAlpha(const BaseLayer *layer, float valF) {
+    return std::min(layer->alpha(), (1.f - valF) * layer->maximumAlpha());
+}
+
 void SlidesModel::setTriggeredSlideVisibility(int value) {
     // Visibiity scheme
     // Calculate based on keepVisibilityForNumSlides which layers should
@@ -691,7 +680,7 @@ void SlidesModel::setTriggeredSlideVisibility(int value) {
     if (m_triggeredSlideIdx >= 0 && m_triggeredSlideIdx < m_slides.size()) {
         std::vector<std::pair<BaseLayer*, int>> layers = m_visibilityModel->getLayersVisibility(m_triggeredSlideIdx);
         for (int i = 0; i < layers.size(); i++) {
-            if (!layers[i].first)
+            if (!layers[i].first || layers[i].first->visibilitySetByHand())
                 continue;
             int localIdx = layers[i].second;
 
@@ -720,7 +709,7 @@ void SlidesModel::setTriggeredSlideVisibility(int value) {
             }
             else if (localIdx == 1) {
                 if(layers[i].first->alpha() > 0.f && !previousSlideExitDrivesLayer(layers[i].first))
-                    layers[i].first->setAlpha((1.f - valF) * layers[i].first->maximumAlpha());
+                    layers[i].first->setAlpha(leavingAlpha(layers[i].first, valF));
                 continue;
             }
             else {
@@ -1787,7 +1776,7 @@ void SlidesModel::pasteLayer() {
         return;
     LayersModel* slideToPaste = slide(getSlideToPasteIdx());
     if (slideToPaste) {
-        slideToPaste->addCopyOfLayer(src.get());
+        slideToPaste->addCopyOfLayer(src);
         updateSlide(getSlideToPasteIdx());
         m_clearCopyTimer->start();
     }
@@ -2195,6 +2184,13 @@ bool SlidesModel::pauseLayerUpdate() {
 }
 void SlidesModel::setPauseLayerUpdate(bool value) {
     m_pauseLayerUpdate = value;
+    // A slide transition starts or ends (Slides.qml): the next one sets every layer again.
+    for (const auto &slide : m_slides) {
+        for (const auto &layer : slide->getLayers()) {
+            if (layer.first)
+                layer.first->setVisibilitySetByHand(false);
+        }
+    }
     Q_EMIT pauseLayerUpdateChanged();
 }
 
@@ -2294,7 +2290,7 @@ bool SlidesModel::fadeOutLeftSlideLayer(BaseLayer *layer, float valF) {
         || !m_slides.at(prev)->containsLayer(layer))
         return false;
     if (layer->alpha() > 0.f && !previousSlideExitDrivesLayer(layer))
-        layer->setAlpha((1.f - valF) * layer->maximumAlpha());
+        layer->setAlpha(leavingAlpha(layer, valF));
     return true;
 }
 
@@ -2309,7 +2305,7 @@ void SlidesModel::onSlideVisibilityChanged(int slideIdx) {
 
     std::vector<std::pair<BaseLayer*, int>> layers = m_visibilityModel->getLayersVisibility(slideIdx);
     for (int i = 0; i < static_cast<int>(layers.size()); i++) {
-        if (!layers[i].first)
+        if (!layers[i].first || layers[i].first->visibilitySetByHand())
             continue;
         int localIdx = layers[i].second;
 
@@ -2339,7 +2335,7 @@ void SlidesModel::onSlideVisibilityChanged(int slideIdx) {
         }
         else if (localIdx == 1) {
             if (layers[i].first->alpha() > 0.f && !previousSlideExitDrivesLayer(layers[i].first))
-                layers[i].first->setAlpha((1.f - valF) * layers[i].first->maximumAlpha());
+                layers[i].first->setAlpha(leavingAlpha(layers[i].first, valF));
             continue;
         }
         else {

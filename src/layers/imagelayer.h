@@ -42,6 +42,9 @@ public:
         int delayMs = -1; // animation delay (-1 = not animated / multi-page)
     };
 
+    // Whether the chosen decoder can read files with this extension.
+    static bool supportsExtension(const std::filesystem::path& file);
+
     // All state shared between the background decode thread and the render thread.
     // Heap-allocated via shared_ptr so the decode thread can safely outlive ImageLayer.
     struct ThreadContext {

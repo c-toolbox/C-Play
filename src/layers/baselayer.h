@@ -527,6 +527,11 @@ public:
     bool shouldPreLoad() const;
     void setShouldPreLoad(bool value);
 
+    // Shown or hidden by itself while a slide transition runs, which then leaves this layer's
+    // visibility alone until it ends (see SlidesModel). GUI thread.
+    bool visibilitySetByHand() const { return m_visibilitySetByHand; }
+    void setVisibilitySetByHand(bool value) { m_visibilitySetByHand = value; }
+
     bool flipY() const;
     bool renderFlipY() const;
     void setFlipY(bool f);
@@ -881,6 +886,7 @@ protected:
     bool m_shouldUpdate;
     bool m_shouldUpdateFrame;
     bool m_shouldPreLoad;
+    bool m_visibilitySetByHand = false;
     bool m_hasInitialized;
     cplay::sync::SyncRequest m_syncRequest;
     // Written by the GUI thread (requestStart/setAlpha/setShouldUpdate), read and

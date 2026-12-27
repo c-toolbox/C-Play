@@ -343,7 +343,7 @@ public:
     Q_INVOKABLE void setLayerToCopyIdx(int value);
     Q_INVOKABLE int getLayerToCopyIdx();
     std::shared_ptr<BaseLayer> getLayerToCopy();
-    void addCopyOfLayer(BaseLayer* srcLayer);
+    void addCopyOfLayer(const std::shared_ptr<BaseLayer> &srcLayer);
     void overwriteLayerProperties(BaseLayer* srcLayer, int dstLayerIdx);
 
     LayersTypeModel *layersTypeModel();

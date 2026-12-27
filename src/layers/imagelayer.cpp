@@ -126,7 +126,7 @@ static ImageLayer::ImageDecoder configuredImageDecoder() {
     if (decoder.compare(QStringLiteral("Sail"), Qt::CaseInsensitive) == 0)
         return ImageLayer::ImageDecoder::Sail;
 #endif
-    if (decoder.compare(QStringLiteral("Auto"), Qt::CaseInsensitive) == 0)
+    if (decoder.compare(QStringLiteral("Sgct"), Qt::CaseInsensitive) == 0)
         return ImageLayer::ImageDecoder::Sgct;
 
 #ifdef WUFFS_SUPPORT
@@ -151,6 +151,22 @@ static bool sgctSupportedExtension(const std::filesystem::path& path) {
         return static_cast<char>(std::tolower(character));
     });
     return extension == ".png" || extension == ".jpg" || extension == ".jpeg" || extension == ".tga";
+}
+
+bool ImageLayer::supportsExtension(const std::filesystem::path& file) {
+#if defined(WUFFS_SUPPORT) || defined(SAIL_SUPPORT)
+    const ImageDecoder decoder = configuredImageDecoder();
+#endif
+#ifdef WUFFS_SUPPORT
+    if ((decoder == ImageDecoder::Auto || decoder == ImageDecoder::Wuffs) && WuffsImage::isSupportedExtension(file))
+        return true;
+#endif
+#ifdef SAIL_SUPPORT
+    if ((decoder == ImageDecoder::Auto || decoder == ImageDecoder::Sail) && file.has_extension()
+        && sail::codec_info::from_extension(pathToUtf8(file.extension()).substr(1)).is_valid())
+        return true;
+#endif
+    return sgctSupportedExtension(file);
 }
 
 static bool enqueueDecodedFrame(const std::shared_ptr<ImageLayer::ThreadContext>& ctx,

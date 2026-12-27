@@ -205,8 +205,8 @@ PlayListItem::PlayListItem(const PlayListItemData &d) {
 }
 
 PlayListItem &PlayListItem::operator=(const PlayListItem &p1) {
-    PlayListItem *p2 = new PlayListItem(p1);
-    return *p2;
+    setData(p1.data());
+    return *this;
 }
 
 QString PlayListItem::filePath() const {
@@ -999,6 +999,10 @@ void PlayListItem::loadJSONPlayfile() {
     if (obj.contains(QStringLiteral("video"))) {
         QString videoFile = obj.value(QStringLiteral("video")).toString();
         QString videoFilePath = checkAndCorrectPath(videoFile, fileSearchPaths);
+        // Kept when not found, as the drive or folder may only be unavailable right now: saving
+        // the C-Play file must not lose the video. The same goes for the overlay and the audio.
+        if (videoFilePath.isEmpty())
+            videoFilePath = PathUtils::toLocalPath(videoFile);
         if (!videoFilePath.isEmpty())
             setMediaFile(videoFilePath);
     } else if (obj.contains(QStringLiteral("stream"))) {
@@ -1010,15 +1014,13 @@ void PlayListItem::loadJSONPlayfile() {
     if (obj.contains(QStringLiteral("overlay"))) {
         QString overlayFile = obj.value(QStringLiteral("overlay")).toString();
         QString overlayFilePath = checkAndCorrectPath(overlayFile, fileSearchPaths);
-        if (!overlayFilePath.isEmpty())
-            setSeparateOverlayFile(overlayFilePath);
+        setSeparateOverlayFile(overlayFilePath.isEmpty() ? PathUtils::toLocalPath(overlayFile) : overlayFilePath);
     }
 
     if (obj.contains(QStringLiteral("audio"))) {
         QString audioFile = obj.value(QStringLiteral("audio")).toString();
         QString audioFilePath = checkAndCorrectPath(audioFile, fileSearchPaths);
-        if (!audioFilePath.isEmpty())
-            setSeparateAudioFile(audioFilePath);
+        setSeparateAudioFile(audioFilePath.isEmpty() ? PathUtils::toLocalPath(audioFile) : audioFilePath);
     }
 
     if (obj.contains(QStringLiteral("title"))) {
@@ -1026,9 +1028,7 @@ void PlayListItem::loadJSONPlayfile() {
         setMediaTitle(title);
     }
 
-    bool durationFound = false;
     if (obj.contains(QStringLiteral("duration"))) {
-        durationFound = true;
         double duration = obj.value(QStringLiteral("duration")).toDouble();
         setDuration(duration);
     }
@@ -1163,7 +1163,10 @@ void PlayListItem::loadUniviewFDV() {
 
     QString fileMainPath = LocationSettings::univiewVideoLocation();
 
-    if (!fileEntries.isEmpty()) {
+    // A header, and one line each for the video, audio, title and duration.
+    if (fileEntries.size() < 5) {
+        qWarning() << "FDV file" << filePath() << "is not complete";
+    } else {
         QString videoFileRelatiePath = fileEntries.at(1).mid(6); //"Video="
         QString videoFile = videoFileRelatiePath;
         if (!fileMainPath.isEmpty())

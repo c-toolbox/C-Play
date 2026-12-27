@@ -343,7 +343,8 @@ void NodeAudioReceiver::run() {
         PacketHeader header{};
         std::memcpy(&header, buffer.data(), sizeof(header));
         if (header.magic != kMagic || header.version != kVersion || header.channels == 0 || header.channels > kMaxChannels
-            || header.frames == 0 || header.sampleRate < 8000 || header.sampleRate > 384000)
+            || header.frames == 0 || header.sampleRate < 8000 || header.sampleRate > 384000
+            || header.sampleIndex > INT64_MAX / 2)
             continue;
         const size_t payload = static_cast<size_t>(header.frames) * header.channels * sizeof(float);
         if (static_cast<size_t>(received) != sizeof(PacketHeader) + payload)

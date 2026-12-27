@@ -754,11 +754,11 @@ void PlayerController::DispatchControlOperation(const QString &operation, const 
     } else if (operation == QStringLiteral("LoadFromAudioTracks")) {
         // Parameter is audio track name; resolve to index
         if (m_mpv) {
-            int idx = parameter.toInt();
             // If parameter is not a number, try to find by name
             bool isNumber = false;
-            parameter.toInt(&isNumber);
+            int idx = parameter.toInt(&isNumber);
             if (!isNumber) {
+                idx = -1; // a name that is not there must not start the first one
                 TracksModel* audioModel = m_mpv->audioTracksModel();
                 if (audioModel) {
                     for (int i = 0; i < audioModel->rowCount(); ++i) {
@@ -769,6 +769,10 @@ void PlayerController::DispatchControlOperation(const QString &operation, const 
                             break;
                         }
                     }
+                }
+                if (idx < 0) {
+                    qWarning().noquote() << operation << ": could not find" << parameter;
+                    return;
                 }
             }
             LoadFromAudioTracks(idx);
@@ -781,6 +785,7 @@ void PlayerController::DispatchControlOperation(const QString &operation, const 
                 bool isNumber = false;
                 int idx = parameter.toInt(&isNumber);
                 if (!isNumber) {
+                    idx = -1;
                     for (int i = 0; i < plModel->getPlayListSize(); ++i) {
                         QString title = plModel->mediaTitle(i);
                         QString listTitle = plModel->listTitle(i);
@@ -789,6 +794,10 @@ void PlayerController::DispatchControlOperation(const QString &operation, const 
                             idx = i;
                             break;
                         }
+                    }
+                    if (idx < 0) {
+                        qWarning().noquote() << operation << ": could not find" << parameter;
+                        return;
                     }
                 }
                 LoadFromPlaylist(idx);
@@ -802,11 +811,16 @@ void PlayerController::DispatchControlOperation(const QString &operation, const 
                 bool isNumber = false;
                 int idx = parameter.toInt(&isNumber);
                 if (!isNumber) {
+                    idx = -1;
                     for (int i = 0; i < secModel->getNumberOfSections(); ++i) {
                         if (secModel->sectionTitle(i) == parameter) {
                             idx = i;
                             break;
                         }
+                    }
+                    if (idx < 0) {
+                        qWarning().noquote() << operation << ": could not find" << parameter;
+                        return;
                     }
                 }
                 LoadFromSections(idx);
@@ -818,12 +832,17 @@ void PlayerController::DispatchControlOperation(const QString &operation, const 
             bool isNumber = false;
             int idx = parameter.toInt(&isNumber);
             if (!isNumber) {
+                idx = -1;
                 for (int i = 0; i < m_slidesModel->numberOfSlides(); ++i) {
                     LayersModel* s = m_slidesModel->slide(i);
                     if (s && s->getLayersName() == parameter) {
                         idx = i;
                         break;
                     }
+                }
+                if (idx < 0) {
+                    qWarning().noquote() << operation << ": could not find" << parameter;
+                    return;
                 }
             }
             LoadFromSlides(idx);

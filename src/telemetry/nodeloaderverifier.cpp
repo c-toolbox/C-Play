@@ -264,6 +264,7 @@ void NodeLoaderVerifier::handleNodeStatus(bool connected, int clientIndex) {
         const std::lock_guard<std::mutex> lock(m_nodeMutex);
         if (connected && !m_nodeConnected) {
             m_lastSent.clear();
+            ++m_nodeConnections;
             m_sentStandbyId = 0;
             m_mainSentLoadId = 0; // the main video progress is sent again too
         }
@@ -546,11 +547,20 @@ void NodeLoaderVerifier::collectAndSend(const std::vector<std::shared_ptr<BaseLa
         }
     };
 
+    // The network thread clears m_lastSent when the connection comes back.
+    QHash<QString, SentState> lastSent;
+    int connections = 0;
+    {
+        const std::lock_guard<std::mutex> lock(m_nodeMutex);
+        lastSent = m_lastSent;
+        connections = m_nodeConnections;
+    }
+
     QHash<QString, SentState> next;
     for (auto it = current.constBegin(); it != current.constEnd(); ++it) {
         const Failure& f = it.value();
-        auto prev = m_lastSent.constFind(it.key());
-        if (prev != m_lastSent.constEnd() && prev.value().error == f.error &&
+        auto prev = lastSent.constFind(it.key());
+        if (prev != lastSent.constEnd() && prev.value().error == f.error &&
             prev.value().type == f.type) {
             next.insert(it.key(), prev.value()); // unchanged - already reported
             continue;
@@ -559,7 +569,7 @@ void NodeLoaderVerifier::collectAndSend(const std::vector<std::shared_ptr<BaseLa
             next.insert(it.key(), SentState{f.path, f.title, f.type, f.error});
     }
 
-    for (auto it = m_lastSent.constBegin(); it != m_lastSent.constEnd(); ++it) {
+    for (auto it = lastSent.constBegin(); it != lastSent.constEnd(); ++it) {
         if (next.contains(it.key()))
             continue; // still failing - handled above
         // Previously failed path now loads - tell the master to drop its row.
@@ -567,7 +577,9 @@ void NodeLoaderVerifier::collectAndSend(const std::vector<std::shared_ptr<BaseLa
     }
 
     const std::lock_guard<std::mutex> lock(m_nodeMutex);
-    m_lastSent = std::move(next);
+    // Reconnected meanwhile: all of it is sent again on the next tick.
+    if (connections == m_nodeConnections)
+        m_lastSent = std::move(next);
 }
 
 // Standby never holds the live player's transport. Require positive confirmation from

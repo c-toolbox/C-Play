@@ -9,6 +9,7 @@
 #define HTTPCLIENTMODEL_H
 
 #include <QAbstractListModel>
+#include <QJsonArray>
 #include <QThread>
 #include <QtQml/qqmlregistration.h>
 
@@ -104,6 +105,7 @@ private:
     QList<int> m_methods;
     QStringList m_parameters;
     QList<bool> m_ignoreStatus;
+    QJsonArray m_notShown; // disabled commands in the file, kept when it is saved
 
     QString m_lastResponseBody;
     int m_lastStatusCode = 0;

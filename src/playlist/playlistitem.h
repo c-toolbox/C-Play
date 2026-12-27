@@ -299,7 +299,7 @@ private:
     // A *.cplaymulti entry: marks it as a multi-video composition and reads the master reference file.
     void loadMultiVideoComposition();
 
-    bool m_hasDescriptionFile;
+    bool m_hasDescriptionFile = false;
     bool m_guessGridModeOnLoad{false};
     PlayListItemData m_data;
 

@@ -16,6 +16,8 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 
+#include "utils/jsonfile.h"
+
 #pragma warning(disable : 4996)
 
 // --- HttpRequestWorker implementation ---
@@ -283,6 +285,7 @@ void HttpClientModel::updateCommandsList() {
         m_methods.clear();
         m_parameters.clear();
         m_ignoreStatus.clear();
+        m_notShown = {};
 
         QJsonArray arr = obj.value(QStringLiteral("commands")).toArray();
         for (auto v : arr) {
@@ -326,6 +329,8 @@ void HttpClientModel::updateCommandsList() {
                 } else {
                     m_ignoreStatus.append(false); // Default to false if not present
                 }
+            } else {
+                m_notShown.append(v);
             }
         }
         endResetModel();
@@ -468,12 +473,10 @@ void HttpClientModel::saveCommandsToFile() {
         arr.append(o);
     }
 
+    for (const auto &v : std::as_const(m_notShown))
+        arr.append(v);
+
     QJsonObject obj;
     obj.insert(QStringLiteral("commands"), arr);
-    QJsonDocument doc(obj);
-
-    QFile file(QStringLiteral("./data/predefined-rest-commands.json"));
-    if (file.open(QIODevice::WriteOnly)) {
-        file.write(doc.toJson(QJsonDocument::Indented));
-    }
+    JsonFile::save(QStringLiteral("./data/predefined-rest-commands.json"), QJsonDocument(obj));
 }

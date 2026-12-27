@@ -1400,7 +1400,7 @@ std::vector<std::string> MpvLayer::loadFileOptions(const std::string &filePath) 
     }
     // Apply optional separate audio file via loadfile command
     else if (!m_data.audioFile.empty()) {
-        options.push_back("audio-file=" + m_data.audioFile);
+        options.push_back(std::format("audio-file=%{}%{}", m_data.audioFile.size(), m_data.audioFile));
     }
     if (m_data.videoDisabled)
         options.push_back("vid=no");

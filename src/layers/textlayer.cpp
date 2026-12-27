@@ -155,7 +155,7 @@ void TextLayer::updateFrame() {
 
     glBindVertexArray(font->vao());
 
-    std::vector<std::string> lines = split(std::move(m_data.text), '\n');
+    std::vector<std::string> lines = split(m_data.text, '\n');
     glm::vec2 res = glm::vec2(m_data.fboWidth, m_data.fboHeight);
     const float h = font->height() * 1.59f;
     if (m_fitToTexture) {
@@ -245,6 +245,7 @@ std::string TextLayer::fontName() const {
 void TextLayer::setFont(std::string name) {
     if (Application::instance().getFontPath(name, m_fontPath)) {
         m_fontName = name;
+        m_renderDirty = true;
         setNeedSync();
     }
 }
@@ -255,6 +256,7 @@ int TextLayer::fontSize() const {
 
 void TextLayer::setFontSize(int s) {
     m_fontSize = s;
+    m_renderDirty = true;
     setNeedSync();
 }
 
@@ -280,6 +282,7 @@ std::string TextLayer::alignmentStr() const {
 
 void TextLayer::setAlignment(int a) {
     m_alignment = a;
+    m_renderDirty = true;
     setNeedSync();
 }
 
@@ -323,6 +326,7 @@ void TextLayer::setColor(std::string hex, float r, float g, float b) {
     m_color.x = r;
     m_color.y = g;
     m_color.z = b;
+    m_renderDirty = true;
     setNeedSync();
 }
 
@@ -415,15 +419,11 @@ void TextLayer::decodeTypeProperties(const std::vector<std::byte>& data, unsigne
     sgct::deserializeObject(data, pos, m_color.z);
     sgct::deserializeObject(data, pos, renderData.width);
     sgct::deserializeObject(data, pos, renderData.height);
-    const glm::vec4 previousBackground = m_backgroundColor;
-    const bool previousEnabled = m_backgroundEnabled;
     sgct::deserializeObject(data, pos, m_backgroundEnabled);
     sgct::deserializeObject(data, pos, m_backgroundColor.x);
     sgct::deserializeObject(data, pos, m_backgroundColor.y);
     sgct::deserializeObject(data, pos, m_backgroundColor.z);
-    if (previousEnabled != m_backgroundEnabled || previousBackground.x != m_backgroundColor.x
-        || previousBackground.y != m_backgroundColor.y || previousBackground.z != m_backgroundColor.z)
-        m_renderDirty = true;
+    m_renderDirty = true;
 }
 
 void TextLayer::checkNeededFboResize() {

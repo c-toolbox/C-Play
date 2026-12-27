@@ -338,8 +338,10 @@ Rectangle {
             const incoming = deck.slide(live);
             const animated = deck.slideHasTimelineKeyframes(live);
             const visibility = incoming.layersVisibility;
-            // Trigger a visible slide again to fade it out.
-            if (visibility > 0) {
+            // Trigger the live slide again to fade it out. A slide that is gone back to while it
+            // still fades out is shown again.
+            const fadeOut = live === previous && visibility > 0;
+            if (fadeOut) {
                 deck.stopAllTimelines();
                 if (animated && incoming.hasOutro()) {
                     deck.startTimelineOutro(live);
@@ -351,7 +353,7 @@ Rectangle {
                 return;
             }
             slideFade.from = visibility;
-            slideFade.to = visibility > 0 ? 0 : 100;
+            slideFade.to = fadeOut ? 0 : 100;
             slideFade.duration = deck.slideFadeTime;
             slideFade.start();
         }

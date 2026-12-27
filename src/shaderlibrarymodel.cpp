@@ -30,6 +30,7 @@ namespace {
 constexpr qint64 MaxFileSize = 4 * 1024 * 1024;
 // A folder that was chosen by mistake, such as a whole disk, should not keep it busy for long.
 constexpr int MaxFilesPerFolder = 2000;
+constexpr int MaxOtherFilesPerFolder = 50000;
 
 // Categories of ISF files that say what the other properties already tell, or nothing about the look.
 bool isGeneralCategory(const QString &category) {
@@ -198,10 +199,12 @@ QList<ShaderLibraryModel::Entry> ShaderLibraryModel::read(const QStringList &fol
     QList<Entry> files;
     for (const QString &folder : folders) {
         QDirIterator it(folder, QDir::Files | QDir::Readable, QDirIterator::Subdirectories);
-        for (int count = 0; it.hasNext() && count < MaxFilesPerFolder;) {
+        for (int count = 0, others = 0; it.hasNext() && count < MaxFilesPerFolder && others < MaxOtherFilesPerFolder;) {
             const QFileInfo file(it.next());
-            if (!DocumentTypes::isShaderFile(file) || file.size() > MaxFileSize)
+            if (!DocumentTypes::isShaderFile(file) || file.size() > MaxFileSize) {
+                ++others;
                 continue;
+            }
             ++count;
             files.append(readFile(QDir::cleanPath(file.absoluteFilePath()), folder));
         }

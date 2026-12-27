@@ -111,7 +111,8 @@ private:
         bool enabled = true;
     };
 
-    static Room roomFromMap(const QVariantMap &map, const Room &base = Room());
+    static Room roomFromMap(const QVariantMap &map);
+    static Room roomFromMap(const QVariantMap &map, const Room &base);
     static QString urlSafeName(const QString &value);
     // Query parameters shared by all Arena-Call links of a room ("mediamtx=..&key=..").
     QString commonParams(const Room &r) const;

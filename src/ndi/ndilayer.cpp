@@ -429,7 +429,8 @@ void NdiLayer::updateAudioOutput() {
 
         int channelCount = 0;
         if (audioMixingEnabled()) {
-            channelCount = cplay::audio::configuredOutputChannels(Pa_GetDeviceInfo(newDeviceIdx)->maxOutputChannels);
+            const PaDeviceInfo *device = Pa_GetDeviceInfo(newDeviceIdx); // null without an output device
+            channelCount = device ? cplay::audio::configuredOutputChannels(device->maxOutputChannels) : m_audioOutputParameters.channelCount;
         }
         else {
             channelCount = NDIreceiver.GetAudioChannels();
@@ -723,8 +724,13 @@ bool NdiLayer::StartAudioStream() {
     if (m_audioStreamOpen)
         return true;
 
+    // Null on a computer without an audio output: the picture is shown without sound.
+    const PaDeviceInfo *device = Pa_GetDeviceInfo(m_audioOutputParameters.device);
+    if (!device)
+        return false;
+
     if (audioMixingEnabled()) {
-        m_audioOutputParameters.channelCount = cplay::audio::configuredOutputChannels(Pa_GetDeviceInfo(m_audioOutputParameters.device)->maxOutputChannels);
+        m_audioOutputParameters.channelCount = cplay::audio::configuredOutputChannels(device->maxOutputChannels);
         NDIreceiver.SetAudioTargetOutputChannels(m_audioOutputParameters.channelCount);
     }
     else {
@@ -735,7 +741,7 @@ bool NdiLayer::StartAudioStream() {
     }
     
     m_audioOutputParameters.sampleFormat = paInt16; // 16 bit integer point output
-    m_audioOutputParameters.suggestedLatency = Pa_GetDeviceInfo(m_audioOutputParameters.device)->defaultLowOutputLatency;
+    m_audioOutputParameters.suggestedLatency = device->defaultLowOutputLatency;
     m_audioOutputParameters.hostApiSpecificStreamInfo = NULL;
 
     if (m_recevieAudioThroughCallback) {

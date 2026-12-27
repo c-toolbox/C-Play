@@ -715,7 +715,7 @@ private:
     std::vector<Track> m_subtitleTracks;
 
     QList<int> m_secondsWatched;
-    double m_watchPercentage;
+    double m_watchPercentage = 0.0;
     double m_rotationSpeed;
     double m_radius;
     double m_fov;
@@ -735,7 +735,7 @@ private:
     int m_planeConsiderAspectRatio;
     int m_surfaceTransitionTime;
     bool m_surfaceTransitionOnGoing;
-    double m_lastSetPosition;
+    double m_lastSetPosition = 0.0;
     FrameSyncController m_frameSyncController;
     PlayListModel *m_playlistModel;
     PlaySectionsModel *m_playSectionsModel;

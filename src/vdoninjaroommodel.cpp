@@ -6,6 +6,7 @@
  */
 
 #include "vdoninjaroommodel.h"
+#include "utils/jsonfile.h"
 
 #include <QFile>
 #include <algorithm>
@@ -100,6 +101,10 @@ QHash<int, QByteArray> VdoNinjaRoomsModel::roleNames() const {
     return roles;
 }
 
+VdoNinjaRoomsModel::Room VdoNinjaRoomsModel::roomFromMap(const QVariantMap &map) {
+    return roomFromMap(map, Room());
+}
+
 VdoNinjaRoomsModel::Room VdoNinjaRoomsModel::roomFromMap(const QVariantMap &map, const Room &base) {
     Room r = base;
     if (map.contains(QStringLiteral("name")))
@@ -176,12 +181,7 @@ void VdoNinjaRoomsModel::saveRoomsToFile() {
     QJsonObject root;
     root.insert(QStringLiteral("rooms"), arr);
 
-    QFile roomsFile(roomsFilePath);
-    if (!roomsFile.open(QIODevice::WriteOnly)) {
-        return;
-    }
-    roomsFile.write(QJsonDocument(root).toJson());
-    roomsFile.close();
+    JsonFile::save(roomsFilePath, QJsonDocument(root));
 }
 
 int VdoNinjaRoomsModel::getNumberOfRooms() const {

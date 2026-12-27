@@ -433,7 +433,8 @@ std::string NodeCaptureInventory::buildPayload() const {
     for (const QString& device : devices.videoDevices()) root["videoDevices"].push_back(device.toStdString());
     for (const QString& device : devices.audioDevices()) root["audioDevices"].push_back(device.toStdString());
 #endif
-    return root.dump();
+    // Names from other programs (Spout senders) may not be UTF-8, which dump() alone throws on.
+    return root.dump(-1, ' ', false, json::error_handler_t::replace);
 }
 
 void NodeCaptureInventory::workerLoop() {
@@ -519,7 +520,7 @@ void NodeCaptureInventory::sendLayerStatus(const std::vector<std::shared_ptr<Bas
     root["role"] = machineRole(false);
     root["address"] = cm.thisNode().address();
     root["layers"] = list;
-    const std::string payload = root.dump();
+    const std::string payload = root.dump(-1, ' ', false, json::error_handler_t::replace);
     if (payload == m_lastStatusPayload && !m_statusForceSend.load())
         return;
     m_statusForceSend.store(false);

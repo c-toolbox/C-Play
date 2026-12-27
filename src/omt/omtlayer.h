@@ -93,7 +93,7 @@ private:
     bool m_hasFrame = false;
 
     // Audio members
-    PaStreamParameters m_audioOutputParameters;
+    PaStreamParameters m_audioOutputParameters{paNoDevice};
     PaStream* m_audioStream = nullptr;
     PaError m_audioError = paNoError;
     bool m_audioStreamOpen = false;

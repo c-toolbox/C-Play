@@ -7,6 +7,7 @@
 
 #include "mediamtxmodel.h"
 #include "mediamtxcredentials.h"
+#include "utils/jsonfile.h"
 #ifdef OPENSSL_SUPPORT
 #define CPPHTTPLIB_OPENSSL_SUPPORT
 #endif
@@ -418,13 +419,7 @@ void MediaMtxServersModel::saveServersToFile() {
     QJsonObject root;
     root.insert(QStringLiteral("servers"), arr);
 
-    QFile serversFile(serversFilePath);
-    if (!serversFile.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        qWarning("Couldn't write mediamtx-servers file.");
-        return;
-    }
-    serversFile.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
-    serversFile.close();
+    JsonFile::save(serversFilePath, QJsonDocument(root));
 }
 
 // --- MediaMtxWorker ---
@@ -952,8 +947,12 @@ bool MediaMtxModel::addToPredefinedStreams(const QString &title, const QString &
     if (streamsFile.open(QIODevice::ReadOnly)) {
         QJsonDocument doc(QJsonDocument::fromJson(streamsFile.readAll()));
         streamsFile.close();
-        if (doc.isObject())
-            root = doc.object();
+        // Not replaced by a list with only the new stream when it cannot be read.
+        if (!doc.isObject()) {
+            qWarning("Couldn't read the predefined-streams file, so the stream was not added.");
+            return false;
+        }
+        root = doc.object();
     }
 
     QJsonArray streams = root.value(QStringLiteral("streams")).toArray();
@@ -977,12 +976,8 @@ bool MediaMtxModel::addToPredefinedStreams(const QString &title, const QString &
     }
     root.insert(QStringLiteral("streams"), streams);
 
-    if (!streamsFile.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        qWarning("Couldn't write predefined-streams file.");
+    if (!JsonFile::save(predefinedStreamsFilePath, QJsonDocument(root)))
         return false;
-    }
-    streamsFile.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
-    streamsFile.close();
 
     Q_EMIT predefinedStreamsChanged();
     return true;

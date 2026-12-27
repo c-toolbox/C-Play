@@ -19,6 +19,7 @@
 #include "utils/pathutils.h"
 #include "utils/textencoding.h"
 #include "utils/texturesubdivision.h"
+#include "utils/utf8path.h"
 #include "utils/streampageresolver.h"
 #include "utils/ytdlpresolver.h"
 #ifdef NDI_SUPPORT
@@ -43,6 +44,7 @@
 #ifdef WEB_LAYER
 #include <layers/weblayer.h>
 #endif
+#include <layers/imagelayer.h>
 #include <layers/mpvlayer.h>
 #include <layers/layergraveyard.h>
 #include <layers/streamlayer.h>
@@ -341,7 +343,7 @@ QVariant LayersModel::data(const QModelIndex &index, int role) const {
     case VisibilityRole: {
         // An animating layer shows how far its entrance or exit has played, not its opacity.
         const int progress = layerPlayProgress(layerItem);
-        return QVariant(progress >= 0 ? progress : static_cast<int>(layerItem->alpha() * 100.f));
+        return QVariant(progress >= 0 ? progress : qRound(layerItem->alpha() * 100.f));
     }
     case VisibilityMaximumRole:
         return QVariant(layerItem->visibilityMaximum());
@@ -838,7 +840,7 @@ QString LayersModel::layerTitle(int i) const {
 int LayersModel::layerVisibility(int i) const {
     if (const BaseLayer *l = rowLayer(i)) {
         const int progress = layerPlayProgress(l);
-        return progress >= 0 ? progress : static_cast<int>(l->alpha() * 100.f);
+        return progress >= 0 ? progress : qRound(l->alpha() * 100.f);
     }
     return 0;
 }
@@ -1026,12 +1028,13 @@ int LayersModel::addLayer(QString title, int type, QString filepath, int stereoM
         // Set up status callback for REST layers
         if (newLayer->type() == BaseLayer::REST) {
             RestLayer* restLayer = static_cast<RestLayer*>(newLayer);
-            // Resolve the row at delivery time: layers may have been moved or removed since.
-            restLayer->setStatusCallback([this, newLayer](int status) {
-                QMetaObject::invokeMethod(this, [this, newLayer, status]() {
-                    const int row = rowOfLayer(newLayer);
+            // Called on the thread of the request, which can end after this slide is gone. The row is
+            // resolved at delivery: layers may have been moved or removed since.
+            restLayer->setStatusCallback([model = QPointer<LayersModel>(this), newLayer](int status) {
+                QMetaObject::invokeMethod(QCoreApplication::instance(), [model, newLayer, status]() {
+                    const int row = model ? model->rowOfLayer(newLayer) : -1;
                     if (row >= 0)
-                        setLayerStatus(row, status);
+                        model->setLayerStatus(row, status);
                 }, Qt::QueuedConnection);
             });
         }
@@ -1087,7 +1090,7 @@ int LayersModel::getLayerTypeBasedOnMime(QUrl fileUrl) {
     }
     else if (typeName == QStringLiteral("image/png")
         || typeName == QStringLiteral("image/jpeg")
-        || typeName == QStringLiteral("image/tga")) {
+        || (fileUrl.isLocalFile() && ImageLayer::supportsExtension(utf8Path(fileUrl.toLocalFile().toStdString())))) {
         return BaseLayer::LayerType::IMAGE;
     }
     else if (typeName == QStringLiteral("application/pdf")) {
@@ -1855,43 +1858,29 @@ std::shared_ptr<BaseLayer> LayersModel::getLayerToCopy() {
     return nullptr;
 }
 
-void LayersModel::addCopyOfLayer(BaseLayer* srcLayer) {
+void LayersModel::addCopyOfLayer(const std::shared_ptr<BaseLayer> &srcLayer) {
     std::lock_guard<std::recursive_mutex> layersLock(m_layersMutex);
-    if (srcLayer == nullptr)
+    if (!srcLayer)
         return;
 
-    // Create new layer
-    BaseLayer* newLayer = BaseLayer::createLayer(true, srcLayer->type(), get_proc_address_qopengl_v1, get_proc_address_qopengl_v2, srcLayer->title());
+    // By way of its saved form, as when a removal is undone, so that every setting comes along.
+    QJsonObject data = encodeLayerToJSON(srcLayer, QStringList());
+    // Except what is about the original's place in its slide, its animations, the name that Control
+    // layers and effects know it by, and its NDI output, whose name is taken.
+    for (const char *key : {"layerId", "hierarchy", "locked", "keepVisibilityForNumSlides", "timelineKeyframes",
+                            "animationEffects", "ndiOutput", "ndiSenderName"})
+        data.remove(QLatin1String(key));
+    const int row = decodeLayerFromJSON(data, QStringList());
+    if (row < 0)
+        return;
 
-    if (newLayer) {
-        newLayer->setTitle(srcLayer->title());
-
-        std::vector<std::byte> data;
-        srcLayer->encodeFull(data);
-
-        unsigned int pos = 0;
-        newLayer->decodeFull(data, pos);
-
-        newLayer->setHierarchy(hierarchy());
-        newLayer->initialize();
-        applyVolumeScaling(newLayer);
-
-        const int layerIdx = rowForNewOwnLayer();
-        beginInsertRows(QModelIndex(), layerIdx, layerIdx);
-        m_layers.push_back(QPair(makeLayerPtr(newLayer), 0));
-        m_order.insert(layerIdx, newLayer);
-        ensureTimelineSizeMatchesLayers();
-        endInsertRows();
-        addDefaultFadeForNewLayer(layerIdx);
-
-        setLayersNeedsSave(true);
-        setNeedSync();
-
-        Q_EMIT layersModelChanged();
-    }
+    updateLayer(row);
+    setNeedSync();
+    Q_EMIT layersModelChanged();
 }
 
 void LayersModel::overwriteLayerProperties(BaseLayer* srcLayer, int dstLayerIdx) {
+    std::lock_guard<std::recursive_mutex> layersLock(m_layersMutex);
     if (srcLayer == nullptr)
         return;
 
@@ -1910,6 +1899,12 @@ void LayersModel::overwriteLayerProperties(BaseLayer* srcLayer, int dstLayerIdx)
 
     if (dstLayer->type() == srcLayer->type())
         dstLayer->decodeTypeProperties(data, pos);
+
+    // Decoding only sets the values, as on a node. This applies the new limit, and has the layer
+    // sent to the nodes with all of its properties.
+    dstLayer->setVisibilityMaximum(dstLayer->visibilityMaximum());
+    dstLayer->applyTextureDivisionMerge();
+    setNeedSync();
 
     updateLayer(dstLayerIdx);
     setLayersNeedsSave(true);
@@ -2975,7 +2970,7 @@ QJsonObject LayersModel::encodeLayerToJSON(const std::shared_ptr<BaseLayer> &lay
                 if (!sub) continue;
                 QJsonObject subData;
                 subData.insert(QStringLiteral("title"), QJsonValue(QString::fromStdString(sub->title())));
-                subData.insert(QStringLiteral("visibility"), QJsonValue(static_cast<int>(sub->alpha() * 100.f)));
+                subData.insert(QStringLiteral("visibility"), QJsonValue(qRound(sub->alpha() * 100.f)));
                 if (sub->visibilityLocked())
                     subData.insert(QStringLiteral("visibilityMax"), sub->visibilityMaximum());
                 subData.insert(QStringLiteral("grid"), QJsonValue(static_cast<int>(sub->gridMode())));
@@ -3107,7 +3102,7 @@ QJsonObject LayersModel::encodeLayerToJSON(const std::shared_ptr<BaseLayer> &lay
             break;
         }
     }
-    layerData.insert(QStringLiteral("visibility"), QJsonValue(static_cast<int>(alpha * 100.f)));
+    layerData.insert(QStringLiteral("visibility"), QJsonValue(qRound(alpha * 100.f)));
     if (layer->visibilityLocked())
         layerData.insert(QStringLiteral("visibilityMax"), layer->visibilityMaximum());
     if (!layer->referenceName().empty())
@@ -5307,10 +5302,22 @@ void LayersModel::advanceLayerPlays() {
         Q_EMIT layerAnimationFinished(row);
 }
 
+static bool layerHasVisibility(const BaseLayer *layer) {
+    if (!layer)
+        return false;
+    const std::string type = layer->typeName();
+    return type != "Control" && type != "REST" && type != "TCP";
+}
+
 bool LayersModel::fadeLayer(const BaseLayer *layer, bool show, int subLayerIdx) {
     const int row = rowOfLayer(layer);
     if (row < 0)
         return false;
+    // A slide transition sets the visibility of the layers at every step, against this fade.
+    if (subLayerIdx < 0 && Application::instance().slidesModel()->pauseLayerUpdate()) {
+        if (BaseLayer *own = rowLayer(row))
+            own->setVisibilitySetByHand(true);
+    }
     if (subLayerIdx < 0 && playLayerAnimation(row, show))
         return true;
 
@@ -5358,7 +5365,9 @@ bool LayersModel::fadeLayer(const BaseLayer *layer, bool show, int subLayerIdx) 
     fade.from = target->alpha();
     fade.to = show ? target->maximumAlpha() : 0.f;
     // Like the visibility slider, a partly faded layer only fades the rest of the way.
-    fade.durationMs = static_cast<int>(PlaybackSettings::fadeDuration() * std::abs(fade.to - fade.from));
+    // A command layer has nothing to fade, and must be started only once.
+    fade.durationMs = layerHasVisibility(target)
+        ? static_cast<int>(PlaybackSettings::fadeDuration() * std::abs(fade.to - fade.from)) : 0;
     fade.elapsed.start();
     m_layerFades.append(fade);
     advanceLayerFades();
@@ -5371,13 +5380,6 @@ bool LayersModel::fadeDuplicate(int row, int sub, bool show) {
     if (!layer || layer->textureDivisionMode() != TextureSubdivision::Duplicate || sub < 1)
         return false;
     return fadeLayer(layer, show, sub - 1);
-}
-
-static bool layerHasVisibility(const BaseLayer *layer) {
-    if (!layer)
-        return false;
-    const std::string type = layer->typeName();
-    return type != "Control" && type != "REST" && type != "TCP";
 }
 
 bool LayersModel::fadeLayers(const QList<int> &rows, bool show) {
@@ -5417,29 +5419,38 @@ BaseLayer *LayersModel::layerFadeTarget(const LayerFade &fade, int &row) const {
 
 void LayersModel::advanceLayerFades() {
     QVector<int> finished;
-    for (int k = m_layerFades.size() - 1; k >= 0; --k) {
-        const LayerFade &fade = m_layerFades[k];
+    // A copy: setAlpha() starts the layer, and a Control layer that triggers another slide then
+    // stops the fades of this one.
+    const auto fades = m_layerFades;
+    for (int k = fades.size() - 1; k >= 0; --k) {
+        const LayerFade &fade = fades[k];
+        const auto isThis = [&fade](const LayerFade &f) {
+            return f.layer == fade.layer && f.subLayerIdx == fade.subLayerIdx;
+        };
+        if (std::none_of(m_layerFades.cbegin(), m_layerFades.cend(), isThis))
+            continue;
         int row = -1;
         BaseLayer *target = layerFadeTarget(fade, row);
         if (!target) {
-            m_layerFades.removeAt(k);
+            m_layerFades.removeIf(isThis);
             continue;
         }
         const int ms = static_cast<int>(fade.elapsed.elapsed());
         const bool done = ms >= fade.durationMs;
         const float t = done ? 1.f : static_cast<float>(ms) / static_cast<float>(fade.durationMs);
+        if (done)
+            m_layerFades.removeIf(isThis);
         target->setAlpha(fade.from + (fade.to - fade.from) * t);
         updateLayer(row);
         const bool ownRow = fade.subLayerIdx < 0;
         if (done) {
-            m_layerFades.removeAt(k);
             if (ownRow)
                 finished.append(row);
         }
         else if (ownRow) {
             // Keeps the layer's visibility sliders in step, as for an entrance or exit.
-            // Truncated like VisibilityRole, or the slider jumps back and forth between the two.
-            Q_EMIT layerAnimationProgressChanged(row, static_cast<int>(target->alpha() * 100.f));
+            // Rounded like VisibilityRole, or the slider jumps back and forth between the two.
+            Q_EMIT layerAnimationProgressChanged(row, qRound(target->alpha() * 100.f));
         }
     }
     setNeedSync();

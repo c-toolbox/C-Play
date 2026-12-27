@@ -99,7 +99,7 @@ private:
     bool m_gpuConversionEnabled = false;
     bool m_receiveFormatConfigured = false;
 
-    PaStreamParameters m_audioOutputParameters;
+    PaStreamParameters m_audioOutputParameters{paNoDevice};
     PaStream* m_audioStream = nullptr;
     PaError m_audioError = paNoError;
     bool m_portAudioInitialized = false;

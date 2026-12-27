@@ -1272,7 +1272,7 @@ void NodeTelemetryManager::collectAndSend(const std::vector<std::shared_ptr<Base
     if (!displayJson.is_discarded())
         root["disp"] = std::move(displayJson);
 
-    const std::string s = root.dump();
+    const std::string s = root.dump(-1, ' ', false, json::error_handler_t::replace);
     try {
         sgct::NetworkManager::instance().transferData(
             std::as_bytes(std::span(s)), m_packageCounter.fetch_add(1));

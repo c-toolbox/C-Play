@@ -62,7 +62,7 @@ QJsonObject probeMedia(const QString &media, const QString &audio, bool audioFil
         command << QStringLiteral("0");
 #endif
         if (!audio.isEmpty())
-            command << QStringLiteral("audio-file=") + audio;
+            command << QStringLiteral("audio-file=%%1%%2").arg(QString::number(audio.toUtf8().size()), audio); // may hold commas
         mpv::qt::command_async(mpv, command);
 
         QElapsedTimer elapsed;

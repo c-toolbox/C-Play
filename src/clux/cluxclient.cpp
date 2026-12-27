@@ -6,6 +6,7 @@
 
 #include "cluxclient.h"
 #include "cluxpreviewrenderer.h"
+#include "utils/jsonfile.h"
 
 #include <QFile>
 #include <QHash>
@@ -237,13 +238,7 @@ void CLuxClient::saveServerConfig() const {
     QJsonObject root;
     root.insert(QStringLiteral("serverUrl"), m_serverUrl);
 
-    QFile file(serverConfigPath);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        qWarning() << "CLuxClient: couldn't write" << serverConfigPath;
-        return;
-    }
-    file.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
-    file.close();
+    JsonFile::save(serverConfigPath, QJsonDocument(root));
 }
 
 QByteArray CLuxClient::serializeState() const {
@@ -265,12 +260,9 @@ void CLuxClient::saveStateCache() {
         return; // nothing changed since the last save or load
     m_stateCache = json;
 
-    QFile file(stateCachePath);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+    QSaveFile file(stateCachePath);
+    if (!file.open(QIODevice::WriteOnly) || file.write(json) != json.size() || !file.commit())
         qWarning() << "CLuxClient: couldn't write" << stateCachePath;
-        return;
-    }
-    file.write(json);
 }
 
 void CLuxClient::loadStateCache() {

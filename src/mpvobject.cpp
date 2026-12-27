@@ -145,6 +145,12 @@ static void drainStandbyEvents(mpv_handle *handle) {
     }
 }
 
+// An option for loadfile. %<bytes>% quotes the value, as titles and paths can hold commas, which
+// separate the options: without it mpv refuses the whole command, and nothing is loaded.
+static QString loadOption(const char *name, const QString &value) {
+    return QStringLiteral("%1=%%2%%3").arg(QLatin1String(name), QString::number(value.toUtf8().size()), value);
+}
+
 static QStringList mediaCommand(const PlayListItemData &itemData, const QString &flag, double start = -1) {
     // Apply list audio file override if enabled
     QString audioFile = (itemData.useListAudioFile() && !itemData.listAudioFile().isEmpty())
@@ -154,15 +160,15 @@ static QStringList mediaCommand(const PlayListItemData &itemData, const QString 
     QStringList optionsList;
 
     if (itemData.separateOverlayFile() != QStringLiteral("")) {
-        optionsList << QStringLiteral("external-file=") + itemData.separateOverlayFile();
+        optionsList << loadOption("external-file", itemData.separateOverlayFile());
     }
 
     if (!audioFile.isEmpty()) {
-        optionsList << QStringLiteral("audio-file=") + audioFile;
+        optionsList << loadOption("audio-file", audioFile);
     }
 
     if (itemData.mediaTitle() != QStringLiteral("")) {
-        optionsList << QStringLiteral("force-media-title=") + itemData.mediaTitle();
+        optionsList << loadOption("force-media-title", itemData.mediaTitle());
     }
 
     if (start >= 0)
@@ -1129,7 +1135,7 @@ void MpvObject::setSyncVolumeVisibilityFading(bool value) {
 }
 
 int MpvObject::visibility() {
-    return int(SyncHelper::instance().variables.alpha * 100.f);
+    return qRound(SyncHelper::instance().variables.alpha * 100.f);
 }
 
 void MpvObject::setVisibility(int value) {
@@ -1801,7 +1807,7 @@ void MpvObject::loadMultiVideo(const QString &jsonPath, bool updateLastPlayedFil
                     }
 
                     if(!audioFileToLoad.isEmpty())
-                        optionsList << QStringLiteral("audio-file=") + audioFileToLoad;
+                        optionsList << loadOption("audio-file", audioFileToLoad);
                 }
 
                 QString options = optionsList.join(QStringLiteral(","));
@@ -2951,7 +2957,7 @@ void MpvObject::updatePerformanceStats() {
     // Log a compact summary at debug level for headless diagnostics (visible when general logging is enabled).
     if (m_loggingEnabled) {
         QStringList parts;
-        for (auto it = stats.constBegin(); it != stats.constEnd(); ++it)
+        for (auto it = m_performanceStats.constBegin(); it != m_performanceStats.constEnd(); ++it)
             parts << QStringLiteral("%1=%2").arg(it.key()).arg(it.value().toString());
         sgct::Log::Debug(std::format("MPV perf: {}", parts.join(QStringLiteral(", ")).toStdString()));
     }

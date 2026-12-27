@@ -1203,7 +1203,7 @@ void HttpServerThread::setupHttpServer() {
             std::shared_ptr<BaseLayer> layer;
             res.set_content(getLayerFromRequest(req, layerModel, layerIdx, layer), "text/plain");
             if (layer) {
-                res.set_content(std::to_string(static_cast<int>(layer->alpha()*100.f)), "text/plain");
+                res.set_content(std::to_string(qRound(layer->alpha() * 100.f)), "text/plain");
             }
         });
         svr.Get("/layer_visibility", layerVisibilityGetHandler);
@@ -1222,7 +1222,7 @@ void HttpServerThread::setupHttpServer() {
                     layer->setAlpha(static_cast<float>(value) * 0.01f);
                     if (layerModel) layerModel->updateLayerRow(layer.get());
                 }
-                res.set_content(std::to_string(static_cast<int>(layer->alpha()*100.f)), "text/plain");
+                res.set_content(std::to_string(qRound(layer->alpha() * 100.f)), "text/plain");
             }
         }));
 
@@ -2042,9 +2042,8 @@ void HttpServerThread::run() {
     }
     mutex.unlock();
 
-    if (runServer) {
-        svr.listen("0.0.0.0", portServer);
-    }
+    if (runServer && !svr.listen("0.0.0.0", portServer))
+        qWarning() << "The web API could not listen on port" << portServer << "- is another program using it?";
 }
 
 const std::string HttpServerThread::getAudioTracksItems(std::string charsPerItemStr, std::string removeLoadedFilePrefixStr) {

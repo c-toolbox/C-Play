@@ -184,11 +184,12 @@ private:
     };
     QHash<QString, SentState> m_lastSent;
     bool m_nodeConnected = false;
+    int m_nodeConnections = 0; // times the connection came up
     // Node side: the main video progress last sent; reset on reconnect so it is sent again.
     int m_mainSentLoadId = 0;
     MpvLayer::LoadProgress m_mainSentProgress = MpvLayer::LoadProgress::Loading;
     int m_seekSentId = 0; // node side: the last seek reported
-    std::mutex m_nodeMutex; // guards m_lastSent, m_mainSent* + m_nodeConnected (network vs render thread)
+    std::mutex m_nodeMutex; // guards m_lastSent, m_mainSent* + m_nodeConnect* (network vs render thread)
 
     std::chrono::steady_clock::time_point m_lastCollect{};
 

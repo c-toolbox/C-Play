@@ -267,7 +267,7 @@ bool LayerQtItem::layerVisibilityOfSubLayer() const {
 
 int LayerQtItem::layerVisibility() const{
     if (BaseLayer* target = visibilityTarget())
-        return static_cast<int>(target->alpha() * 100.f);
+        return qRound(target->alpha() * 100.f);
     else
         return PresentationSettings::defaultLayerVisibility();
 }
@@ -3116,26 +3116,18 @@ void LayerQtOpenGLObject::calculateViewParameters() {
     int viewH = m_viewportSize.height();
     int offsetX = 0;
     int offsetY = 0;
-    float ratioViewport = static_cast<float>(viewW) / static_cast<float>(viewH);
-    float ratioLayer = static_cast<float>(m_layer->width()) / static_cast<float>(m_layer->height());
+    // The whole viewport until the layer has a size.
+    const bool sized = viewW > 0 && viewH > 0 && m_layer->width() > 0 && m_layer->height() > 0;
+    const float ratioViewport = sized ? static_cast<float>(viewW) / static_cast<float>(viewH) : 1.f;
+    const float ratioLayer = sized ? static_cast<float>(m_layer->width()) / static_cast<float>(m_layer->height()) : 1.f;
     if (ratioLayer > ratioViewport) {
         // Use full width of viewport
-        if (ratioLayer > 1.f) {
-            viewH = static_cast<int>(static_cast<float>(m_viewportSize.width()) / ratioLayer);
-        }
-        else {
-            viewH = static_cast<int>(static_cast<float>(m_viewportSize.width()) * ratioLayer);
-        }
+        viewH = static_cast<int>(static_cast<float>(m_viewportSize.width()) / ratioLayer);
         offsetY = static_cast<int>(0.5f * (static_cast<float>(m_viewportSize.height() - viewH)));
     }
     else if (ratioLayer < ratioViewport) {
         // Use full height of viewport
-        if (ratioLayer > 1.f) {
-            viewW = static_cast<int>(static_cast<float>(m_viewportSize.height()) * ratioLayer);
-        }
-        else {
-            viewW = static_cast<int>(static_cast<float>(m_viewportSize.height()) / ratioLayer);
-        }
+        viewW = static_cast<int>(static_cast<float>(m_viewportSize.height()) * ratioLayer);
         offsetX = static_cast<int>(0.5f * (static_cast<float>(m_viewportSize.width() - viewW)));
     }
 

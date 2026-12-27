@@ -331,7 +331,7 @@ private:
     QString m_backgroundFile;
     QString m_foregroundFile;
     int m_viewModeOnMaster;
-    bool m_rewindMediaOnEOF;
+    bool m_rewindMediaOnEOF = false;
 };
 
 #endif // PLAYERCONTROLLER_H
