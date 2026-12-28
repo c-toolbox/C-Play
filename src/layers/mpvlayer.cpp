@@ -799,7 +799,20 @@ void MpvLayer::initializeMpv() {
 void MpvLayer::initializeGL() {
 }
 
+std::shared_ptr<MpvLayer::PlayerAccess> MpvLayer::telemetryPlayer() {
+    if (!m_telemetryPlayer) {
+        m_telemetryPlayer = std::make_shared<PlayerAccess>();
+        m_telemetryPlayer->handle = m_data.handle;
+    }
+    return m_telemetryPlayer;
+}
+
 void MpvLayer::cleanup() {
+    if (m_telemetryPlayer) {
+        const std::lock_guard<std::mutex> lock(m_telemetryPlayer->mutex);
+        m_telemetryPlayer->handle = nullptr;
+    }
+    m_telemetryPlayer.reset();
     m_jackInput.reset();
     m_data.terminate = true;
     if (m_data.mpvInitialized && m_data.handle) {

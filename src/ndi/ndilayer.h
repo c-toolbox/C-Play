@@ -11,7 +11,7 @@
 #include <layers/baselayer.h>
 #include <sgct/opengl.h>
 #include <ndi/ofxNDI/ofxNDIreceive.h>
-#include <portaudio.h>
+#include <audio/outputstream.h>
 #include <memory>
 #include <mutex>
 #include <ndi/ndigpuconversion.h>
@@ -44,6 +44,8 @@ public:
     ~NdiLayer();
 
     void cleanup() override;
+    bool closesSlowly() const override { return true; }
+    void closeSlowParts() override;
     void initialize();
     void update(bool updateRendering = true);
     void updateFrame();
@@ -57,14 +59,15 @@ public:
     bool isAudioEnabled() const;
     void enableAudio(bool enabled = true);
     void updateAudioOutput();
-    // The audio level is reported from the PortAudio callback (or the Pa_WriteStream path),
-    // so a meter in the LayerView can show live levels while the image renders.
+    // The audio level is reported from the PortAudio callback, so a meter in the LayerView can
+    // show live levels while the image renders.
     bool hasAudioLevels() const override { return true; }
     void setVolume(int v, bool storeLevel = true);
     void setVolumeMute(bool v);
 
     // Access for the file-scope PortAudio callback (it is not a member function).
     ofxNDIreceive* receiver() { return &NDIreceiver; }
+    int audioOutputChannels() const { return m_audioOutput.channels(); }
 
     void encodeTypeAlways(std::vector<std::byte>& data);
     void decodeTypeAlways(const std::vector<std::byte>& data, unsigned int& pos);
@@ -87,8 +90,8 @@ private:
 
     bool ReceiveData(bool updateRendering);
     bool OpenReceiver();
-    bool StartAudioStream();
-    PaDeviceIndex GetChosenApplicationAudioDevice();
+    void startAudioOutput();
+    cplay::audio::OutputStream::Source audioSource();
 
     bool GetPixelData(GLuint TextureID, unsigned int width, unsigned int height);
     bool LoadTexturePixels(GLuint TextureID, unsigned int width, unsigned int height, unsigned char *data, int GLformat, unsigned int stride);
@@ -99,14 +102,8 @@ private:
     bool m_gpuConversionEnabled = false;
     bool m_receiveFormatConfigured = false;
 
-    PaStreamParameters m_audioOutputParameters{paNoDevice};
-    PaStream* m_audioStream = nullptr;
-    PaError m_audioError = paNoError;
-    bool m_portAudioInitialized = false;
-    bool m_audioStreamOpen = false;
-    bool m_audioStreamStarted = false;
-    bool m_recevieAudio = false;
-    bool m_recevieAudioThroughCallback = true;
+    // Its callback uses NDIreceiver.
+    cplay::audio::OutputStream m_audioOutput;
 
     GLuint m_pbo[3] = {0, 0, 0}; // PBOs used for asynchronous pixel load
     int PboIndex = 0;         // Index used for asynchronous pixel load

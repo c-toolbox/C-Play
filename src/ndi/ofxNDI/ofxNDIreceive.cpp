@@ -1740,6 +1740,18 @@ void* ofxNDIreceive::ReceiveAudioOnlyFrameSync(int framesToCapture) {
 	return nullptr;
 }
 
+bool ofxNDIreceive::GetAudioFormatFrameSync(int& sampleRate, int& channels) {
+	std::lock_guard<std::recursive_mutex> lock(m_audioMutex);
+	if (!m_frameSyncOn || !pNDI_framesync)
+		return false;
+	NDIlib_audio_frame_v3_t audio_frame;
+	NDIlib_framesync_capture_audio_v2(pNDI_framesync, &audio_frame, 0, 0, 0);
+	sampleRate = audio_frame.sample_rate;
+	channels = audio_frame.no_channels;
+	NDIlib_framesync_free_audio_v2(pNDI_framesync, &audio_frame);
+	return sampleRate > 0 && channels > 0;
+}
+
 bool ofxNDIreceive::FrameSyncOn() {
 	return m_frameSyncOn;
 }

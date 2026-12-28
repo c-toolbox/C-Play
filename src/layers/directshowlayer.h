@@ -116,6 +116,10 @@ public:
     ~DirectShowLayer();
 
     void cleanup() override;
+#ifdef _WIN32
+    bool closesSlowly() const override { return true; }
+    void closeSlowParts() override;
+#endif
     void initialize();
     void update(bool updateRendering = true);
     void updateFrame();

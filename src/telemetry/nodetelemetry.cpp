@@ -12,6 +12,7 @@
 #include "mpvobject.h"
 #include "utils/diskload.h"
 #include "utils/gpuload.h"
+#include "utils/guardedthread.h"
 
 #include <client.h>
 #include <nlohmann/json.hpp>
@@ -35,6 +36,7 @@
 #include <format>
 #include <functional>
 #include <limits>
+#include <optional>
 
 using nlohmann::json;
 
@@ -196,10 +198,33 @@ static std::atomic<bool> s_telemetryManagerReady{false};
 // Set once Application starts shutting down SGCT; afterwards NetworkManager may be gone.
 static std::atomic<bool> s_telemetryShutdown{false};
 
+// What the render thread of a node gathers for one report.
+struct NodeTelemetryManager::Report {
+    struct Layer {
+        const void* key = nullptr;
+        QString title;
+        bool stream = false;
+        std::optional<MpvLayer::TelemetryEngineSample> engine; // else its video is from mpv
+        std::shared_ptr<MpvLayer::PlayerAccess> player;
+    };
+    std::vector<Layer> layers;
+    double offsetMs = 0.0;
+    std::vector<void*> windows;
+    QVariantMap swap;
+    std::chrono::steady_clock::time_point time;
+};
+
 void NodeTelemetryManager::shutdown() {
     s_telemetryShutdown.store(true, std::memory_order_release);
     if (m_sweepTimer)
         m_sweepTimer->stop();
+    {
+        const std::lock_guard<std::mutex> lock(m_reportMutex);
+        m_reportQuit = true;
+    }
+    m_reportCv.notify_all();
+    if (m_reportThread.joinable())
+        m_reportThread.join();
 }
 
 NodeTelemetryManager& NodeTelemetryManager::instance() {
@@ -222,7 +247,9 @@ NodeTelemetryManager::NodeTelemetryManager(QObject* parent)
     , m_displayProbe(std::make_unique<DisplaySyncProbe>()) {
 }
 
-NodeTelemetryManager::~NodeTelemetryManager() = default;
+NodeTelemetryManager::~NodeTelemetryManager() {
+    shutdown();
+}
 
 // ---------------------------------------------------------------------------
 // Master side
@@ -1132,27 +1159,18 @@ void NodeTelemetryManager::collectAndSend(const std::vector<std::shared_ptr<Base
         now - m_lastCollect < std::chrono::milliseconds(m_intervalMs.load())) {
         return;
     }
+    if (m_reportBusy)
+        return;
     m_lastCollect = now;
 
-    if (!m_gpuProbe)
-        m_gpuProbe = std::make_unique<GpuLoadProbe>();
-
-    double minFps = std::numeric_limits<double>::max();
-    quint64 voDrops = 0;
-    quint64 decDrops = 0;
-    int layerCount = 0;
-    QString hw, codec;
-    bool cacheIdle = true;
-    double inputMBps = -1.0;
-    QString mainPath; // the first video layer's file: its volume is the one sampled
+    auto report = std::make_unique<Report>();
+    report->time = now;
+    report->windows = nativeWindows;
 
     // Recursively collect active video layers, descending into MultiVideoLayer sub-players.
     // Layers whose video comes from another engine (Vulkan) are read from that engine:
     // their mpv is idle or audio only, so its handle has no video stats.
     std::vector<MpvLayer*> activeLayers;
-    QVariantList details;
-    EngineBaselines prevEngineBaselines;
-    prevEngineBaselines.swap(m_engineBaselines);
     std::function<void(const std::vector<std::shared_ptr<BaseLayer>>&)> walk =
         [&](const std::vector<std::shared_ptr<BaseLayer>>& ls) {
             for (const auto& layer : ls) {
@@ -1165,35 +1183,25 @@ void NodeTelemetryManager::collectAndSend(const std::vector<std::shared_ptr<Base
                 auto* mpv = dynamic_cast<MpvLayer*>(layer.get());
                 if (!mpv)
                     continue;
+                Report::Layer entry;
                 MpvLayer::TelemetryEngineSample sample;
-                QVariantMap detail;
-                const bool first = activeLayers.empty();
-                if (mpv->telemetryEngineSample(sample)) {
-                    activeLayers.push_back(mpv);
-                    detail = aggregateFromEngine(mpv, sample, prevEngineBaselines, now, minFps,
-                                                 voDrops, hw, codec, layerCount, inputMBps);
-                    if (first)
-                        mainPath = QString::fromStdString(sample.file);
-                } else if (mpv->telemetryActive()) {
-                    activeLayers.push_back(mpv);
-                    detail = aggregateFromHandle(mpv->telemetryHandle(), minFps, voDrops,
-                                                 decDrops, hw, codec, cacheIdle, layerCount,
-                                                 inputMBps);
-                    if (first && !mpv->telemetryIsStream())
-                        mainPath = readPropertyString(mpv->telemetryHandle(), "path");
-                } else {
+                if (mpv->telemetryEngineSample(sample))
+                    entry.engine = std::move(sample);
+                else if (mpv->telemetryActive())
+                    entry.player = mpv->telemetryPlayer();
+                else
                     continue;
-                }
-                const QString title = QString::fromStdString(mpv->title());
-                detail.insert(QStringLiteral("layer"), title);
-                details.append(detail);
+                entry.key = mpv;
+                entry.title = QString::fromStdString(mpv->title());
+                entry.stream = mpv->telemetryIsStream();
+                activeLayers.push_back(mpv);
+                report->layers.push_back(std::move(entry));
             }
         };
     walk(layers);
 
     // Sync offset: node playback position vs the master's synced timePosition. Live
     // streams have no meaningful offset against the master's file position.
-    double offsetMs = 0.0;
     const auto& v = SyncHelper::instance().variables;
     if (v.syncOn) {
         for (MpvLayer* mpv : activeLayers) {
@@ -1201,12 +1209,94 @@ void NodeTelemetryManager::collectAndSend(const std::vector<std::shared_ptr<Base
                 continue;
             const double nodePos = mpv->position();
             if (nodePos >= 0.0) {
-                offsetMs = std::abs(nodePos - v.timePosition) * 1000.0;
+                report->offsetMs = std::abs(nodePos - v.timePosition) * 1000.0;
                 break;
             }
         }
     }
 
+    QVariantMap& swap = report->swap;
+    swap.insert(QStringLiteral("configured"), sgct::Engine::instance().thisNode().isUsingSwapGroups());
+    swap.insert(QStringLiteral("joined"), sgct::Window::isUsingSwapGroups());
+    swap.insert(QStringLiteral("barrier"), sgct::Window::isBarrierActive());
+    if (!m_offsetSamples.isEmpty()) {
+        qint64 offset = 0;
+        int best = 0;
+        for (auto it = m_offsetSamples.constBegin(); it != m_offsetSamples.constEnd(); ++it) {
+            if (it.value() > best) {
+                best = it.value();
+                offset = it.key();
+            }
+        }
+        swap.insert(QStringLiteral("offset"), offset);
+        swap.insert(QStringLiteral("hwFrame"), static_cast<qint64>(m_lastHwFrame));
+        swap.insert(QStringLiteral("masterFrame"), m_lastMasterFrame);
+        m_offsetSamples.clear();
+    }
+
+    {
+        const std::lock_guard<std::mutex> lock(m_reportMutex);
+        if (m_reportQuit)
+            return;
+        m_reportBusy = true;
+        m_report = std::move(report);
+        if (!m_reportThread.joinable())
+            m_reportThread = std::thread([this] { reportLoop(); });
+    }
+    m_reportCv.notify_all();
+}
+
+void NodeTelemetryManager::reportLoop() {
+    auto send = guardedThread("telemetry", [this](const Report& report) { sendReport(report); });
+    std::unique_lock<std::mutex> lock(m_reportMutex);
+    while (true) {
+        m_reportCv.wait(lock, [this] { return m_reportQuit || m_report; });
+        if (m_reportQuit)
+            return;
+        const std::unique_ptr<Report> report = std::move(m_report);
+        lock.unlock();
+        send(*report);
+        m_reportBusy = false;
+        lock.lock();
+    }
+}
+
+void NodeTelemetryManager::sendReport(const Report& report) {
+    double minFps = std::numeric_limits<double>::max();
+    quint64 voDrops = 0;
+    quint64 decDrops = 0;
+    int layerCount = 0;
+    QString hw, codec;
+    bool cacheIdle = true;
+    double inputMBps = -1.0;
+    QString mainPath; // the first video layer's file: its volume is the one sampled
+
+    QVariantList details;
+    EngineBaselines prevEngineBaselines;
+    prevEngineBaselines.swap(m_engineBaselines);
+    for (const Report::Layer& layer : report.layers) {
+        const bool first = &layer == &report.layers.front();
+        QVariantMap detail;
+        if (layer.engine) {
+            detail = aggregateFromEngine(layer.key, *layer.engine, prevEngineBaselines, report.time, minFps,
+                                         voDrops, hw, codec, layerCount, inputMBps);
+            if (first)
+                mainPath = QString::fromStdString(layer.engine->file);
+        } else {
+            const std::lock_guard<std::mutex> lock(layer.player->mutex);
+            if (!layer.player->handle)
+                continue; // the layer was removed meanwhile
+            detail = aggregateFromHandle(layer.player->handle, minFps, voDrops, decDrops, hw, codec, cacheIdle,
+                                         layerCount, inputMBps);
+            if (first && !layer.stream)
+                mainPath = readPropertyString(layer.player->handle, "path");
+        }
+        detail.insert(QStringLiteral("layer"), layer.title);
+        details.append(detail);
+    }
+
+    if (!m_gpuProbe)
+        m_gpuProbe = std::make_unique<GpuLoadProbe>();
     const GpuLoadSample gpu = m_gpuProbe->sample();
 
     if (!m_diskProbe)
@@ -1219,7 +1309,7 @@ void NodeTelemetryManager::collectAndSend(const std::vector<std::shared_ptr<Base
     root["fps"] = (minFps == std::numeric_limits<double>::max()) ? 0.0 : minFps;
     root["voDrops"] = voDrops;
     root["decDrops"] = decDrops;
-    root["offsetMs"] = offsetMs;
+    root["offsetMs"] = report.offsetMs;
     root["gpu"] = gpu.overall;
     root["gpu3d"] = gpu.render;
     root["gpuDec"] = gpu.videoDecode;
@@ -1245,27 +1335,9 @@ void NodeTelemetryManager::collectAndSend(const std::vector<std::shared_ptr<Base
         root["details"] = std::move(detailsJson);
 
     // Displays, GPUs and frame lock (polled by the probe's own thread) plus the swap group.
-    m_displayProbe->setWindows(nativeWindows);
+    m_displayProbe->setWindows(report.windows);
     QVariantMap display = m_displayProbe->snapshot();
-    QVariantMap swap;
-    swap.insert(QStringLiteral("configured"), sgct::Engine::instance().thisNode().isUsingSwapGroups());
-    swap.insert(QStringLiteral("joined"), sgct::Window::isUsingSwapGroups());
-    swap.insert(QStringLiteral("barrier"), sgct::Window::isBarrierActive());
-    if (!m_offsetSamples.isEmpty()) {
-        qint64 offset = 0;
-        int best = 0;
-        for (auto it = m_offsetSamples.constBegin(); it != m_offsetSamples.constEnd(); ++it) {
-            if (it.value() > best) {
-                best = it.value();
-                offset = it.key();
-            }
-        }
-        swap.insert(QStringLiteral("offset"), offset);
-        swap.insert(QStringLiteral("hwFrame"), static_cast<qint64>(m_lastHwFrame));
-        swap.insert(QStringLiteral("masterFrame"), m_lastMasterFrame);
-        m_offsetSamples.clear();
-    }
-    display.insert(QStringLiteral("swap"), swap);
+    display.insert(QStringLiteral("swap"), report.swap);
     json displayJson = json::parse(
         QJsonDocument(QJsonObject::fromVariantMap(display)).toJson(QJsonDocument::Compact).toStdString(), nullptr,
         false);

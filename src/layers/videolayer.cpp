@@ -6,6 +6,7 @@
  */
 
 #include "videolayer.h"
+#include <layers/layergraveyard.h>
 #include "application.h"
 #include "audiosettings.h"
 #include "playbacksettings.h"
@@ -226,11 +227,12 @@ void VideoLayer::initialize() {
 bool VideoLayer::readyForGL() {
     if (m_playerSlot.acquire(false))
         return true;
-    // Layers of slides far away may be about to free one. A layer that is shown cannot wait.
+    // Layers of slides far away may be about to free one. A layer that is shown can only wait for
+    // those of layers that were removed.
     const auto now = std::chrono::steady_clock::now();
     if (m_waitingForSlotSince == std::chrono::steady_clock::time_point{})
         m_waitingForSlotSince = now;
-    return shouldUpdate() || now - m_waitingForSlotSince > std::chrono::seconds(4);
+    return (shouldUpdate() && !LayerGraveyard::closesPlayers()) || now - m_waitingForSlotSince > std::chrono::seconds(4);
 }
 
 void VideoLayer::initializeGL() {
@@ -379,22 +381,45 @@ void VideoLayer::releasePlayer() {
         m_releaseUnloadedAt = now;
         return;
     }
+    if (!readyToReleaseGL(m_releaseUnloadedAt, 100ms))
+        return;
+    releaseGL();
+    m_releaseAskedAt = {};
+    sgct::Log::Info(std::format("Released the video player of '{}' ({:.1f} ms)", filepath(),
+        std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - now).count()));
+}
+
+bool VideoLayer::readyToReleaseGL(std::chrono::steady_clock::time_point closedAt, std::chrono::milliseconds gap) {
+    using namespace std::chrono_literals;
     // Closing the file takes mpv up to 0.6 s, as its video output still waits for the last frames
     // to be drawn. The render thread must not wait for that, so look again on the next frame. One
     // player at a time, so that releasing many never holds up the picture.
     static std::chrono::steady_clock::time_point lastRelease{};
-    if ((!m_data.playerIdle && now - m_releaseUnloadedAt < 3s) || now - lastRelease < 100ms)
-        return;
+    const auto now = std::chrono::steady_clock::now();
+    if ((!m_data.playerIdle && now - closedAt < 3s) || now - lastRelease < gap)
+        return false;
     {
         const std::lock_guard<std::mutex> lock(m_readMutex);
         if (m_readHolds[0] > 0 || m_readHolds[1] > 0)
-            return;
+            return false;
     }
+    lastRelease = now;
+    return true;
+}
+
+bool VideoLayer::readyToClose() {
+    using namespace std::chrono_literals;
+    if (m_closeAskedAt == std::chrono::steady_clock::time_point{}) {
+        m_closeAskedAt = std::chrono::steady_clock::now();
+        closeForRelease();
+    }
+    if (!m_data.mpvInitializedGL)
+        return true;
+    // Quicker one after the other than in releasePlayer(): new layers can wait for the players.
+    if (!readyToReleaseGL(m_closeAskedAt, 30ms))
+        return false;
     releaseGL();
-    lastRelease = std::chrono::steady_clock::now();
-    m_releaseAskedAt = {};
-    sgct::Log::Info(std::format("Released the video player of '{}' ({:.1f} ms)", filepath(),
-        std::chrono::duration<double, std::milli>(lastRelease - now).count()));
+    return true;
 }
 
 void VideoLayer::releaseGraphics() {

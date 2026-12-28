@@ -103,11 +103,16 @@ PdfLayer::~PdfLayer() {
     cleanup();
 }
 
-void PdfLayer::cleanup() {
+void PdfLayer::closeSlowParts() {
+    // Ends when the page it draws is done.
     if (m_pdfData.trd) {
         m_pdfData.trd->join();
         m_pdfData.trd.reset();
     }
+}
+
+void PdfLayer::cleanup() {
+    closeSlowParts();
 
     if (renderData.texId > 0) {
         glDeleteTextures(1, &renderData.texId);

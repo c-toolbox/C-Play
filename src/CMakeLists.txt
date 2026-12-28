@@ -8,7 +8,7 @@ set(CPLAY_VERSION_MAJOR 2)
 set(CPLAY_VERSION_MINOR 5)
 set(CPLAY_VERSION_PATCH 0)
 set(CPLAY_VERSION_PR_NAME "Beta")
-set(CPLAY_VERSION_PR_VERS 16)
+set(CPLAY_VERSION_PR_VERS 17)
 
 qt_add_executable(${TARGET_NAME})
 set_compile_options(${TARGET_NAME})
@@ -61,6 +61,8 @@ set(SOURCE_FILES
     audio/jackaudioinput.h
     audio/jackroutemirror.cpp
     audio/jackroutemirror.h
+    audio/outputstream.cpp
+    audio/outputstream.h
     audio/portaudiolock.h
     audio/sharedaudiooutput.cpp
     audio/sharedaudiooutput.h
@@ -219,6 +221,8 @@ set(SOURCE_FILES
     utils/fisheyecrop.h
     utils/imagesequenceutils.cpp
     utils/imagesequenceutils.h
+    utils/backgroundtasks.cpp
+    utils/backgroundtasks.h
     utils/crashhandler.cpp
     utils/crashhandler.h
     utils/engineloop.cpp

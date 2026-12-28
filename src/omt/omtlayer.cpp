@@ -9,10 +9,10 @@
 #include "audiosettings.h"
 #include <sgct/sgct.h>
 #include <utils/texturesubdivision.h>
-#include <audio/portaudiolock.h>
 #include <cstring>
 #include <cmath>
 #include <algorithm>
+#include <utility>
 #if defined(_WIN32)
 #include <windows.h>
 #else
@@ -107,74 +107,39 @@ std::string OmtFinder::getOMTVersionString() {
 // ============================================================
 // OmtLayer
 // ============================================================
-OmtLayer::OmtLayer() {
+OmtLayer::OmtLayer() : m_audioOutput("OmtLayer", paFloat32) {
     setType(BaseLayer::LayerType::OMT);
     // OMT frames arrive top-down; stored presentations override this via "flipY".
     setFlipY(true);
     enableTextureSubdivision();
 }
 
-OmtLayer::~OmtLayer() {
-    std::lock_guard<std::recursive_mutex> lock(m_audioMutex);
-    std::unique_lock<std::recursive_mutex> paLock(cplay::audio::portAudioMutex());
-    // Close whenever open: a stream left open would keep a shared device stream running.
-    if (m_audioStream && m_audioStreamOpen) {
-        m_audioError = cplay::audio::paCloseStream(m_audioStream);
-        if (m_audioError == paNoError) {
-            m_audioStreamOpen = false;
-        }
-    }
-    if (m_portAudioInitialized) {
-        Pa_Terminate();
-        m_portAudioInitialized = false;
-    }
-    paLock.unlock();
+void OmtLayer::closeSlowParts() {
+    m_audioOutput.shutdown();
 
     if (m_receiver) {
         omt_receive_destroy(m_receiver);
         m_receiver = nullptr;
     }
+}
+
+OmtLayer::~OmtLayer() {
+    closeSlowParts();
 
     if (renderData.texId > 0) {
         glDeleteTextures(1, &renderData.texId);
     }
-
 }
 
 void OmtLayer::initialize() {
     m_hasInitialized = true;
 
     // Only receive audio on master
-    if (isAudioEnabled()) {
-        std::lock_guard<std::recursive_mutex> paLock(cplay::audio::portAudioMutex());
-        m_audioError = Pa_Initialize();
-        if (m_audioError != paNoError) {
-            sgct::Log::Error("OmtLayer Error: PortAudio initialization failed.\n");
-        }
-        else {
-            m_portAudioInitialized = true;
-            m_receiveAudio = true;
-            m_audioOutputParameters.device = Pa_GetDefaultOutputDevice();
-            if (m_audioOutputParameters.device == paNoDevice) {
-                sgct::Log::Error("OmtLayer Error: No default audio output device.\n");
-            }
-        }
-    }
+    m_receiveAudio = isAudioEnabled();
 }
 
 void OmtLayer::releaseReceiver() {
-    {
-        std::lock_guard<std::recursive_mutex> lock(m_audioMutex);
-        std::lock_guard<std::recursive_mutex> paLock(cplay::audio::portAudioMutex());
-        if (m_audioStream && m_audioStreamOpen) {
-            if (m_audioStreamStarted)
-                cplay::audio::paStopStream(m_audioStream);
-            cplay::audio::paCloseStream(m_audioStream);
-        }
-        m_audioStream = nullptr;
-        m_audioStreamOpen = false;
-        m_audioStreamStarted = false;
-    }
+    m_audioOutput.close();
     if (m_receiver) {
         omt_receive_destroy(m_receiver);
         m_receiver = nullptr;
@@ -187,7 +152,7 @@ bool OmtLayer::updateNodesOnlyPlaceholder() {
     setMasterPlaceholder(skip);
     if (!skip)
         return false;
-    if (m_receiver || m_audioStreamOpen)
+    if (m_receiver)
         releaseReceiver();
     m_isReady = false;
     updateMasterPlaceholder();
@@ -208,8 +173,7 @@ void OmtLayer::update(bool updateRendering) {
     // Check if sender exists
     if (!OmtFinder::instance().senderExists(filepath())) {
         m_isReady = false;
-        // Also close the PortAudio stream, not only the receiver.
-        if (m_receiver || m_audioStreamOpen)
+        if (m_receiver)
             releaseReceiver();
         m_hasFrame = false;
         return;
@@ -243,22 +207,19 @@ void OmtLayer::update(bool updateRendering) {
     // it fades up - the fade-up then shows video instead of setting up the texture first.
     if (updateRendering || (!isMaster() && !m_hasFrame)) {
         updateFrame();
+    } else {
+        receiveAudio();
     }
+}
 
-    // Receive audio frame (non-blocking)
-    if (m_receiveAudio && m_receiver) {
+void OmtLayer::receiveAudio() {
+    // Everything that arrived since the last frame, as sound can come in shorter pieces than the
+    // picture is drawn.
+    for (int i = 0; m_receiveAudio && m_receiver && i < 16; ++i) {
         OMTMediaFrame* audioFrame = omt_receive(m_receiver, OMTFrameType_Audio, 0);
-        if (audioFrame && audioFrame->Type == OMTFrameType_Audio && audioFrame->Data && audioFrame->DataLength > 0) {
-            std::lock_guard<std::recursive_mutex> lock(m_audioMutex);
-            // Start audio stream on first audio frame if not yet started
-            if (!m_audioStreamOpen) {
-                m_audioSampleRate = audioFrame->SampleRate;
-                m_audioChannels = audioFrame->Channels;
-                StartAudioStream();
-            }
-
-            ProcessAudioFrame(audioFrame);
-        }
+        if (!audioFrame || audioFrame->Type != OMTFrameType_Audio)
+            break;
+        ProcessAudioFrame(audioFrame);
     }
 }
 
@@ -266,6 +227,7 @@ void OmtLayer::updateFrame() {
     if (updateNodesOnlyPlaceholder() || !m_receiver) {
         return;
     }
+    receiveAudio();
 
     OMTMediaFrame* frame = omt_receive(m_receiver, OMTFrameType_Video, 0);
     if (!frame || frame->Type != OMTFrameType_Video || !frame->Data || frame->DataLength <= 0) {
@@ -304,17 +266,21 @@ void OmtLayer::ProcessAudioFrame(OMTMediaFrame* frame) {
     if (!frame || !frame->Data || frame->DataLength <= 0)
         return;
 
-    if (!m_audioStreamOpen || !m_audioStreamStarted)
-        return;
-
-    int channels = frame->Channels;
-    int samplesPerChannel = frame->SamplesPerChannel;
-
+    const int channels = frame->Channels;
+    const int samplesPerChannel = frame->SamplesPerChannel;
     if (channels <= 0 || samplesPerChannel <= 0)
         return;
 
-    // Determine output channel count
-    int outChannels = m_audioOutputChannels;
+    if (!isAudioEnabled())
+        return;
+    if (!m_audioOutput.isOpen()) {
+        m_audioSampleRate = frame->SampleRate;
+        m_audioChannels = channels;
+        if (m_audioOutput.open(audioSource()))
+            setVolume(m_volume);
+        return;
+    }
+    const int outChannels = m_audioOutput.channels();
 
     // OMT audio is planar 32-bit float: [ch0_sample0..ch0_sampleN][ch1_sample0..ch1_sampleN]...
     // PortAudio with paFloat32 expects interleaved float: [s0_ch0, s0_ch1, ..., s1_ch0, s1_ch1, ...]
@@ -324,122 +290,30 @@ void OmtLayer::ProcessAudioFrame(OMTMediaFrame* frame) {
     const float vol = m_volumeMute ? 0.f : m_audioVolume;
 
     size_t totalSamples = static_cast<size_t>(samplesPerChannel) * static_cast<size_t>(outChannels);
-    if (m_interleavedAudioBuf.size() < totalSamples) {
-        m_interleavedAudioBuf.resize(totalSamples);
-    }
+    std::vector<float> samples(totalSamples);
 
     // Planar in, interleaved out: standard up/down mix or spatial mapping (shared with the
     // other PortAudio layers).
     m_audioMixer.process(srcData, channels, 1, static_cast<size_t>(samplesPerChannel),
-                         m_interleavedAudioBuf.data(), outChannels, static_cast<size_t>(samplesPerChannel), vol);
+                         samples.data(), outChannels, static_cast<size_t>(samplesPerChannel), vol);
 
     // Report the peak of this frame for the audio level meter in the LayerView, but only
     // while the meter is enabled so the per-sample scan stays out of the hot path.
     if (audioLevelsEnabled()) {
         float maxAbs = 0.f;
         for (size_t i = 0; i < totalSamples; ++i) {
-            float v = m_interleavedAudioBuf[i];
+            float v = samples[i];
             if (v < 0.f) v = -v;
             if (v > maxAbs) maxAbs = v;
         }
         reportAudioLevel(maxAbs);
     }
 
-    // Write directly to the PortAudio stream (blocking)
-    m_audioError = cplay::audio::paWriteStream(m_audioStream, m_interleavedAudioBuf.data(), static_cast<unsigned long>(samplesPerChannel));
-    if (m_audioError != paNoError && m_audioError != paOutputUnderflowed) {
-        sgct::Log::Error("OmtLayer Error: Pa_WriteStream failed.\n");
-    }
+    m_audioOutput.write(std::move(samples), outChannels);
 }
 
-bool OmtLayer::StartAudioStream() {
-    std::lock_guard<std::recursive_mutex> lock(m_audioMutex);
-    if (!m_receiveAudio)
-        return false;
-    if (m_audioStreamOpen)
-        return true;
-    std::lock_guard<std::recursive_mutex> paLock(cplay::audio::portAudioMutex());
-
-    // Determine output channel count
-    if (audioMixingEnabled()) {
-        const PaDeviceInfo* devInfo = Pa_GetDeviceInfo(m_audioOutputParameters.device);
-        if (devInfo) {
-            m_audioOutputChannels = cplay::audio::configuredOutputChannels(devInfo->maxOutputChannels);
-        }
-    }
-    else {
-        m_audioOutputChannels = m_audioChannels;
-    }
-
-    m_audioOutputParameters.channelCount = m_audioOutputChannels;
-    m_audioOutputParameters.sampleFormat = paFloat32;
-    const PaDeviceInfo* devInfo = Pa_GetDeviceInfo(m_audioOutputParameters.device);
-    if (devInfo) {
-        m_audioOutputParameters.suggestedLatency = devInfo->defaultLowOutputLatency;
-    }
-    else {
-        m_audioOutputParameters.suggestedLatency = 0.05;
-    }
-    m_audioOutputParameters.hostApiSpecificStreamInfo = NULL;
-
-    // Open stream without callback � we use Pa_WriteStream instead
-    m_audioError = cplay::audio::paOpenStream(
-        &m_audioStream,
-        NULL,
-        &m_audioOutputParameters,
-        m_audioSampleRate,
-        paFramesPerBufferUnspecified,
-        paClipOff,
-        NULL,   // no callback
-        NULL    // no userData
-    );
-
-    if (m_audioError == paNoError) {
-        m_audioStreamOpen = true;
-        start();
-        return true;
-    }
-    else {
-        sgct::Log::Error("OmtLayer Error: Failed to open PortAudio stream.\n");
-    }
-
-    return false;
-}
-
-PaDeviceIndex OmtLayer::GetChosenApplicationAudioDevice() {
-    PaDeviceIndex choseDeviceIdx = Pa_GetDefaultOutputDevice();
-    if (choseDeviceIdx == paNoDevice) {
-        sgct::Log::Error("OmtLayer Error: No default audio output device.\n");
-    }
-    if (AudioSettings::portAudioCustomOutput() && !cplay::audio::jackOutputSelected()) { // JACK: any device stands in
-        if (!AudioSettings::portAudioOutputDevice().isEmpty()
-            && !AudioSettings::portAudioOutputApi().isEmpty()) {
-            int numDevices = Pa_GetDeviceCount();
-            if (numDevices < 0) {
-                return choseDeviceIdx;
-            }
-            const PaDeviceInfo* deviceInfo;
-            const PaHostApiInfo* apiInfo;
-            bool foundDevice = false;
-            for (int i = 0; i < numDevices; i++) {
-                deviceInfo = Pa_GetDeviceInfo(i);
-                apiInfo = Pa_GetHostApiInfo(deviceInfo->hostApi);
-                if (deviceInfo->maxOutputChannels > 1) {
-                    QString deviceName = QString::fromUtf8(deviceInfo->name);
-                    QString apiName = QString::fromUtf8(apiInfo->name);
-                    if (deviceName == AudioSettings::portAudioOutputDevice()
-                        && apiName == AudioSettings::portAudioOutputApi()) {
-                        choseDeviceIdx = i;
-                        foundDevice = true;
-                    }
-                }
-            }
-            if (!foundDevice) {
-                sgct::Log::Info("OmtLayer: Did not find desired audio device. Sticking with default device.");
-            }
-        }
-    }
-    return choseDeviceIdx;
+cplay::audio::OutputStream::Source OmtLayer::audioSource() const {
+    return {.channels = m_audioChannels, .sampleRate = static_cast<double>(m_audioSampleRate), .mixToOutput = audioMixingEnabled()};
 }
 
 bool OmtLayer::ready() const {
@@ -454,26 +328,15 @@ bool OmtLayer::hasTexture() const {
 }
 
 void OmtLayer::start() {
-    std::lock_guard<std::recursive_mutex> lock(m_audioMutex);
-    std::lock_guard<std::recursive_mutex> paLock(cplay::audio::portAudioMutex());
-    if (!m_audioStreamStarted && isAudioEnabled() && m_audioStream && m_audioStreamOpen) {
+    if (isAudioEnabled() && m_audioOutput.isPaused()) {
         setVolume(m_volume);
-        m_audioError = cplay::audio::paStartStream(m_audioStream);
-        if (m_audioError == paNoError) {
-            m_audioStreamStarted = true;
-        }
+        m_audioOutput.setPlaying(true);
     }
 }
 
 void OmtLayer::stop() {
-    std::lock_guard<std::recursive_mutex> lock(m_audioMutex);
-    std::lock_guard<std::recursive_mutex> paLock(cplay::audio::portAudioMutex());
-    if (isAudioEnabled() && m_audioStream && m_audioStreamOpen && m_audioStreamStarted) {
-        m_audioError = cplay::audio::paStopStream(m_audioStream);
-        if (m_audioError == paNoError) {
-            m_audioStreamStarted = false;
-        }
-    }
+    if (isAudioEnabled())
+        m_audioOutput.setPlaying(false);
 }
 
 bool OmtLayer::hasAudio() const {
@@ -497,62 +360,10 @@ void OmtLayer::updateAudioOutput() {
             enableAudio(false);
         }
     }
-    if (isAudioEnabled()) {
-        std::lock_guard<std::recursive_mutex> lock(m_audioMutex);
-        std::lock_guard<std::recursive_mutex> paLock(cplay::audio::portAudioMutex());
-        PaDeviceIndex currentDeviceIdx = m_audioOutputParameters.device;
-        PaDeviceIndex newDeviceIdx = GetChosenApplicationAudioDevice();
-
-        int channelCount = m_audioOutputChannels;
-        if (audioMixingEnabled()) {
-            const PaDeviceInfo* devInfo = Pa_GetDeviceInfo(newDeviceIdx);
-            if (devInfo) {
-                channelCount = cplay::audio::configuredOutputChannels(devInfo->maxOutputChannels);
-            }
-        }
-        else {
-            channelCount = m_audioChannels;
-        }
-
-        bool restartStream = false;
-        if (newDeviceIdx != currentDeviceIdx) {
-            restartStream = true;
-        }
-        else if (m_audioOutputParameters.channelCount != channelCount) {
-            restartStream = true;
-        }
-        else if (cplay::audio::outputRoutingChanged(m_audioStream, newDeviceIdx)) {
-            restartStream = true; // to/from the shared output (ASIO or WASAPI exclusive)
-        }
-
-        if (restartStream) {
-            bool wasStarted = false;
-            bool wasOpen = false;
-            if (m_audioStream) {
-                if (m_audioStreamOpen) {
-                    wasOpen = true;
-                    if (m_audioStreamStarted) {
-                        wasStarted = true;
-                        stop();
-                    }
-                    if (!m_audioStreamStarted) {
-                        m_audioError = cplay::audio::paCloseStream(m_audioStream);
-                        if (m_audioError == paNoError) {
-                            m_audioStreamOpen = false;
-                        }
-                    }
-                }
-            }
-            if (!m_audioStreamOpen) {
-                m_audioOutputParameters.device = newDeviceIdx;
-                m_audioOutputChannels = channelCount;
-
-                if (wasStarted && wasOpen) {
-                    StartAudioStream();
-                }
-            }
-        }
-    }
+    if (isAudioEnabled())
+        m_audioOutput.refresh(audioSource());
+    else
+        m_audioOutput.close();
 }
 
 void OmtLayer::setVolume(int v, bool storeLevel) {

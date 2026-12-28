@@ -613,31 +613,30 @@ void WebRTCLayer::start() {
 }
 
 void WebRTCLayer::stop() {
+    if (beginStop())
+        joinThreads();
+}
+
+bool WebRTCLayer::readyToClose() {
+    beginStop();
+    return true;
+}
+
+bool WebRTCLayer::beginStop() {
     m_explicitlyStopped.store(true, std::memory_order_relaxed);
 
     if (!m_shouldRun.load(std::memory_order_relaxed) && !m_source) {
-        return;
+        return false;
     }
 
     m_shouldRun.store(false, std::memory_order_relaxed);
     stopSource();
 
-    // Stop the audio decode worker first: it owns the PortAudio stream and the Opus
-    // decoder, so they can only be torn down on the main thread once it has exited.
     {
         std::lock_guard<std::mutex> lock(m_audioQueueMutex);
         m_audioStopRequested = true;
     }
     m_audioQueueCv.notify_all();
-
-    if (m_audioDecodeThread.joinable()) {
-        m_audioDecodeThread.join();
-    }
-
-    // The decoder is reopened lazily on the next session's first payload.
-    stopAudioOutput();
-    m_audioDecoder.close();
-    m_audioDecodeDisabled.store(false, std::memory_order_relaxed);
 
     {
         std::lock_guard<std::mutex> lock(m_queueMutex);
@@ -650,6 +649,20 @@ void WebRTCLayer::stop() {
         m_decodeStop.store(true, std::memory_order_relaxed);
     }
     m_slotFreedCv.notify_all();
+    return true;
+}
+
+void WebRTCLayer::joinThreads() {
+    // The audio decode worker owns the PortAudio stream and the Opus decoder, so they can only
+    // be torn down here once it has exited.
+    if (m_audioDecodeThread.joinable()) {
+        m_audioDecodeThread.join();
+    }
+
+    // The decoder is reopened lazily on the next session's first payload.
+    stopAudioOutput();
+    m_audioDecoder.close();
+    m_audioDecodeDisabled.store(false, std::memory_order_relaxed);
 
     if (m_decodeThread.joinable()) {
         m_decodeThread.join();

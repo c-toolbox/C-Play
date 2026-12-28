@@ -113,6 +113,11 @@ public:
 
     // The page's console messages (and uncaught errors), into C-Play's log (from the view).
     Q_INVOKABLE void logConsoleMessage(int level, const QString &message, int line, const QString &source);
+    // The browser process of the page ended (from the view), so the page is gone. It is loaded
+    // again after a moment, and the last picture stays until then.
+    Q_INVOKABLE void pageProcessEnded(int status, int exitCode);
+    // The page has loaded or failed to load (from the view).
+    Q_INVOKABLE void pageLoadEnded();
 
     static bool isAvailable();
     // The native OpenGL context current on this thread (to share with), if any.
@@ -162,6 +167,10 @@ private:
     bool m_timingSync = false;
     double m_pageStart = 0;
     QTimer *m_timer = nullptr;
+    QTimer *m_reloadTimer = nullptr; // runs from the end of the page's process until the reload
+    int m_reloadDelayMs = 0;
+    QElapsedTimer m_sinceProcessEnd;
+    bool m_pageGone = false; // until the page has loaded again
 
     unsigned int m_renderTexture = 0;
     bool m_dirty = true;

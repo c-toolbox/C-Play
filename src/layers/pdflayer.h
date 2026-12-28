@@ -56,6 +56,8 @@ public:
     ~PdfLayer();
 
     void cleanup() override;
+    bool closesSlowly() const override { return m_pdfData.trd != nullptr; }
+    void closeSlowParts() override;
     void initialize();
     void update(bool updateRendering = true);
     bool ready() const;

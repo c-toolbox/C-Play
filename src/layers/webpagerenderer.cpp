@@ -55,6 +55,14 @@ WebEngineView {
         if (host)
             host.logConsoleMessage(level, message, lineNumber, sourceID);
     }
+    onRenderProcessTerminated: (terminationStatus, exitCode) => {
+        if (host)
+            host.pageProcessEnded(terminationStatus, exitCode);
+    }
+    onLoadingChanged: (loadingInfo) => {
+        if (host && loadingInfo.status !== WebEngineView.LoadStartedStatus)
+            host.pageLoadEnded();
+    }
     backgroundColor: "black"
     settings.showScrollBars: false
     settings.playbackRequiresUserGesture: false
@@ -581,6 +589,10 @@ bool WebPageRenderer::initialize(const QUrl &url, const WebNativeGLContext &shar
     connect(m_timer, &QTimer::timeout, this, &WebPageRenderer::renderFrame);
     m_timer->start();
 
+    m_reloadTimer = new QTimer(this);
+    m_reloadTimer->setSingleShot(true);
+    connect(m_reloadTimer, &QTimer::timeout, this, &WebPageRenderer::reload);
+
     m_initialized = true;
     m_context->doneCurrent();
 
@@ -597,6 +609,8 @@ void WebPageRenderer::setUrl(const QUrl &url) {
     m_exchange->loadProgress = 0;
     m_lastLoggedLoadState = -2;
     m_sawLoading = false;
+    m_reloadTimer->stop();
+    m_pageGone = false;
     m_view->setProperty("url", url);
     scheduleRender();
 }
@@ -604,6 +618,29 @@ void WebPageRenderer::setUrl(const QUrl &url) {
 void WebPageRenderer::reload() {
     if (m_view)
         QMetaObject::invokeMethod(m_view, "reload");
+}
+
+void WebPageRenderer::pageProcessEnded(int status, int exitCode) {
+    if (!m_initialized)
+        return;
+    // A page that keeps crashing is tried less and less often.
+    constexpr int kFirstDelayMs = 1000, kMaxDelayMs = 30000, kStableMs = 60000;
+    const bool stable = !m_sinceProcessEnd.isValid() || m_sinceProcessEnd.elapsed() > m_reloadDelayMs + kStableMs;
+    m_reloadDelayMs = stable ? kFirstDelayMs : std::min(2 * m_reloadDelayMs, kMaxDelayMs);
+    m_sinceProcessEnd.start();
+    sgct::Log::Warning(std::format("WebLayer: the browser process of {} ended (status {}, exit code {}), loading the page again in {} s.",
+                                   m_view->property("url").toUrl().toString().toStdString(), status, exitCode, m_reloadDelayMs / 1000));
+    m_pageGone = true;
+    m_sawLoading = false;
+    m_reloadTimer->start(m_reloadDelayMs);
+}
+
+void WebPageRenderer::pageLoadEnded() {
+    if (!m_pageGone || m_reloadTimer->isActive())
+        return;
+    m_pageGone = false;
+    m_sawLoading = true;
+    scheduleRender();
 }
 
 void WebPageRenderer::setAudioMuted(bool muted) {
@@ -773,13 +810,15 @@ void WebPageRenderer::updateLoadState() {
     int state = 0;
     if (!loading && m_sawLoading)
         state = progress >= 100 ? 1 : -1;
+    if (m_reloadTimer->isActive())
+        state = -1;
     m_exchange->loadState = state;
     if (state != m_lastLoggedLoadState) {
         m_lastLoggedLoadState = state;
         const std::string url = m_view->property("url").toUrl().toString().toStdString();
         if (state == 1)
             sgct::Log::Info(std::format("WebLayer: loaded {}", url));
-        else if (state == -1)
+        else if (state == -1 && !m_pageGone)
             sgct::Log::Warning(std::format("WebLayer: failed to load {}", url));
     }
 }
@@ -791,7 +830,7 @@ void WebPageRenderer::renderFrame() {
 
     if (WebFrameExchange::nowMs() - m_exchange->lastDemandMs.load() > kDemandTimeoutMs)
         return; // the layer is not shown
-    if (!m_dirty)
+    if (!m_dirty || m_pageGone)
         return;
     m_dirty = false;
 
@@ -873,6 +912,8 @@ void WebPageRenderer::releaseGL() {
     m_initialized = false;
     if (m_timer)
         m_timer->stop();
+    if (m_reloadTimer)
+        m_reloadTimer->stop();
 
     // Same order as Qt's render control examples, with the context current for the scene graph.
     const bool current = m_context && m_surface && m_surface->isValid() && m_context->makeCurrent(m_surface);

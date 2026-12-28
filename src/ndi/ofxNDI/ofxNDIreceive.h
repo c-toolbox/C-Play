@@ -179,6 +179,9 @@ public:
 	// For success, the audio frame must be freed with FreeAudioData().
 	void* ReceiveAudioOnlyFrameSync(int framesToCapture = 0);
 
+	// The format of the sound that arrives at the frame synchronizer. False while there is none.
+	bool GetAudioFormatFrameSync(int& sampleRate, int& channels);
+
 	// Return if frame sync is on or off currently
 	bool FrameSyncOn();
 	   

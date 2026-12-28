@@ -27,6 +27,7 @@ public:
     virtual void initialize();
     void initializeGL();
     void cleanup();
+    bool readyToClose() override;
     void update(bool updateRendering = true) override;
     void updateFrame();
     virtual bool ready() const;
@@ -51,6 +52,8 @@ protected:
     // Render thread: frees mpv's drawing context and the textures. The mpv handle stays, as the
     // GUI thread can be using it.
     void releaseGL();
+    // The file was closed at that time: can releaseGL() go through without a wait?
+    bool readyToReleaseGL(std::chrono::steady_clock::time_point closedAt, std::chrono::milliseconds gap);
     // releasePlayer(): closes the file. It opens again with the next update().
     virtual void closeForRelease() { unload(); }
 
@@ -85,6 +88,7 @@ private:
     // releasePlayer(): since when it is asked for, and when the file was closed.
     std::chrono::steady_clock::time_point m_releaseAskedAt{};
     std::chrono::steady_clock::time_point m_releaseUnloadedAt{};
+    std::chrono::steady_clock::time_point m_closeAskedAt{};
 
     // Reads of the buffers from other windows' contexts (LayerView), so mpv never renders into a
     // buffer that is still being sampled: a held buffer is skipped, and the GPU waits for the

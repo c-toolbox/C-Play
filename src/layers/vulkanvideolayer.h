@@ -66,6 +66,8 @@ public:
     std::string effectiveFilePath() const override;
 
     void cleanup() override;
+    bool closesSlowly() const override { return m_player || VideoLayer::closesSlowly(); }
+    void closeSlowParts() override;
     void update(bool updateRendering = true) override;
     void updateFrame() override;
     bool ready() const override;

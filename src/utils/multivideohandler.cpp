@@ -6,6 +6,7 @@
  */
 
 #include "multivideohandler.h"
+#include <layers/layergraveyard.h>
 #include <layers/videolayer.h>
 #include <layers/audiolayer.h>
 #ifdef VULKAN_ENGINE_SUPPORT
@@ -259,6 +260,7 @@ void MultiVideoHandler::clearAll() {
     for (auto& sub : m_subLayers) {
         if (sub) {
             sub->stop();
+            LayerGraveyard::buryStopped(sub); // drawing does not wait until the player is closed
         }
     }
     m_subLayers.clear();

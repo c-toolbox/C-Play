@@ -20,7 +20,8 @@ RestLayer::~RestLayer() {
 }
 
 void RestLayer::cleanup() {
-    // Join first: the worker thread invokes m_statusCallback from onRequestFinished().
+    // Join first: the worker thread invokes m_statusCallback from onRequestFinished(). A running
+    // request can take seconds to end.
     if (m_workerThread) {
         m_workerThread->quit();
         m_workerThread->wait();
@@ -55,36 +56,27 @@ void RestLayer::start() {
 
     const bool isWebSocket = useWebSocket();
 
-    if ((isWebSocket && m_worker) || (!isWebSocket && m_wwsWorker)) {
-        m_workerThread->quit();
-        m_workerThread->wait();
-        delete m_workerThread;
-        m_workerThread = nullptr;
-        m_worker = nullptr;
-        m_wwsWorker = nullptr;
-    }
-
-    // Lazily create the worker thread on first use
     if (!m_workerThread) {
         m_workerThread = new QThread();
-        if (isWebSocket) {
-            m_wwsWorker = new WwsRequestWorker();
-            m_wwsWorker->moveToThread(m_workerThread);
-            QObject::connect(m_workerThread, &QThread::finished, m_wwsWorker, &QObject::deleteLater);
-            QObject::connect(m_wwsWorker, &WwsRequestWorker::requestFinished,
-                [this](int statusCode, const QString &responseBody, const QString &error) {
-                    onRequestFinished(statusCode, responseBody, error);
-                });
-        } else {
-            m_worker = new HttpRequestWorker();
-            m_worker->moveToThread(m_workerThread);
-            QObject::connect(m_workerThread, &QThread::finished, m_worker, &QObject::deleteLater);
-            QObject::connect(m_worker, &HttpRequestWorker::requestFinished,
-                [this](int statusCode, const QString &responseBody, const QString &error) {
-                    onRequestFinished(statusCode, responseBody, error);
-                });
-        }
         m_workerThread->start();
+    }
+    if (isWebSocket && !m_wwsWorker) {
+        m_wwsWorker = new WwsRequestWorker();
+        m_wwsWorker->moveToThread(m_workerThread);
+        QObject::connect(m_workerThread, &QThread::finished, m_wwsWorker, &QObject::deleteLater);
+        QObject::connect(m_wwsWorker, &WwsRequestWorker::requestFinished,
+            [this](int statusCode, const QString &responseBody, const QString &error) {
+                onRequestFinished(statusCode, responseBody, error);
+            });
+    }
+    if (!isWebSocket && !m_worker) {
+        m_worker = new HttpRequestWorker();
+        m_worker->moveToThread(m_workerThread);
+        QObject::connect(m_workerThread, &QThread::finished, m_worker, &QObject::deleteLater);
+        QObject::connect(m_worker, &HttpRequestWorker::requestFinished,
+            [this](int statusCode, const QString &responseBody, const QString &error) {
+                onRequestFinished(statusCode, responseBody, error);
+            });
     }
 
     // Set status to "in progress" (1)
@@ -93,12 +85,12 @@ void RestLayer::start() {
     }
 
     // Dispatch request to the worker thread
-    if (isWebSocket && m_wwsWorker) {
+    if (isWebSocket) {
         QMetaObject::invokeMethod(m_wwsWorker, "doRequest", Qt::QueuedConnection,
             Q_ARG(QString, QString::fromStdString(m_url.get())),
             Q_ARG(QString, QString::fromStdString(m_parameters.get())),
             Q_ARG(bool, m_ignoreStatus));
-    } else if (m_worker) {
+    } else {
         QMetaObject::invokeMethod(m_worker, "doRequest", Qt::QueuedConnection,
             Q_ARG(QString, QString::fromStdString(m_url.get())),
             Q_ARG(int, m_method),

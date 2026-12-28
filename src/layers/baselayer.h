@@ -226,6 +226,15 @@ public:
     virtual ~BaseLayer();
     virtual void cleanup();
 
+    // Closing a player, a device or a connection can take seconds. A removed layer does it in
+    // these steps before it is destroyed, so that drawing goes on (see layergraveyard.h):
+    // 1. Render thread, every frame until it returns true: releases what needs the OpenGL
+    //    context and has to go before the rest.
+    virtual bool readyToClose() { return true; }
+    // 2. If it says so, on a thread of its own: everything that takes time. No OpenGL here.
+    virtual bool closesSlowly() const { return false; }
+    virtual void closeSlowParts() {}
+
     virtual void initialize();
     virtual void initializeGL();
     virtual void initializeAndLoad(std::string filePath);

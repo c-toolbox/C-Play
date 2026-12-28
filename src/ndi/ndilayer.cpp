@@ -19,7 +19,6 @@
 #include <utility>
 #include <utils/texturesubdivision.h>
 #include <layers/texturelayer.h>
-#include <audio/portaudiolock.h>
 
 /* This routine will be called by the PortAudio engine when audio is needed.
 ** It may called at interrupt level on some machines so don't do anything
@@ -36,8 +35,7 @@ static int paNDIAudioCallback(const void*, void* outputBuffer,
     if(reciever) {
         // Hold the receiver audio lock while using its buffer; if teardown holds it, output silence.
         std::unique_lock<std::recursive_mutex> audioLock(reciever->AudioMutex(), std::try_to_lock);
-        // The stream's channel count (StartAudioStream() sets it as the target before opening).
-        const int streamChannels = reciever->GetAudioTargetOutputChannels();
+        const int streamChannels = layer->audioOutputChannels();
         // Silence unless a frame is received below (no frame synchronizer yet, sender lost, ...):
         // PortAudio does not clear the buffer, so leaving it would play stale memory.
         if (streamChannels > 0)
@@ -132,7 +130,7 @@ std::string NdiFinder::getNDIVersionString() {
     return m_NDIreceiver.GetNDIversion();
 }
 
-NdiLayer::NdiLayer() {
+NdiLayer::NdiLayer() : m_audioOutput("NdiLayer", paInt16, paNDIAudioCallback, this) {
     setType(BaseLayer::LayerType::NDI);
     NDIreceiver.ResetFps(30.0);
 
@@ -144,42 +142,22 @@ NdiLayer::NdiLayer() {
 
 NdiLayer::~NdiLayer() {
     cleanup();
-
 }
 
-void NdiLayer::cleanup() {
+void NdiLayer::closeSlowParts() {
     std::lock_guard<std::mutex> lock(m_updateMutex);
 
-    std::unique_lock<std::recursive_mutex> paLock(cplay::audio::portAudioMutex());
-    if (m_audioStream) {
-        if (m_audioStreamStarted) {
-            m_audioError = cplay::audio::paStopStream(m_audioStream);
-            if (m_audioError == paNoError || m_audioError == paStreamIsStopped)
-                m_audioStreamStarted = false;
-            else
-                cplay::audio::paAbortStream(m_audioStream);
-        }
-
-        if (m_audioStreamOpen) {
-            m_audioError = cplay::audio::paCloseStream(m_audioStream);
-            if (m_audioError == paNoError)
-                m_audioStreamOpen = false;
-        }
-
-        m_audioStream = nullptr;
-        m_audioStreamStarted = false;
-        m_audioStreamOpen = false;
-    }
-
-    if (m_portAudioInitialized) {
-        Pa_Terminate();
-        m_portAudioInitialized = false;
-    }
-    paLock.unlock();
+    m_audioOutput.shutdown();
 
     // Stream is stopped, so no audio callback can use the buffers anymore.
     NDIreceiver.SetAudio(false);
     NDIreceiver.ReleaseReceiver();
+}
+
+void NdiLayer::cleanup() {
+    closeSlowParts();
+
+    std::lock_guard<std::mutex> lock(m_updateMutex);
     m_hasCapturedImage = false;
     m_nodeWarmedUp = false;
     m_gpuConversion.cleanup();
@@ -208,40 +186,13 @@ void NdiLayer::initialize() {
 
     // Only recevie audio on master
     if (isAudioEnabled()) {
-        std::lock_guard<std::recursive_mutex> paLock(cplay::audio::portAudioMutex());
-        m_audioError = Pa_Initialize();
-        if (m_audioError != paNoError) {
-            NDIreceiver.SetAudio(false);
-        }
-        else {
-            m_portAudioInitialized = true;
-            NDIreceiver.SetAudio(true, true);
-            m_recevieAudio = true;
-            m_audioOutputParameters.device = Pa_GetDefaultOutputDevice();
-            if (m_audioOutputParameters.device == paNoDevice) {
-                sgct::Log::Error("NdiLayer Error: No default audio output device.\n");
-            }
-        }
+        NDIreceiver.SetAudio(true, true);
     }
 }
 
 void NdiLayer::releaseReceiver() {
-    {
-        // Close the audio stream first, so no audio callback uses the receiver's buffers.
-        std::lock_guard<std::recursive_mutex> paLock(cplay::audio::portAudioMutex());
-        if (m_audioStream) {
-            if (m_audioStreamStarted) {
-                m_audioError = cplay::audio::paStopStream(m_audioStream);
-                if (m_audioError != paNoError && m_audioError != paStreamIsStopped)
-                    cplay::audio::paAbortStream(m_audioStream);
-            }
-            if (m_audioStreamOpen)
-                cplay::audio::paCloseStream(m_audioStream);
-            m_audioStream = nullptr;
-            m_audioStreamStarted = false;
-            m_audioStreamOpen = false;
-        }
-    }
+    // The callback plays silence once the receiver is gone.
+    m_audioOutput.close();
     // Keeps the audio setting and the texture, so receiving resumes where it left off.
     NDIreceiver.ReleaseReceiver();
     m_hasCapturedImage = false;
@@ -375,24 +326,15 @@ bool NdiLayer::hasTexture() const {
 }
 
 void NdiLayer::start() {
-    std::lock_guard<std::recursive_mutex> paLock(cplay::audio::portAudioMutex());
-    if (!m_audioStreamStarted && isAudioEnabled() && m_audioStream && m_audioStreamOpen) {
+    if (isAudioEnabled() && m_audioOutput.isPaused()) {
         setVolume(m_volume);
-        m_audioError = cplay::audio::paStartStream(m_audioStream);
-        if (m_audioError == paNoError) {
-            m_audioStreamStarted = true;
-        }     
+        m_audioOutput.setPlaying(true);
     }
 }
 
 void NdiLayer::stop() {
-    std::lock_guard<std::recursive_mutex> paLock(cplay::audio::portAudioMutex());
-    if (isAudioEnabled() && m_audioStream && m_audioStreamOpen && m_audioStreamStarted) {
-        m_audioError = cplay::audio::paStopStream(m_audioStream);
-        if (m_audioError == paNoError) {
-            m_audioStreamStarted = false;
-        }
-    }
+    if (isAudioEnabled())
+        m_audioOutput.setPlaying(false);
 }
 
 bool NdiLayer::hasAudio() const {
@@ -408,12 +350,6 @@ void NdiLayer::enableAudio(bool enabled) {
 }
 
 void NdiLayer::updateAudioOutput() {
-    // Serialize with update()/ReceiveData() on the render thread: both paths may call
-    // StartAudioStream(), and PortAudio's ASIO host API (single global driver) is not
-    // thread-safe. Concurrent Pa_OpenStream calls crash inside the ASIO driver.
-    std::lock_guard<std::mutex> lock(m_updateMutex);
-    std::lock_guard<std::recursive_mutex> paLock(cplay::audio::portAudioMutex());
-
     if (isMaster()) {
         if (!m_isAudioEnabled && AudioSettings::enableAudioOnMaster()) {
             enableAudio(true);
@@ -422,62 +358,10 @@ void NdiLayer::updateAudioOutput() {
             enableAudio(false);
         }
     }
-    if (isAudioEnabled()) {
-        //See if device has changed
-        PaDeviceIndex currentDeviceIdx = m_audioOutputParameters.device;
-        PaDeviceIndex newDeviceIdx = GetChosenApplicationAudioDevice();
-
-        int channelCount = 0;
-        if (audioMixingEnabled()) {
-            const PaDeviceInfo *device = Pa_GetDeviceInfo(newDeviceIdx); // null without an output device
-            channelCount = device ? cplay::audio::configuredOutputChannels(device->maxOutputChannels) : m_audioOutputParameters.channelCount;
-        }
-        else {
-            channelCount = NDIreceiver.GetAudioChannels();
-        }
-
-        bool restartStream = false;
-        if (newDeviceIdx != currentDeviceIdx) {
-            restartStream = true;
-        }
-        else if(m_audioOutputParameters.channelCount != channelCount){
-            restartStream = true;
-        }
-        else if (cplay::audio::outputRoutingChanged(m_audioStream, newDeviceIdx)) {
-            restartStream = true; // to/from the shared output (ASIO or WASAPI exclusive)
-        }
-
-        //Change device index if we found a new one
-        if (restartStream) {
-            //Close stream to restart it
-            bool wasStarted = false;
-            bool wasOpen = false;
-            if (m_audioStream) {
-                if (m_audioStreamOpen) {
-                    wasOpen = true;
-                    if (m_audioStreamStarted) {
-                        wasStarted = true;
-                        stop();
-                    }
-                    if (!m_audioStreamStarted) {
-                        m_audioError = cplay::audio::paCloseStream(m_audioStream);
-                        if (m_audioError == paNoError) {
-                            m_audioStreamOpen = false;
-                        }
-                    }
-                }
-            }
-            //If stream is closed, let's switch device
-            if (!m_audioStreamOpen) {
-                m_audioOutputParameters.device = newDeviceIdx;
-
-                //Let's start again if started
-                if (wasStarted && wasOpen) {
-                    StartAudioStream();
-                }
-            }
-        }
-    }
+    if (isAudioEnabled())
+        m_audioOutput.refresh(audioSource());
+    else
+        m_audioOutput.close();
 }
 
 void NdiLayer::setVolume(int v, bool storeLevel) {
@@ -503,8 +387,8 @@ void NdiLayer::setVolumeMute(bool v) {
     m_volumeMute_Dec = v;
 
     if (isAudioEnabled()) {
-        // Muting is done by zeroing the receiver's audio volume, which both the PortAudio
-        // callback path and the Pa_WriteStream path pick up. Unmuting restores the level.
+        // Muting is done by zeroing the receiver's audio volume, which the PortAudio callback
+        // picks up. Unmuting restores the level.
         NDIreceiver.SetAudioVolume(v ? 0.f : static_cast<float>(m_volume) / 100.f);
     }
 
@@ -565,16 +449,10 @@ bool NdiLayer::ReceiveData(bool updateRendering) {
     if (m_gpuConversionEnabled && updateRendering) {
         try {
             receviedImage = NDIreceiver.ReceiveImageOnlyFrameSync(width, height);
-            // Bootstrap audio parameters before opening the PortAudio callback,
-            // or service the blocking audio path independently of video capture.
-            // Once the frame-synchronizer exists it owns the receiver's audio, so plain
-            // recv_capture never returns audio frames anymore; pull from the frame-sync queue.
-            if (isMaster() && isAudioEnabled() && (!m_audioStreamOpen || !m_recevieAudioThroughCallback)) {
-                if (NDIreceiver.FrameSyncOn())
-                    receviedAudio = NDIreceiver.ReceiveAudioOnlyFrameSync(0) != nullptr;
-                else
-                    receviedAudio = NDIreceiver.ReceiveAudioOnly() != nullptr;
-            }
+            // The format of the sound is needed to open the output. Once the frame-synchronizer
+            // exists it owns the receiver's audio and knows the format (see audioSource()).
+            if (isAudioEnabled() && !m_audioOutput.isOpen())
+                receviedAudio = NDIreceiver.FrameSyncOn() || NDIreceiver.ReceiveAudioOnly() != nullptr;
         }
         catch (const std::exception& e) {
             sgct::Log::Error(std::format("NdiLayer Error in GPU frame sync receive: {}", e.what()));
@@ -582,10 +460,11 @@ bool NdiLayer::ReceiveData(bool updateRendering) {
             return false;
         }
     }
-    else if (updateRendering && (!isMaster() || (m_audioStreamOpen && m_recevieAudioThroughCallback))) {
+    else if (updateRendering && (!isMaster() || m_audioOutput.isOpen() || NDIreceiver.FrameSyncOn())) {
         if (m_hasCapturedImage || NDIreceiver.FrameSyncOn()) { // We can start using frame sync now
             try {
                 receviedImage = NDIreceiver.ReceiveImageOnlyFrameSync(width, height);
+                receviedAudio = !m_audioOutput.isOpen(); // the output still needs the format
             }
             catch (const std::exception& e) {
                 sgct::Log::Error(std::format("NdiLayer Error in ReceiveImageOnlyFrameSync: {}", e.what()));
@@ -613,7 +492,7 @@ bool NdiLayer::ReceiveData(bool updateRendering) {
     }
     else if (isMaster()) { // Still want to run som passes here to start capturing of audio.
         // If updateRendering is Off, and audio stream already open we do not need to continue here
-        if (!updateRendering && m_audioStreamOpen)
+        if (!updateRendering && m_audioOutput.isOpen())
             return false;
 
         if (updateRendering) {
@@ -642,32 +521,7 @@ bool NdiLayer::ReceiveData(bool updateRendering) {
     }
 
     if (receviedAudio || (!isMaster() && isAudioEnabled())) {
-        if (!m_audioStreamOpen) {
-            StartAudioStream();
-        }
-
-        if (!m_recevieAudioThroughCallback && m_audioStreamOpen && m_audioStreamStarted) {
-            std::lock_guard<std::recursive_mutex> audioLock(NDIreceiver.AudioMutex());
-            const int16_t* interleaved = NDIreceiver.GetAudioInterleaved();
-            // GetAudioSamples()
-            const int framesPerChannel = NDIreceiver.GetAudioSamples();
-            m_audioError = cplay::audio::paWriteStream(m_audioStream, interleaved, framesPerChannel);
-            if (m_audioError != paNoError) {
-                sgct::Log::Error("NdiLayer Error: audio stream error");
-            }
-
-            // Report the peak of this frame for the audio level meter in the LayerView.
-            if (interleaved && audioLevelsEnabled()) {
-                int maxAbs = 0;
-                const int totalSamples = framesPerChannel * std::max(1, NDIreceiver.GetAudioChannels());
-                for (int i = 0; i < totalSamples; ++i) {
-                    int v = interleaved[i];
-                    if (v < 0) v = -v; // widen to int so INT16_MIN does not overflow
-                    if (v > maxAbs) maxAbs = v;
-                }
-                reportAudioLevel(static_cast<float>(maxAbs) / 32768.f);
-            }
-        }
+        startAudioOutput();
     }
 
     if (receviedImage) {
@@ -718,89 +572,21 @@ bool NdiLayer::OpenReceiver() {
     return false;
 }
 
-bool NdiLayer::StartAudioStream() {
-    // Serializes stream opening with other PortAudio users.
-    std::lock_guard<std::recursive_mutex> paLock(cplay::audio::portAudioMutex());
-    if (m_audioStreamOpen)
-        return true;
-
-    // Null on a computer without an audio output: the picture is shown without sound.
-    const PaDeviceInfo *device = Pa_GetDeviceInfo(m_audioOutputParameters.device);
-    if (!device)
-        return false;
-
-    if (audioMixingEnabled()) {
-        m_audioOutputParameters.channelCount = cplay::audio::configuredOutputChannels(device->maxOutputChannels);
-        NDIreceiver.SetAudioTargetOutputChannels(m_audioOutputParameters.channelCount);
-    }
-    else {
-        m_audioOutputParameters.channelCount = NDIreceiver.GetAudioChannels();
-        // Pin the callback's output to the stream's channel count: the source's count can change
-        // later (sender reconnects) while the open stream keeps its own.
-        NDIreceiver.SetAudioTargetOutputChannels(m_audioOutputParameters.channelCount);
-    }
-    
-    m_audioOutputParameters.sampleFormat = paInt16; // 16 bit integer point output
-    m_audioOutputParameters.suggestedLatency = device->defaultLowOutputLatency;
-    m_audioOutputParameters.hostApiSpecificStreamInfo = NULL;
-
-    if (m_recevieAudioThroughCallback) {
-        // The callback receives the layer as userData so it can report the audio level.
-        m_audioError = cplay::audio::paOpenStream(&m_audioStream, NULL, &m_audioOutputParameters, NDIreceiver.GetAudioSampleRate(), NDIreceiver.GetAudioSamples(), paClipOff, paNDIAudioCallback, this);
-    }
-    else {
-        m_audioError = cplay::audio::paOpenStream(&m_audioStream, NULL, &m_audioOutputParameters, NDIreceiver.GetAudioSampleRate(), NDIreceiver.GetAudioSamples(), paClipOff, NULL, NULL);
-    }
-
-    if (m_audioError == paNoError) {
-        m_audioStreamOpen = true;
-        start();
-        return true;
-    }
-
-    return false;
+cplay::audio::OutputStream::Source NdiLayer::audioSource() {
+    int sampleRate = NDIreceiver.GetAudioSampleRate();
+    int channels = NDIreceiver.GetAudioChannels();
+    int samples = NDIreceiver.GetAudioSamples();
+    if ((sampleRate <= 0 || channels <= 0) && NDIreceiver.GetAudioFormatFrameSync(sampleRate, channels))
+        samples = sampleRate / 60;
+    return {.channels = channels, .sampleRate = static_cast<double>(sampleRate),
+            .framesPerBuffer = static_cast<unsigned long>(samples), .mixToOutput = audioMixingEnabled()};
 }
 
-PaDeviceIndex NdiLayer::GetChosenApplicationAudioDevice() {
-    PaDeviceIndex choseDeviceIdx = Pa_GetDefaultOutputDevice(); /* default output device */
-    if (choseDeviceIdx == paNoDevice) {
-        sgct::Log::Error("NdiLayer Error: No default audio output device.\n");
-    }
-    if (AudioSettings::portAudioCustomOutput() && !cplay::audio::jackOutputSelected()) { // JACK: any device stands in
-        if (!AudioSettings::portAudioOutputDevice().isEmpty()
-            && !AudioSettings::portAudioOutputApi().isEmpty()) {
-            int numDevices = Pa_GetDeviceCount();
-            if (numDevices < 0) {
-                return choseDeviceIdx;
-            }
-            const PaDeviceInfo* deviceInfo;
-            const PaHostApiInfo* apiInfo;
-            sgct::Log::Info(std::format("NdiLayer: Trying to find audio device named \"{}\" using the \"{}\" api.",
-                AudioSettings::portAudioOutputDevice().toStdString(), AudioSettings::portAudioOutputApi().toStdString()));
-            bool foundDevice = false;
-            for (int i = 0; i < numDevices; i++) {
-                deviceInfo = Pa_GetDeviceInfo(i);
-                apiInfo = Pa_GetHostApiInfo(deviceInfo->hostApi);
-                if (deviceInfo->maxOutputChannels > 1) {
-                    QString deviceName = QString::fromUtf8(deviceInfo->name);
-                    QString apiName = QString::fromUtf8(apiInfo->name);
-                    if (deviceName == AudioSettings::portAudioOutputDevice()
-                        && apiName == AudioSettings::portAudioOutputApi()) {
-                        choseDeviceIdx = i;
-                        foundDevice = true;
-                        sgct::Log::Info(std::format("NdiLayer: Found desired audio device."));
-                    }
-                }
-            }
-            if (!foundDevice) {
-                sgct::Log::Info(std::format("NdiLayer: Did not find desired audio device. Sticking with default device."));
-            }
-        }
-    }
-    return choseDeviceIdx;
+void NdiLayer::startAudioOutput() {
+    if (isAudioEnabled() && !m_audioOutput.isOpen() && m_audioOutput.open(audioSource()))
+        setVolume(m_volume);
 }
 
-    
 // Get NDI pixel data from the video frame to ofTexture
 bool NdiLayer::GetPixelData(GLuint TextureID, unsigned int width, unsigned int height) {
     // Get the video frame buffer pointer

@@ -8,9 +8,9 @@
 #ifndef LAYERGRAVEYARD_H
 #define LAYERGRAVEYARD_H
 
-#include <memory>
+#include <layers/baselayer.h>
 
-class BaseLayer;
+#include <memory>
 
 // Keeps the layers the slides no longer own until they can be destroyed safely.
 //
@@ -24,19 +24,32 @@ class BaseLayer;
 //  1. GUI thread: stop() is called once nothing else holds the layer, so no render pass is still
 //     using it, or after a short grace period if a view keeps it (e.g. the selected plane).
 //     The GUI thread owns WebRTC sources and others that stop() tears down.
-//  2. Render thread of the 3D view: once stopped and held only here, the layer is destroyed
-//     there, with the view's OpenGL context current.
+//  2. Render thread of the 3D view: once stopped and held only here, the layer gives back what
+//     needs the view's OpenGL context (BaseLayer::readyToClose()).
+//  3. A thread of its own: what takes time, such as ending a player or closing a device
+//     (BaseLayer::closeSlowParts()), so that drawing goes on meanwhile.
+//  4. Render thread: the layer is destroyed there, with the view's OpenGL context current.
 //
-// Without a collector (nodes, before the 3D view has rendered, after it shut down) nothing is
-// buried and the caller keeps the old behavior.
+// The nodes do the same with the layers that left the list of the master, on their only thread.
+//
+// Without a collector (before the 3D view has rendered, after it shut down) nothing is buried
+// and the caller keeps the old behavior.
 namespace LayerGraveyard {
 
 // Any thread. Returns false if no collector runs: the layer was not taken.
 bool bury(const std::shared_ptr<BaseLayer>& layer);
+// The same for a layer that needs no stop() anymore.
+bool buryStopped(const std::shared_ptr<BaseLayer>& layer);
 
-// Render thread of the 3D view, with its OpenGL context current.
+// Any thread: is a layer of this type buried and not destroyed yet? It may still have its device.
+bool closes(BaseLayer::LayerType type);
+// Any thread: is a removed layer about to give back a video player?
+bool closesPlayers();
+
+// Render thread of the 3D view or of a node, with its OpenGL context current.
 void attachCollector();
-// Destroys the stopped layers that only the graveyard still holds.
+// Every frame: closes and destroys the stopped layers that only the graveyard still holds.
+// Never waits.
 void collect();
 // The last collector to detach destroys everything left (shutdown).
 void detachCollector();

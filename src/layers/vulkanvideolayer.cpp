@@ -6,6 +6,7 @@
  */
 
 #include "vulkanvideolayer.h"
+#include <utils/backgroundtasks.h>
 
 #include <vkengine/vkengineloader.h>
 #include <sgct/opengl.h>
@@ -178,13 +179,20 @@ void VulkanVideoLayer::tick() {
                 decided = true; // mpv (or nothing)
             } else {
                 // Reads the container header and loads the engine if the file needs it; slow
-                // storage and the DLL load must not stall the render loop, so on a worker.
+                // storage and the DLL load must not stall the render loop, so on a worker. A
+                // check that still runs for the file before is left alone.
                 m_routePending = true;
-                m_routeFuture = std::async(std::launch::async, [path] {
+                auto result = std::make_shared<std::promise<Decision>>();
+                m_routeFuture = result->get_future();
+                runInBackground("Vulkan engine check", [path, result] {
                     Decision d;
                     d.path = path;
-                    d.vulkan = vk::shouldUseVulkanEngine(path, d.codec);
-                    return d;
+                    try {
+                        d.vulkan = vk::shouldUseVulkanEngine(path, d.codec);
+                    } catch (const std::exception &e) {
+                        sgct::Log::Warning(std::format("Could not check {} for the Vulkan engine: {}", path, e.what()));
+                    }
+                    result->set_value(std::move(d));
                 });
                 // Meanwhile mpv opens the file, as most files play on it. Slide layers: the
                 // update() that follows loads effectiveFilePath(), which is this file now.
@@ -486,6 +494,11 @@ void VulkanVideoLayer::cleanup() {
     releaseGLResources();
     destroyPlayer();
     VideoLayer::cleanup();
+}
+
+void VulkanVideoLayer::closeSlowParts() {
+    destroyPlayer(); // closeForRelease() has taken the OpenGL parts from it
+    VideoLayer::closeSlowParts();
 }
 
 void VulkanVideoLayer::closeForRelease() {

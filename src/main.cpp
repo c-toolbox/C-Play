@@ -26,8 +26,10 @@
 #include <glm/glm.hpp>
 #include <locale>
 #include <layersrenderer.h>
+#include <utils/backgroundtasks.h>
 #include <layers/baselayer.h>
 #include <layers/imagelayer.h>
+#include <layers/layergraveyard.h>
 #include <layers/videolayer.h>
 #ifdef VULKAN_ENGINE_SUPPORT
 #include <layers/vulkanvideolayer.h>
@@ -320,6 +322,7 @@ static void initOGL(GLFWwindow *) {
     primaryLayers.push_back(foregroundImageLayer);
 
     mainSubtitleLayer = std::make_shared<TextLayer>();
+    LayerGraveyard::attachCollector();
 
     layerRender = std::make_shared<LayersRenderer>();
     layerRender->initializeGL(SyncHelper::instance().variables.radius, SyncHelper::instance().variables.fov);
@@ -1698,8 +1701,14 @@ static void applyLayerFrame(const cplay::sync::LayerFrame& frame) {
         if (frame.replacesList && !alreadyListed)
             next.push_back(std::move(layer));
     }
-    if (frame.replacesList)
+    if (frame.replacesList) {
+        // Removed layers are closed bit by bit, see collect() in postSyncPreDraw().
+        for (const auto& layer : secondaryLayers) {
+            if (std::find(next.begin(), next.end(), layer) == next.end())
+                LayerGraveyard::buryStopped(layer);
+        }
         secondaryLayers = std::move(next);
+    }
 }
 
 // Node: tells the master how far the layers are ahead of it, for a node that just joined.
@@ -1807,6 +1816,7 @@ static void postSyncPreDraw() {
             listChanged |= frame.replacesList;
         }
         pendingLayerFrames.clear();
+        LayerGraveyard::collect();
 
         // Handle screenshot request from master
         if (SyncHelper::instance().variables.takeScreenshot) {
@@ -2550,6 +2560,7 @@ static void cleanup() {
 #ifdef NDI_SUPPORT
         masterNdiLayer.reset();
 #endif
+        LayerGraveyard::detachCollector();
 
         ImageLayer::processPendingGLCleanup();
 #ifdef DIRECTSHOW_LAYER
@@ -3105,7 +3116,9 @@ int main(int argc, char *argv[]) {
 
         const int nodeReturnCode = runEngineLoop() ? EXIT_SUCCESS : EXIT_FAILURE;
         NodeCaptureInventory::instance().shutdown();
+        NodeTelemetryManager::instance().shutdown();
         Engine::destroy();
+        waitForBackgroundTasks();
 
         QCoreApplication::processEvents();
 #ifdef NDI_SUPPORT

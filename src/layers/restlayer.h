@@ -34,6 +34,8 @@ public:
     ~RestLayer();
 
     void cleanup() override;
+    bool closesSlowly() const override { return m_workerThread != nullptr; }
+    void closeSlowParts() override { cleanup(); }
     void initialize() override;
     bool existOnMasterOnly() const override;
     bool ready() const override;
@@ -76,6 +78,7 @@ private:
     HttpClientModel* m_httpClientModel = nullptr;
     StatusCallback m_statusCallback;
 
+    // Its workers are made when they are first needed.
     QThread* m_workerThread = nullptr;
     HttpRequestWorker* m_worker = nullptr;
     WwsRequestWorker* m_wwsWorker = nullptr;

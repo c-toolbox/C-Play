@@ -6,6 +6,7 @@
  */
 
 #include "directshowlayer.h"
+#include <layers/layergraveyard.h>
 #include "utils/guardedthread.h"
 #include <sgct/opengl.h>
 #include <sgct/sgct.h>
@@ -337,8 +338,8 @@ DirectShowLayer::~DirectShowLayer() {
     cleanup();
 }
 
-void DirectShowLayer::cleanup() {
 #ifdef _WIN32
+void DirectShowLayer::closeSlowParts() {
     // Stop the audio output before tearing down the graph so no sample can be pushed
     // while the stream is closing (mirrors NdiLayer/OmtLayer).
     m_receiveAudio.store(false);
@@ -359,6 +360,12 @@ void DirectShowLayer::cleanup() {
         cplay::audio::paTerminate();
         m_portAudioInitialized.store(false);
     }
+}
+#endif
+
+void DirectShowLayer::cleanup() {
+#ifdef _WIN32
+    closeSlowParts();
 #endif
     if (renderData.texId > 0) {
         // No guarantee of a current OpenGL context here - defer the deletion
@@ -1481,6 +1488,9 @@ void DirectShowLayer::runGraphWorker() {
             break;
 
         if (hasCmd) {
+            // A removed layer may still have the same device open.
+            for (int i = 0; i < 30 && LayerGraveyard::closes(type()) && !m_terminateWorker.load(); ++i)
+                std::this_thread::sleep_for(std::chrono::milliseconds(100));
             executeCommand(cmd);
         } else {
             audioMaintenance();   // PortAudio init / WASAPI input open + output stream retry

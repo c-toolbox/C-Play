@@ -11,7 +11,8 @@
 #include <layers/baselayer.h>
 #include <sgct/opengl.h>
 #include <libomt.h>
-#include <portaudio.h>
+#include <audio/outputstream.h>
+#include <atomic>
 #include <chrono>
 #include <memory>
 #include <mutex>
@@ -50,6 +51,8 @@ public:
     OmtLayer();
     ~OmtLayer();
 
+    bool closesSlowly() const override { return true; }
+    void closeSlowParts() override;
     void initialize();
     void update(bool updateRendering = true);
     void updateFrame();
@@ -83,8 +86,8 @@ private:
     void releaseReceiver();
 
     void GenerateTexture(unsigned int& id, int width, int height);
-    bool StartAudioStream();
-    PaDeviceIndex GetChosenApplicationAudioDevice();
+    cplay::audio::OutputStream::Source audioSource() const;
+    void receiveAudio();
     void ProcessAudioFrame(OMTMediaFrame* frame);
 
     omt_receive_t* m_receiver = nullptr;
@@ -93,30 +96,16 @@ private:
     bool m_hasFrame = false;
 
     // Audio members
-    PaStreamParameters m_audioOutputParameters{paNoDevice};
-    PaStream* m_audioStream = nullptr;
-    PaError m_audioError = paNoError;
-    bool m_audioStreamOpen = false;
-    bool m_audioStreamStarted = false;
+    cplay::audio::OutputStream m_audioOutput;
     bool m_receiveAudio = false;
-    bool m_portAudioInitialized = false;
     bool m_isAudioEnabled = false;
     bool m_typePropertiesDecoded = false;
     int m_volume_Dec = 100;
     bool m_volumeMute = false;
     bool m_volumeMute_Dec = false;
     float m_audioVolume = 1.0f;
-    int m_audioSampleRate = 48000;
-    int m_audioChannels = 2;
-    int m_audioOutputChannels = 2;
-
-    // Temporary buffer for interleaving planar float audio
-    std::vector<float> m_interleavedAudioBuf;
-
-    // Guards all PortAudio stream state; update() (render thread) and
-    // updateAudioOutput() (GUI thread) may otherwise open/close streams concurrently,
-    // which crashes non-thread-safe drivers such as ASIO.
-    std::recursive_mutex m_audioMutex;
+    std::atomic_int m_audioSampleRate = 48000;
+    std::atomic_int m_audioChannels = 2;
 };
 
 #endif // OMTLAYER_H

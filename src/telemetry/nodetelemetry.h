@@ -16,8 +16,10 @@
 
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <memory>
 #include <mutex>
+#include <thread>
 #include <vector>
 
 #include <layers/baselayer.h>
@@ -186,7 +188,9 @@ public:
     void handleNodeStatus(bool connected, int clientIndex);
 
     // Node-side collection, called from postDraw() every frame; self-throttled to the
-    // configured interval and a no-op unless telemetry is enabled on this node.
+    // configured interval and a no-op unless telemetry is enabled on this node. Reading the
+    // players and the counters of the system takes many milliseconds, so that happens on a
+    // thread of its own, and nothing is collected while it is still at the last report.
     // nativeWindows: the node's output windows (HWND on Windows), for the display check.
     void collectAndSend(const std::vector<std::shared_ptr<BaseLayer>> &layers,
                         const std::vector<void *> &nativeWindows = {});
@@ -198,8 +202,8 @@ public:
     // operator can compare master vs nodes in one glance. Called from the GUI thread.
     void setMasterMpv(MpvObject *mpv);
 
-    // Stops the sweep timer and blocks all further SGCT network traffic. Must be called on
-    // the main thread before the render thread tears down SGCT (NetworkManager::destroy()).
+    // Stops the sweep timer and the reports, and blocks all further SGCT network traffic. Must
+    // be called on the main thread before SGCT is torn down (NetworkManager::destroy()).
     void shutdown();
 
     // Master side, GUI thread: measurement over time. While a measurement runs, every
@@ -259,7 +263,7 @@ private:
 
     // Same aggregates from a non-mpv video engine (Vulkan engine): fps is measured as
     // presented frames over the time since the previous sample, drops as a counter delta.
-    // Node side, render thread.
+    // Node side, report thread.
     struct EngineBaseline {
         uint64_t presented = 0;
         uint64_t dropped = 0;
@@ -300,11 +304,23 @@ private:
     std::vector<MeasurementSample> m_measureSamples;
     bool m_measureTruncated = false;         // sample cap reached; stats keep accumulating
 
+    // What the render thread hands to the report thread.
+    struct Report;
+    void reportLoop();
+    void sendReport(const Report &report);
+    std::mutex m_reportMutex;
+    std::condition_variable m_reportCv;
+    std::unique_ptr<Report> m_report;        // to be sent (m_reportMutex)
+    bool m_reportQuit = false;               // m_reportMutex
+    std::atomic_bool m_reportBusy = false;
+    std::thread m_reportThread;
+
+    // nodes: report thread; master: GUI thread
     QHash<void *, DropBaseline> m_baselines; // per mpv_handle cumulative-counter baselines
-    // Per engine layer baselines (render thread only). Rebuilt every collection so that
+    // Per engine layer baselines (report thread only). Rebuilt every collection so that
     // destroyed layers drop out and a reused address starts over.
     EngineBaselines m_engineBaselines;
-    std::unique_ptr<GpuLoadProbe> m_gpuProbe; // nodes: render thread; master: GUI thread
+    std::unique_ptr<GpuLoadProbe> m_gpuProbe; // nodes: report thread; master: GUI thread
     std::unique_ptr<DiskReadProbe> m_diskProbe; // same threads
 
     MpvObject *m_masterMpv = nullptr;        // master-side only (master's own row)

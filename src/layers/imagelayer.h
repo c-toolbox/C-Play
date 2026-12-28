@@ -90,6 +90,10 @@ public:
     ImageLayer(std::string identifier);
     ~ImageLayer();
 
+    bool closesSlowly() const override { return m_thread != nullptr; }
+    // The loader thread ends when the picture it reads is done.
+    void closeSlowParts() override { signalAndDetachThread(true); }
+
     void initialize();
     void update(bool updateRendering = true);
     void updateFrame();

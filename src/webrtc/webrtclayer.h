@@ -96,6 +96,9 @@ public:
     ~WebRTCLayer() override;
 
     void cleanup() override;
+    bool readyToClose() override;
+    bool closesSlowly() const override { return m_decodeThread.joinable() || m_audioDecodeThread.joinable(); }
+    void closeSlowParts() override { joinThreads(); }
     void releaseGraphics() override;
     void initialize() override;
     void update(bool updateRendering = true) override;
@@ -180,6 +183,10 @@ private:
 
     // Main thread only.
     void startSource();
+    // stop() in two steps: ends the source and tells the threads to end (false when stopped
+    // already), then waits for them.
+    bool beginStop();
+    void joinThreads();
     void stopSource();
     void scheduleReconnect();
     /// Posts a keyframe request to the main thread, which owns m_source. Any thread.

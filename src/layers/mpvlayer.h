@@ -196,6 +196,8 @@ public:
     void initializeMpv();
     virtual void initializeGL();
     virtual void cleanup();
+    bool closesSlowly() const override { return m_data.trd || m_data.handle || m_jackInput; }
+    void closeSlowParts() override { MpvLayer::cleanup(); }
     virtual void updateFrame();
     virtual bool ready() const;
     bool hasTexture() const override;
@@ -316,7 +318,14 @@ public:
     bool telemetryActive() const {
         return m_data.handle && m_data.mpvInitialized && !m_data.loadedFile.empty();
     }
-    mpv_handle *telemetryHandle() const { return m_data.handle; }
+    // The player for another thread, which holds the mutex while it uses the handle. The handle
+    // is null once the player has ended.
+    struct PlayerAccess {
+        std::mutex mutex;
+        mpv_handle *handle = nullptr;
+    };
+    // Render thread, while telemetryActive().
+    std::shared_ptr<PlayerAccess> telemetryPlayer();
     // True when this layer plays a live stream (no meaningful sync offset).
     bool telemetryIsStream() const { return m_data.isStream; }
 
@@ -336,7 +345,7 @@ public:
         double nominalFps = 0.0;   // the stream's frame rate
         std::string outputFormat;  // output pixel format (rgba8, rgba16, rgbaf16)
     };
-    // Returns false when mpv renders the video (the default): read telemetryHandle() then.
+    // Returns false when mpv renders the video (the default): read telemetryPlayer() then.
     virtual bool telemetryEngineSample(TelemetryEngineSample &) const { return false; }
 
 protected:
@@ -344,6 +353,7 @@ protected:
     // separate audio file (audio-file=). VulkanVideoLayer uses it for its audio-only mpv.
     virtual std::vector<std::string> loadFileOptions(const std::string &filePath) const;
     double m_loadStart = 0.;
+    std::shared_ptr<PlayerAccess> m_telemetryPlayer;
     // Where the next load of this file continues, once: it was closed while it was shown.
     struct Resume {
         std::string file;

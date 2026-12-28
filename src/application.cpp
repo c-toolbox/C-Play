@@ -14,6 +14,7 @@
 #include "audio/jackaudioinput.h"
 #include "layersrendererqtitem.h"
 #include "mpvobject.h"
+#include "utils/backgroundtasks.h"
 #include "utils/seekpreviewimageprovider.h"
 #include "ndi/ndisendermodel.h"
 #include "playercontroller.h"
@@ -539,6 +540,7 @@ int Application::run() {
     if (!renderThread.isFinished())
         loop.exec();
     const bool renderThreadFinished = renderThread.isFinished();
+    waitForBackgroundTasks();
 
     // Release the last NDI library user (the NDI sender) while the process is still
     // fully alive. Otherwise the NDI runtime is only torn down during process exit
