@@ -574,6 +574,23 @@ std::vector<std::shared_ptr<BaseLayer>> LayersModel::renderOrderShared() const {
     return result;
 }
 
+bool LayersModel::layersForFeed(std::vector<std::shared_ptr<BaseLayer>> &layers, bool renderOrder) {
+    const std::unique_lock<std::recursive_mutex> layersLock(m_layersMutex, std::try_to_lock);
+    if (layersLock.owns_lock()) {
+        m_feedOwnLayers.clear();
+        for (const auto &entry : m_layers)
+            m_feedOwnLayers.push_back(entry.first);
+        const auto order = renderOrderShared();
+        m_feedRenderOrder.assign(order.begin(), order.end());
+    }
+    layers.clear();
+    for (const auto &entry : renderOrder ? m_feedRenderOrder : m_feedOwnLayers) {
+        if (auto layer = entry.lock())
+            layers.push_back(std::move(layer));
+    }
+    return layersLock.owns_lock();
+}
+
 void LayersModel::updateLayerRow(const BaseLayer *layer) {
     if (QThread::currentThread() != thread()) {
         QMetaObject::invokeMethod(this, [this, layer]() { updateLayerRow(layer); }, Qt::QueuedConnection);
@@ -1881,6 +1898,8 @@ void LayersModel::addCopyOfLayer(const std::shared_ptr<BaseLayer> &srcLayer) {
 }
 
 void LayersModel::overwriteLayerProperties(BaseLayer* srcLayer, int dstLayerIdx) {
+    // Not while the render thread works on the layer.
+    std::lock_guard<std::recursive_mutex> workLock(m_layerWorkMutex);
     std::lock_guard<std::recursive_mutex> layersLock(m_layersMutex);
     if (srcLayer == nullptr)
         return;
@@ -3503,83 +3522,92 @@ void LayersModel::decodeTrack(const QJsonObject &o, LayerTimeline &track) const 
 }
 
 bool LayersModel::runRenderOnLayersThatShouldUpdate(bool updateRendering, bool preload, bool outputsOnly) {
+    struct Entry {
+        std::shared_ptr<BaseLayer> layer;
+        int status = 0;
+        bool awaitsGridGuess = false;
+    };
+    // The work is done on a copy, without m_layersMutex: creating, loading or releasing a video
+    // player can take 0.1 s or more, and the GUI thread and the data to the nodes would wait.
+    // The GUI thread can remove a layer meanwhile. The copy keeps it until the next frame.
+    std::vector<Entry> entries;
+    {
+        std::lock_guard<std::recursive_mutex> layersLock(m_layersMutex);
+        resolveEffectTargets();
+        entries.reserve(m_layers.size());
+        for (const auto &entry : m_layers) {
+            if (entry.first)
+                entries.push_back({entry.first, entry.second, m_draggedLayersAwaitingGridGuess.contains(entry.first.get())});
+        }
+    }
+
     bool statusHasUpdated = false;
-    // The GUI thread adds/removes layers here (drag-and-drop), which used to realloc
-    // m_layers underneath this loop: the render thread kept a reference into the freed
-    // QList and crashed. Same for m_draggedLayersAwaitingGridGuess.
-    std::lock_guard<std::recursive_mutex> layersLock(m_layersMutex);
-    resolveEffectTargets();
-    for (int i = 0; i < m_layers.size(); i++) {
-        auto& layer = m_layers[i].first;
-        if (outputsOnly && layer
+    for (const auto &[layer, previousStatus, awaitsGridGuess] : entries) {
+        std::lock_guard<std::recursive_mutex> workLock(m_layerWorkMutex);
+        if (outputsOnly
             && !(layer->shouldUpdate() && (layer->nodeStreamOutputEnabled() || layer->ndiOutputEnabled()))) {
             if (layer->isEnabled() && !layer->shouldUpdate() && layer->shouldRelease() && !preload)
                 layer->releasePlayer();
             continue;
         }
-        if (layer && layer->isEnabled()) {
-            if (layer->shouldUpdate()
-                || (preload && !layer->ready()) 
-                || (layer->shouldPreLoad() && !layer->ready())
-                || ((layer->shouldPreLoad() || preload) && layer->nodeStreamNeedsPreloadFrame())
-                || m_draggedLayersAwaitingGridGuess.contains(layer.get())) {
-                if (!layer->hasInitialized()) {
-                    layer->initialize();
-                }
-                layer->update(layer->shouldUpdate() && updateRendering);
+        if (!layer->isEnabled())
+            continue;
+        if (layer->shouldUpdate()
+            || (preload && !layer->ready())
+            || (layer->shouldPreLoad() && !layer->ready())
+            || ((layer->shouldPreLoad() || preload) && layer->nodeStreamNeedsPreloadFrame())
+            || awaitsGridGuess) {
+            if (!layer->hasInitialized()) {
+                layer->initialize();
             }
-            else if (layer->shouldRelease() && !preload) {
-                layer->releasePlayer();
-            }
-            // A play signal that arrived before this layer finished loading (a slow
-            // stream, yt-dlp resolution, etc.) is fulfilled here: update() above has
-            // driven the load forward, and this is the per-frame place that already
-            // polls ready(), so the deferred start fires as soon as the load lands.
-            layer->fulfillPendingStart();
-            // The spatial audio mapping follows where the layer is shown (moved, animated).
-            layer->updateAudioSpatialSource();
-            if (m_draggedLayersAwaitingGridGuess.contains(layer.get())
-                && layer->ready()
-                && layer->width() > 0
-                && layer->height() > 0) {
-                guessGridModeForDraggedLayer(i, layer.get());
-            }
-            if (layer->ready() && layer->shouldUpdateFrame()) {
-                // Mostly here to handle update on layers in other windows
-                layer->updateFrame();
-            }
-            // Publish the layer as an own NDI source when requested. We are on
-            // the render thread with a current OpenGL context here, which
-            // updateNdiOutput() requires. It is also a no-op, and releases any
-            // previously allocated resources, when the mode is off.
-            layer->updateNdiOutput();
-            // Same for streaming the texture to the nodes.
-            layer->updateNodeStreamOutput(preload);
-            if (m_layers.size() > i && m_layers[i].first->type() != BaseLayer::REST) {
-                int currentStatus = m_layers[i].second;
-                if (layer && layer->type() == BaseLayer::TCP) {
-                    m_layers[i].second = static_cast<TcpLayer *>(layer.get())->triggerStatus();
-                }
-                else if (layer && layer->ready() && layer->alpha() > 0.f) {
-                    m_layers[i].second = 2;
-                }
-                else if (layer && layer->ready()) {
-                    m_layers[i].second = 1;
-                }
-                else {
-                    m_layers[i].second = 0;
-                }
-                if (currentStatus != m_layers[i].second) {
-                    updateLayerRow(layer.get());
-                    statusHasUpdated = true;
-                }
-            }
+            layer->update(layer->shouldUpdate() && updateRendering);
+        }
+        else if (layer->shouldRelease() && !preload) {
+            layer->releasePlayer();
+        }
+        // A play signal that arrived before this layer finished loading (a slow
+        // stream, yt-dlp resolution, etc.) is fulfilled here: update() above has
+        // driven the load forward, and this is the per-frame place that already
+        // polls ready(), so the deferred start fires as soon as the load lands.
+        layer->fulfillPendingStart();
+        // The spatial audio mapping follows where the layer is shown (moved, animated).
+        layer->updateAudioSpatialSource();
+        if (awaitsGridGuess && layer->ready() && layer->width() > 0 && layer->height() > 0) {
+            std::lock_guard<std::recursive_mutex> layersLock(m_layersMutex);
+            if (m_draggedLayersAwaitingGridGuess.contains(layer.get()))
+                guessGridModeForDraggedLayer(layer.get());
+        }
+        if (layer->ready() && layer->shouldUpdateFrame()) {
+            // Mostly here to handle update on layers in other windows
+            layer->updateFrame();
+        }
+        // Publish the layer as an own NDI source when requested. We are on
+        // the render thread with a current OpenGL context here, which
+        // updateNdiOutput() requires. It is also a no-op, and releases any
+        // previously allocated resources, when the mode is off.
+        layer->updateNdiOutput();
+        // Same for streaming the texture to the nodes.
+        layer->updateNodeStreamOutput(preload);
+        if (layer->type() == BaseLayer::REST)
+            continue;
+        int status = 0;
+        if (layer->type() == BaseLayer::TCP)
+            status = static_cast<TcpLayer *>(layer.get())->triggerStatus();
+        else if (layer->ready())
+            status = layer->alpha() > 0.f ? 2 : 1;
+        if (status == previousStatus)
+            continue;
+        std::lock_guard<std::recursive_mutex> layersLock(m_layersMutex);
+        if (const int own = ownIndexOf(layer.get()); own >= 0) {
+            m_layers[own].second = status;
+            updateLayerRow(layer.get());
+            statusHasUpdated = true;
         }
     }
     return statusHasUpdated;
 }
 
-void LayersModel::guessGridModeForDraggedLayer(int layerIdx, BaseLayer *layer) {
+void LayersModel::guessGridModeForDraggedLayer(BaseLayer *layer) {
     m_draggedLayersAwaitingGridGuess.remove(layer);
 
     // A master placeholder (stream received on the nodes only) or a no-signal image has
@@ -3594,7 +3622,6 @@ void LayersModel::guessGridModeForDraggedLayer(int layerIdx, BaseLayer *layer) {
                                                                 layer->gridMode(), taggedStereoMode))
         : layer->gridMode();
 
-    Q_UNUSED(layerIdx)
     if (guessedGridMode != layer->gridMode() || stereoMode != layer->stereoMode()) {
         layer->setStereoMode(stereoMode);
         layer->setGridMode(guessedGridMode);

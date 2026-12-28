@@ -379,10 +379,11 @@ void VideoLayer::releasePlayer() {
         m_releaseUnloadedAt = now;
         return;
     }
-    // Closing the file takes mpv a moment, which the render thread must not wait for. One
+    // Closing the file takes mpv up to 0.6 s, as its video output still waits for the last frames
+    // to be drawn. The render thread must not wait for that, so look again on the next frame. One
     // player at a time, so that releasing many never holds up the picture.
     static std::chrono::steady_clock::time_point lastRelease{};
-    if (now - m_releaseUnloadedAt < 300ms || now - lastRelease < 100ms)
+    if ((!m_data.playerIdle && now - m_releaseUnloadedAt < 3s) || now - lastRelease < 100ms)
         return;
     {
         const std::lock_guard<std::mutex> lock(m_readMutex);
@@ -461,7 +462,7 @@ void VideoLayer::updateFrame() {
 
         mpv_opengl_fbo mpfbo{static_cast<int>(renderTargetFbo), m_data.fboWidth, m_data.fboHeight, GL_RGBA16F};
         int flip_y{1};
-        int block = m_blockForTargetTime;
+        int block = 0; // see mpv::qt::set_frame_timing()
 
         mpv_render_param params[] = {
             {MPV_RENDER_PARAM_OPENGL_FBO, &mpfbo},

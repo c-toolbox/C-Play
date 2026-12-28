@@ -686,6 +686,17 @@ private:
     void applyItem(const PlayListItemData& itemData, bool updateLastPlayedFile);
     void applySection(int index, bool seek);
     mpv_handle *mpv;
+    // The player's values that are read often: by QML bindings, the control API and the event
+    // feed ten times a second. Asking mpv makes the GUI thread wait whenever the player is busy.
+    // Kept up to date by eventHandler() and setProperty(). Any thread, with the mutex.
+    mutable std::mutex m_playerValuesMutex;
+    QVariantHash m_playerValues;
+    // The next position that mpv reports can be from before the seek.
+    bool m_checkNextPosition = false;
+    QVariant playerValue(const QString &name) const;
+    void setPlayerValue(const QString &name, const QVariant &value);
+    void readPlayerValue(const QString &name);
+    void readPlayerValues();
     mpv_render_context *mpv_gl;
     // mpv's per-frame vsync fences, which libmpv never deletes itself (see utils/mpvglsync.h).
     MpvGlSync::FenceTracker m_mpvFences;

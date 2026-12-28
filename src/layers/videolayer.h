@@ -29,7 +29,6 @@ public:
     void cleanup();
     void update(bool updateRendering = true) override;
     void updateFrame();
-    void setBlockForTargetTime(bool block) { m_blockForTargetTime = block; }
     virtual bool ready() const;
     bool holdsPlayer() const override { return m_data.mpvInitializedGL; }
     void releasePlayer() override;
@@ -79,7 +78,6 @@ private:
     bool m_pingPongCreated = false;
     bool m_renderingToPingPong = false; // true => MPV renders to ping-pong FBO, display reads primary; false => vice-versa
     bool m_redrawNeeded = true; // The display buffer lacks the current frame, so render even without a new one
-    bool m_blockForTargetTime = true;
 
     GpuPlayerSlot m_playerSlot;
     std::chrono::steady_clock::time_point m_waitingForSlotSince{};

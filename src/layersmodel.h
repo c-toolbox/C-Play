@@ -183,6 +183,11 @@ public:
     int ownLayerStatus(const BaseLayer *layer) const;
     // Every layer of the slide (own and referenced), top of the render order first.
     std::vector<std::shared_ptr<BaseLayer>> renderOrderShared() const;
+    // Only for the thread that sends the data to the nodes, which must not wait: a slide that is
+    // being loaded or changed holds its lock for as long as that takes. Gives this slide's own
+    // layers, or all of its rows in render order. False when the slide was busy: they are then
+    // the layers of the last call, so ask again on the next frame.
+    bool layersForFeed(std::vector<std::shared_ptr<BaseLayer>> &layers, bool renderOrder);
     // Refreshes the row showing the layer, safe to call from any thread.
     void updateLayerRow(const BaseLayer *layer);
 
@@ -773,7 +778,7 @@ private:
     int introStopAfter(int startMs) const;
     void clearAllAnimStates();
     // Sets the stereo mode a dropped layer's video is tagged with, and guesses its grid mode.
-    void guessGridModeForDraggedLayer(int layerIdx, BaseLayer *layer);
+    void guessGridModeForDraggedLayer(BaseLayer *layer);
 
     Layers m_layers;
     QVector<LayerReference> m_refs;
@@ -799,7 +804,14 @@ private:
     // Without this, m_layers.push_back() reallocating the QList dangles the render
     // thread's reference (use-after-free) and concurrent QSet access corrupts the
     // hash, which is what makes adding several layers at once stall and crash.
+    // Held for short: the render thread works on a copy of the list.
     mutable std::recursive_mutex m_layersMutex;
+    // Held while the render thread updates one of the layers, for a change that must not happen
+    // at the same time. Taken before m_layersMutex when both are needed.
+    std::recursive_mutex m_layerWorkMutex;
+    // See layersForFeed(). Weak: a removed layer is destroyed on the 3D view's render thread.
+    std::vector<std::weak_ptr<BaseLayer>> m_feedOwnLayers;
+    std::vector<std::weak_ptr<BaseLayer>> m_feedRenderOrder;
     LayersTypeModel *m_layerTypeModel;
     BaseLayer::LayerHierarchy m_layerHierachy;
     int m_layersVisibility = 0;

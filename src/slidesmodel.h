@@ -201,7 +201,9 @@ public:
     // All slide layers, each once, bottom of the stack first: layers of slides other than
     // the triggered one in slide order, then the triggered slide's own render order
     // (its own layers and the layers it references from earlier slides) on top.
-    std::vector<std::shared_ptr<BaseLayer>> buildRenderStack(const QList<QSharedPointer<LayersModel>>& slides) const;
+    // With busy, for the thread that sends the data to the nodes: never waits for a slide that is
+    // being loaded or changed (see LayersModel::layersForFeed()), and sets busy if there was one.
+    std::vector<std::shared_ptr<BaseLayer>> buildRenderStack(const QList<QSharedPointer<LayersModel>>& slides, bool* busy = nullptr) const;
     bool tryRenderStack(std::vector<std::shared_ptr<BaseLayer>>& out);
 
     Q_PROPERTY(SlideVisibilityModel *visibilityModel

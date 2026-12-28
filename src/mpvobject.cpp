@@ -36,6 +36,7 @@
 #include "utils/documentvalidation.h"
 #include "utils/fisheyecrop.h"
 #include "utils/logfilewriter.h"
+#include "utils/mainvideoclock.h"
 #include "utils/mediasizeprobe.h"
 #include "utils/nodemediafolder.h"
 #include "utils/pathutils.h"
@@ -83,6 +84,14 @@ static void *get_proc_address_mpv(void *ctx, const char *name) {
     return reinterpret_cast<void *>(glctx->getProcAddress(QByteArray(name)));
 }
 
+// The values MpvObject keeps (see m_playerValues). They must be observed below.
+static const QStringList &keptPlayerValues() {
+    static const QStringList names{QStringLiteral("time-pos"), QStringLiteral("duration"), QStringLiteral("pause"),
+                                   QStringLiteral("volume"), QStringLiteral("mute"), QStringLiteral("speed"),
+                                   QStringLiteral("aid"), QStringLiteral("media-title")};
+    return names;
+}
+
 static void observePlayer(mpv_handle *mpv) {
     mpv_observe_property(mpv, 0, "audio-device-list", MPV_FORMAT_NODE);
     mpv_observe_property(mpv, 0, "media-title", MPV_FORMAT_STRING);
@@ -90,6 +99,8 @@ static void observePlayer(mpv_handle *mpv) {
     mpv_observe_property(mpv, 0, "time-remaining", MPV_FORMAT_DOUBLE);
     mpv_observe_property(mpv, 0, "duration", MPV_FORMAT_DOUBLE);
     mpv_observe_property(mpv, 0, "volume", MPV_FORMAT_INT64);
+    mpv_observe_property(mpv, 0, "mute", MPV_FORMAT_FLAG);
+    mpv_observe_property(mpv, 0, "speed", MPV_FORMAT_DOUBLE);
     mpv_observe_property(mpv, 0, "pause", MPV_FORMAT_FLAG);
     mpv_observe_property(mpv, 0, "chapter", MPV_FORMAT_INT64);
     mpv_observe_property(mpv, 0, "aid", MPV_FORMAT_INT64);
@@ -237,6 +248,7 @@ MpvObject::MpvObject(QQuickItem *parent)
     connect(m_playSectionsModel, &PlaySectionsModel::playingSectionChanged, this, &MpvObject::syncPlayingSection);
 
     mpv_set_option_string(mpv, "vo", "libmpv");
+    mpv::qt::set_frame_timing(mpv);
     mpv_set_option_string(mpv, "jack-name", "cplay-main");
 
     const bool cliLogging = !SyncHelper::instance().configuration.logFile.empty()
@@ -307,6 +319,7 @@ MpvObject::MpvObject(QQuickItem *parent)
     if (!AudioSettings::enableAudioOnMaster()) {
         setProperty(QStringLiteral("mute"), true);
     }
+    readPlayerValues();
     setVolume(AudioSettings::volume());
     enableAudioOnNodes(AudioSettings::enableAudioOnNodes());
 
@@ -325,6 +338,8 @@ MpvObject::MpvObject(QQuickItem *parent)
     if (mpv_initialize(mpv) < 0)
         throw std::runtime_error("could not initialize mpv context");
 
+    readPlayerValues();
+    MainVideoClock::instance().follow(mpv);
     mpv_set_wakeup_callback(mpv, MpvObject::mpvEvents, this);
 
     m_deck->timer.setTimerType(Qt::PreciseTimer);
@@ -468,6 +483,7 @@ MpvObject::~MpvObject() {
     delete m_deck->fbo;
     if (m_deck->handle)
         mpv_terminate_destroy(m_deck->handle);
+    MainVideoClock::instance().follow(nullptr);
     mpv_terminate_destroy(mpv);
     mpv = nullptr;
 
@@ -556,7 +572,7 @@ void MpvObject::setRecentPlaylists(QStringList list) {
 }
 
 QString MpvObject::mediaTitle() {
-    return getProperty(QStringLiteral("media-title")).toString();
+    return playerValue(QStringLiteral("media-title")).toString();
 }
 
 QString MpvObject::separateAudioFile() {
@@ -568,7 +584,7 @@ QString MpvObject::separateAudioFile() {
 }
 
 double MpvObject::position() {
-    return getProperty(QStringLiteral("time-pos")).toDouble();
+    return playerValue(QStringLiteral("time-pos")).toDouble();
 }
 
 void MpvObject::setPosition(double value) {
@@ -576,6 +592,7 @@ void MpvObject::setPosition(double value) {
         v.timePosition = value;
         v.timeDirty = true;
     });
+    MainVideoClock::instance().positionStored();
     m_lastSetPosition = value;
     if (value == position()) {
         return;
@@ -585,15 +602,15 @@ void MpvObject::setPosition(double value) {
 }
 
 double MpvObject::remaining() {
-    return getProperty(QStringLiteral("time-remaining")).toDouble();
+    return std::max(0.0, duration() - position());
 }
 
 double MpvObject::duration() {
-    return getProperty(QStringLiteral("duration")).toDouble();
+    return playerValue(QStringLiteral("duration")).toDouble();
 }
 
 bool MpvObject::pause() {
-    return getProperty(QStringLiteral("pause")).toBool();
+    return playerValue(QStringLiteral("pause")).toBool();
 }
 
 void MpvObject::setPause(bool value) {
@@ -923,7 +940,7 @@ void MpvObject::fadeToHereTick() {
 int MpvObject::volume() {
     if (m_deck->stage == SecondDeck::Fading)
         return m_deck->volume;
-    return getProperty(QStringLiteral("volume")).toInt();
+    return playerValue(QStringLiteral("volume")).toInt();
 }
 
 void MpvObject::setVolume(int value) {
@@ -941,7 +958,7 @@ void MpvObject::setVolume(int value) {
 
 bool MpvObject::mute() {
     if (AudioSettings::enableAudioOnMaster()) {
-        return getProperty(QStringLiteral("mute")).toBool();
+        return playerValue(QStringLiteral("mute")).toBool();
     }
     else if (AudioSettings::enableAudioOnNodes() || SyncHelper::instance().variables.multiVideoEnabled) {
         return SyncHelper::instance().variables.volumeMute;
@@ -981,7 +998,7 @@ void MpvObject::setChapter(int value) {
 }
 
 int MpvObject::audioId() {
-    return getProperty(QStringLiteral("aid")).toInt();
+    return playerValue(QStringLiteral("aid")).toInt();
 }
 
 void MpvObject::setAudioId(int value) {
@@ -1082,7 +1099,7 @@ void MpvObject::setSaturation(int value) {
 }
 
 double MpvObject::speed() {
-    return getProperty(QStringLiteral("speed")).toDouble();
+    return playerValue(QStringLiteral("speed")).toDouble();
 }
 
 void MpvObject::setSpeed(double factor) {
@@ -2016,6 +2033,7 @@ int MpvObject::prepareVideo(int index, int section, double position, int audio) 
         if (!handle)
             return 0;
         mpv_set_option_string(handle, "vo", "libmpv");
+        mpv::qt::set_frame_timing(handle);
         mpv_set_option_string(handle, "jack-name", deck.jackName.c_str());
         // The same logging as the first player, which this one replaces at a Take.
         const bool cliLogging = !sync.configuration.logFile.empty() || !sync.configuration.logLevel.empty();
@@ -2358,6 +2376,8 @@ bool MpvObject::takeVideo(int id, int play) {
         deck.progress = deck.fbo && m_fboReady ? 0.f : 1.f;
         m_fboReady = true;
     }
+    readPlayerValues();
+    MainVideoClock::instance().follow(mpv);
     // Nodes already acknowledged the standby. Publish the entire promotion
     // without starting another load barrier or seeking the prepared decoder.
     const int loadId = NodeLoaderVerifier::instance().beginMainVideoLoad(false);
@@ -2385,6 +2405,7 @@ bool MpvObject::takeVideo(int id, int play) {
         if (v.subtitleText)
             static_cast<TextLayer *>(v.subtitleText)->setText("");
     });
+    MainVideoClock::instance().positionStored();
     m_eofHandled = false;
     m_startTime = deck.data.useListFileStartTime() ? deck.data.listFileStartTime() : -1;
     m_endTime = deck.data.useListFileEndTime() ? deck.data.listFileEndTime() : -1;
@@ -3019,6 +3040,8 @@ void MpvObject::eventHandler() {
             break;
         }
         case MPV_EVENT_FILE_LOADED: {
+            // Its values are reported after this event, but are used right away.
+            readPlayerValues();
             m_eofHandled = false;
             SyncHelper::instance().update([&](auto& v) {
                 if (v.subtitleText) {
@@ -3070,13 +3093,30 @@ void MpvObject::eventHandler() {
         case MPV_EVENT_PROPERTY_CHANGE: {
             mpv_event_property *prop = (mpv_event_property *)event->data;
 
+            // The position is reported with every video frame, and is taken from the event. The
+            // others only change now and then: an event can be older than what was set last, so
+            // ask for the value of now.
+            if (const QString name = QString::fromLatin1(prop->name); name == QStringLiteral("time-pos")) {
+                QVariant value;
+                if (prop->format == MPV_FORMAT_DOUBLE) {
+                    value = *static_cast<double *>(prop->data);
+                    if (std::exchange(m_checkNextPosition, false)) {
+                        if (const QVariant current = getProperty(name); !mpv::qt::is_error(current))
+                            value = current;
+                    }
+                }
+                setPlayerValue(name, value);
+            } else if (keptPlayerValues().contains(name)) {
+                readPlayerValue(name);
+            }
+
             if (strcmp(prop->name, "audio-device-list") == 0) {
                 if (prop->format == MPV_FORMAT_NODE) {
                     updateAudioDeviceList();
                 }
             } else if (strcmp(prop->name, "time-pos") == 0) {
                 if (prop->format == MPV_FORMAT_DOUBLE) {
-                    double latestPosition = *reinterpret_cast<double *>(prop->data);
+                    const double latestPosition = position();
                     const bool paused = pause();
                     SyncHelper::instance().update([&](auto& v) {
                         v.timePosition = latestPosition;
@@ -3085,6 +3125,7 @@ void MpvObject::eventHandler() {
                         if (v.paused)
                             v.timeDirty = true;
                     });
+                    MainVideoClock::instance().positionStored();
                     sectionPositionCheck(latestPosition);
                     Q_EMIT positionChanged();
                 }
@@ -3734,10 +3775,33 @@ QString MpvObject::getReadableExternalConfiguration(const QString &folder) {
 
 int MpvObject::setProperty(const QString &name, const QVariant &value, bool debug) {
     auto result = mpv::qt::set_property(mpv, name, value, debug);
+    if (keptPlayerValues().contains(name)) {
+        readPlayerValue(name);
+        m_checkNextPosition |= name == QStringLiteral("time-pos");
+    }
     if (debug) {
         DEBUG << mpv::qt::get_error(result);
     }
     return result;
+}
+
+QVariant MpvObject::playerValue(const QString &name) const {
+    const std::lock_guard<std::mutex> lock(m_playerValuesMutex);
+    return m_playerValues.value(name);
+}
+
+void MpvObject::setPlayerValue(const QString &name, const QVariant &value) {
+    const std::lock_guard<std::mutex> lock(m_playerValuesMutex);
+    m_playerValues.insert(name, value);
+}
+
+void MpvObject::readPlayerValue(const QString &name) {
+    setPlayerValue(name, getProperty(name));
+}
+
+void MpvObject::readPlayerValues() {
+    for (const QString &name : keptPlayerValues())
+        readPlayerValue(name);
 }
 
 QVariant MpvObject::getProperty(const QString &name, bool debug) {
@@ -3990,8 +4054,7 @@ void MpvRenderer::render() {
     mpfbo.h = renderTarget->height();
     mpfbo.internal_format = 0;
 
-    // During a dissolve the mix clock drives redraws, including between video frames.
-    int block = view->obj->m_deck->progress >= 1.f;
+    int block = 0; // see mpv::qt::set_frame_timing()
     mpv_render_param params[] = {
         {MPV_RENDER_PARAM_OPENGL_FBO, &mpfbo},
         {MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, &block},

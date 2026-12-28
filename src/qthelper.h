@@ -334,6 +334,14 @@ static inline void command_async(mpv_handle *ctx, const QVariant &args) {
  * @param loggingOn if true, log the loaded configuration options (only enabled via command line)
  * @return false or true for success
  */
+// Hands over each video frame when it is due, not 50 ms before (mpv's default). C-Play draws at the
+// rate of the display and shows the frame mpv has at that moment, without waiting for its time
+// (MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME): that wait held up everything else that is drawn.
+// Set before the configuration files are loaded, which can choose another value.
+static inline void set_frame_timing(mpv_handle *ctx) {
+    mpv_set_option_string(ctx, "video-timing-offset", "0");
+}
+
 static inline bool load_configurations(mpv_handle *ctx, QString filepath, bool loggingOn = false) {
     QFile mpvConfFile(filepath);
 

@@ -835,14 +835,26 @@ bool SlidesModel::trySnapshotSlides(QList<QSharedPointer<LayersModel>>& out, boo
     return true;
 }
 
-std::vector<std::shared_ptr<BaseLayer>> SlidesModel::buildRenderStack(const QList<QSharedPointer<LayersModel>>& slides) const {
+std::vector<std::shared_ptr<BaseLayer>> SlidesModel::buildRenderStack(const QList<QSharedPointer<LayersModel>>& slides, bool* busy) const {
     std::vector<std::shared_ptr<BaseLayer>> stack;
     const int t = m_triggeredSlideIdx;
+    const auto layersOf = [busy](LayersModel& slide, bool renderOrder) {
+        std::vector<std::shared_ptr<BaseLayer>> layers;
+        if (busy) {
+            *busy |= !slide.layersForFeed(layers, renderOrder);
+        } else if (renderOrder) {
+            layers = slide.renderOrderShared();
+        } else {
+            for (const auto& entry : slide.getLayers())
+                layers.push_back(entry.first);
+        }
+        return layers;
+    };
 
     std::vector<std::shared_ptr<BaseLayer>> top;
     QSet<const BaseLayer*> inTop;
     if (t >= 0 && t < slides.size() && slides[t]) {
-        top = slides[t]->renderOrderShared();
+        top = layersOf(*slides[t], true);
         for (const auto& l : top)
             inTop.insert(l.get());
     }
@@ -851,10 +863,10 @@ std::vector<std::shared_ptr<BaseLayer>> SlidesModel::buildRenderStack(const QLis
     for (int s = 0; s < slides.size(); ++s) {
         if (!slides[s] || s == t)
             continue;
-        const Layers owned = slides[s]->getLayers();
-        for (int l = static_cast<int>(owned.size()) - 1; l >= 0; --l) {
-            if (owned[l].first && !inTop.contains(owned[l].first.get()))
-                stack.push_back(owned[l].first);
+        const auto owned = layersOf(*slides[s], false);
+        for (auto it = owned.rbegin(); it != owned.rend(); ++it) {
+            if (*it && !inTop.contains(it->get()))
+                stack.push_back(*it);
         }
     }
     for (auto it = top.rbegin(); it != top.rend(); ++it) {

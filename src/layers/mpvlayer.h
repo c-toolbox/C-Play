@@ -128,11 +128,18 @@ public:
         double loopTimeA_Dec = 0.0;
         double loopTimeB = 0.0;
         double loopTimeB_Dec = 0.0;
-        double mediaDuration = 0.0;
-        // What the player is doing, as reported to the mpv event thread. For the render thread,
-        // which must not ask mpv every frame: mpv can be waiting for it to draw (e.g. when the
-        // media loops), and both then stand still until mpv gives up after 0.2 s.
+        // What the player is doing, as reported to the mpv event thread. For every other thread,
+        // which must not ask mpv every frame: mpv can be waiting for the render thread to draw
+        // (e.g. when the media loops), and both then stand still until mpv gives up after 0.2 s.
+        std::atomic<double> mediaDuration = 0.0;
         std::atomic<double> playerPosition = 0.;
+        std::atomic<std::chrono::steady_clock::time_point> playerPositionAt{};
+        std::atomic_bool playerHasPosition = false;
+        // The position now. mpv reports it with each frame of a video, but only about 15 times a
+        // second without one, so the time since is added for those.
+        double currentPosition() const;
+        // mpv has closed the last file, and its video output with it.
+        std::atomic_bool playerIdle = false;
         std::atomic<double> playerSpeed = 1.;
         std::atomic<double> playerFps = 0.;
         std::atomic_bool playerSeeking = true;

@@ -73,6 +73,7 @@
 #include <telemetry/nodeshutdowncoordinator.h>
 #include <telemetry/preshowcheck.h>
 #include <utils/logfilewriter.h>
+#include <utils/mainvideoclock.h>
 #include <utils/nodeidentityconfig.h>
 #include <utils/nodemediafolder.h>
 #include <utils/noderejoin.h>
@@ -417,20 +418,20 @@ static BaseLayer::FisheyeCrop mainVideoFisheyeCrop() {
 // reversed (it follows the render order of the triggered slide, see
 // SlidesModel::buildRenderStack), then master BACK layers.
 static std::vector<std::shared_ptr<BaseLayer>> layersForNodes(const QList<QSharedPointer<LayersModel>>& slides,
-                                                               LayersModel* masterSlide) {
+                                                               LayersModel* masterSlide, bool& busy) {
     std::vector<std::shared_ptr<BaseLayer>> layers;
     std::vector<std::shared_ptr<BaseLayer>> masterBackLayers;
     if (masterSlide) {
-        int numLayers = masterSlide->numberOfLayers();
-        for (int l = 0; l < numLayers; l++) {
-            std::shared_ptr<BaseLayer> masterLayer = masterSlide->layerShared(l);
+        std::vector<std::shared_ptr<BaseLayer>> masterLayers;
+        busy |= !masterSlide->layersForFeed(masterLayers, false);
+        for (const auto& masterLayer : masterLayers) {
             if (masterLayer && masterLayer->hierarchy() == BaseLayer::LayerHierarchy::FRONT)
                 layers.push_back(masterLayer);
             else
                 masterBackLayers.push_back(masterLayer);
         }
     }
-    std::vector<std::shared_ptr<BaseLayer>> slideStack = Application::instance().slidesModel()->buildRenderStack(slides);
+    std::vector<std::shared_ptr<BaseLayer>> slideStack = Application::instance().slidesModel()->buildRenderStack(slides, &busy);
     layers.insert(layers.end(), slideStack.rbegin(), slideStack.rend());
     layers.insert(layers.end(), masterBackLayers.begin(), masterBackLayers.end());
     std::erase_if(layers, [](const auto& layer) { return !layer || !layer->syncToNodes(); });
@@ -515,7 +516,7 @@ static std::vector<std::byte> encode() {
         cplay::sync::writeVideoMix(data, mix);
 
         // Always sync time-related variables
-        serializeObject(data, SyncHelper::instance().variables.timePosition);
+        serializeObject(data, MainVideoClock::instance().positionToSend(SyncHelper::instance().variables.timePosition));
         serializeObject(data, SyncHelper::instance().variables.timeDirty);
         SyncHelper::instance().variables.timeDirty = false;
         serializeObject(data, SyncHelper::instance().variables.seekId);
@@ -776,7 +777,12 @@ static std::vector<std::byte> encode() {
 
             // Freeze membership before writing the count. Rechecking syncToNodes()
             // in the encode loop could send a different number of packets.
-            std::vector<std::shared_ptr<BaseLayer>> layersToSync = layersForNodes(slidesSnapshot, masterSlidePtr);
+            // A slide that is being loaded or changed right now is sent as it was, instead of
+            // letting all nodes wait for it. Its new list follows as soon as it is free.
+            static bool layersWereBusy = false;
+            bool busy = false;
+            std::vector<std::shared_ptr<BaseLayer>> layersToSync = layersForNodes(slidesSnapshot, masterSlidePtr, busy);
+            needLayerSync |= std::exchange(layersWereBusy, busy);
             const bool resend = std::exchange(resendLayers, false);
             needLayerSync |= resend;
             for (const auto& layer : layersToSync)
@@ -810,7 +816,8 @@ static std::vector<std::byte> encode() {
         // Without the layer packets, a layer whose audio is relayed to the nodes is silent here.
         QList<QSharedPointer<LayersModel>> slidesSnapshot;
         if (Application::instance().slidesModel()->trySnapshotSlides(slidesSnapshot, nullptr)) {
-            for (const auto& layer : layersForNodes(slidesSnapshot, Application::instance().slidesModel()->masterSlide()))
+            bool busy = false;
+            for (const auto& layer : layersForNodes(slidesSnapshot, Application::instance().slidesModel()->masterSlide(), busy))
                 layer->monitorNodeStreamAudio();
         }
     }
@@ -2221,14 +2228,8 @@ static void postSyncPreDraw() {
     }
 
     // Update/render the frame from MPV pipeline
-    // SGCT paces the dissolve. Waiting for each decoder's presentation time
-    // in sequence would delay the whole frame by up to two video periods.
-    // A prepared cue is paused and never waits, so until its dissolve starts
-    // the live video keeps its normal frame timing.
-    mainVideoLayer->setBlockForTargetTime(!dissolving);
     mainVideoLayer->updateFrame();
     if (preparedVideoId || dissolving) {
-        secondVideoLayer->setBlockForTargetTime(false);
         secondVideoLayer->updateFrame();
         if (preparedVideoId && NodeLoaderVerifier::isReady()) {
             using Progress = MpvLayer::LoadProgress;
