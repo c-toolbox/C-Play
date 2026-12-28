@@ -43,13 +43,10 @@ public:
 
     Q_INVOKABLE void initializeWithControlWindow(QQuickWindow *win, SlidesModel* slides);
 
-    Q_INVOKABLE void cleanup();
-
 Q_SIGNALS:
     void slidesModelChanged();
 
 private:
-    Q_INVOKABLE void handleWindowChanged(QQuickWindow *win);
     void releaseResources() override;
 
     QQuickWindow* m_parentWindow = nullptr;

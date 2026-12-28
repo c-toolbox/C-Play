@@ -31,14 +31,13 @@ MultiVideoLayer::~MultiVideoLayer() = default;
 // ─── Master-side API ─────────────────────────────────────────────────────────
 
 void MultiVideoLayer::setCompositionJson(const std::string& json) {
-    if (m_compositionJson != json) {
-        m_compositionJson = json;
+    if (m_compositionJson.change(json)) {
         m_compositionNeedsMasterApply = true;
         setNeedSync(); // triggers a full sync to nodes
     }
 }
 
-const std::string& MultiVideoLayer::compositionJson() const {
+std::string MultiVideoLayer::compositionJson() const {
     return m_compositionJson;
 }
 
@@ -169,7 +168,7 @@ bool MultiVideoLayer::hasSubLayers() const {
     return m_handler && m_handler->hasSubLayers();
 }
 
-std::vector<std::shared_ptr<BaseLayer>>& MultiVideoLayer::getSubLayers() const {
+std::vector<std::shared_ptr<BaseLayer>> MultiVideoLayer::getSubLayers() const {
     return m_handler->subLayers();
 }
 
@@ -381,14 +380,13 @@ bool MultiVideoLayer::ready() const {
 
 void MultiVideoLayer::encodeTypeCore(std::vector<std::byte>& data) {
     // Serialize the composition JSON string so nodes can rebuild sub-players.
-    sgct::serializeObject(data, m_compositionJson);
+    sgct::serializeObject(data, m_compositionJson.get());
 }
 
 void MultiVideoLayer::decodeTypeCore(const std::vector<std::byte>& data, unsigned int& pos) {
     std::string newJson;
     sgct::deserializeObject(data, pos, newJson);
-    if (newJson != m_compositionJson) {
-        m_compositionJson = newJson;
+    if (m_compositionJson.change(newJson)) {
         m_compositionNeedsMasterApply = true;
         // Request sub-player rebuild on the next updateFrame() call
         if (!m_compositionJson.empty()) {

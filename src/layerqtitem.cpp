@@ -59,7 +59,6 @@
 #include <QOpenGLContext>
 #include <QOpenGLFunctions_4_5_Core>
 #include <QOpenGLVersionFunctionsFactory>
-#include <QQuickGraphicsDevice>
 #include <QTimer>
 #include <QAction>
 #include <QCoreApplication>
@@ -2158,7 +2157,7 @@ QStringList LayerQtItem::layerSubLayerNames() const {
             names.append(QString::fromStdString(m_layer->textureDuplicateName(i)));
     } else if (mode == 1 && m_layer->hasSubLayers()) {
         // QR/ImPres mode: use actual sublayer names
-        auto& subLayers = m_layer->getSubLayers();
+        const auto subLayers = m_layer->getSubLayers();
         for (const auto& sub : subLayers) {
             if (sub) {
                 names.append(QString::fromStdString(sub->title()));
@@ -2274,7 +2273,7 @@ QRectF LayerQtItem::layerSelectedSubLayerRoi() const {
     } else if (mode == 1 && m_layer->hasSubLayers()) {
         // QR mode: read ROI from the actual sublayer
         int subIdx = m_selectedSubLayer - 1;
-        auto& subs = m_layer->getSubLayers();
+        const auto subs = m_layer->getSubLayers();
         if (subIdx >= 0 && subIdx < static_cast<int>(subs.size())) {
             auto& sub = subs[subIdx];
             if (sub && sub->roiEnabled()) {
@@ -2290,7 +2289,7 @@ BaseLayer* LayerQtItem::selectedSubLayerPtr() const {
     if (!m_layer || m_selectedSubLayer <= 0 || !m_layer->hasSubLayers())
         return nullptr;
     int subIdx = m_selectedSubLayer - 1;
-    auto& subs = m_layer->getSubLayers();
+    const auto subs = m_layer->getSubLayers();
     if (subIdx >= 0 && subIdx < static_cast<int>(subs.size()))
         return subs[subIdx].get();
     return nullptr;
@@ -3221,13 +3220,6 @@ void LayerQtOpenGLObject::init() {
         QOpenGLContext* ctx = QOpenGLContext::currentContext();
         if (!ctx)
             return;
-
-        // Point the private window at the same OpenGL context that is current on
-        // the parent window's render thread. This guarantees that any GL objects
-        // (textures, FBOs) created inside update() share the same namespace as
-        // LayerQtOpenGLObject and LayersRendererQtOpenGLObject, which are also
-        // driven by beforeRendering of the same parent window.
-        m_window->setGraphicsDevice(QQuickGraphicsDevice::fromOpenGLContext(ctx));
 
         initializeOpenGLFunctions();
 

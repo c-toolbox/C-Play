@@ -2430,7 +2430,7 @@ int LayersModel::decodeLayerFromJSON(const QJsonObject &o, const QStringList &fo
             if (o.contains(QStringLiteral("divisionSubLayers")) && (divisionMode == 2 || divisionMode == 3)) {
                 if (!m_layers[idx].first->getSubLayers().empty()) {
                     QJsonArray subArray = o.value(QStringLiteral("divisionSubLayers")).toArray();
-                    auto& subs = m_layers[idx].first->getSubLayers();
+                    const auto subs = m_layers[idx].first->getSubLayers();
                     for (int si = 0; si < subArray.size() && si < static_cast<int>(subs.size()); ++si) {
                         QJsonObject subObj = subArray[si].toObject();
                         auto& sub = subs[si];
@@ -2984,7 +2984,7 @@ QJsonObject LayersModel::encodeLayerToJSON(const std::shared_ptr<BaseLayer> &lay
         // Not hasSubLayers(): that is false while a placeholder or no-signal image shows.
         if ((layer->textureDivisionMode() == 2 || layer->textureDivisionMode() == 3) && !layer->getSubLayers().empty()) {
             QJsonArray subLayersArray;
-            auto& subs = layer->getSubLayers();
+            const auto subs = layer->getSubLayers();
             for (int si = 0; si < static_cast<int>(subs.size()); ++si) {
                 auto& sub = subs[si];
                 if (!sub) continue;
@@ -3518,6 +3518,25 @@ void LayersModel::decodeTrack(const QJsonObject &o, LayerTimeline &track) const 
         e.start.horizontal = static_cast<float>(st.value(QStringLiteral("horizontal")).toDouble(0.0));
         e.start.vertical   = static_cast<float>(st.value(QStringLiteral("vertical")).toDouble(0.0));
         track.effects.append(e);
+    }
+}
+
+void LayersModel::releaseLayerGraphics() {
+    std::vector<std::shared_ptr<BaseLayer>> layers;
+    {
+        std::lock_guard<std::recursive_mutex> layersLock(m_layersMutex);
+        for (const auto &entry : m_layers) {
+            if (entry.first)
+                layers.push_back(entry.first);
+        }
+    }
+    std::lock_guard<std::recursive_mutex> workLock(m_layerWorkMutex);
+    for (const auto &layer : layers) {
+        layer->releaseGraphics();
+        for (const auto &sub : layer->getSubLayers()) {
+            if (sub)
+                sub->releaseGraphics();
+        }
     }
 }
 
@@ -5445,7 +5464,7 @@ BaseLayer *LayersModel::layerFadeTarget(const LayerFade &fade, int &row) const {
         return layer;
     if (!layer->hasSubLayers())
         return nullptr;
-    auto &subLayers = layer->getSubLayers();
+    const auto subLayers = layer->getSubLayers();
     if (fade.subLayerIdx >= static_cast<int>(subLayers.size()))
         return nullptr;
     return subLayers[fade.subLayerIdx].get();

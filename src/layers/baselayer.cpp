@@ -1148,11 +1148,10 @@ bool BaseLayer::hasSubLayers() const {
     return m_subdivision->hasSubLayers();
 }
 
-std::vector<std::shared_ptr<BaseLayer>>& BaseLayer::getSubLayers() const {
+std::vector<std::shared_ptr<BaseLayer>> BaseLayer::getSubLayers() const {
     if (m_subdivision)
         return m_subdivision->subLayers();
-    static std::vector<std::shared_ptr<BaseLayer>> empty;
-    return empty;
+    return {};
 }
 
 void BaseLayer::encodeBaseCore(std::vector<std::byte>& data, bool includePath) const {
@@ -1192,10 +1191,13 @@ void BaseLayer::encodeBaseAlways(std::vector<std::byte>& data) const {
     sgct::serializeObject(data, static_cast<uint8_t>(m_loading.load()));
     sgct::serializeObject(data, renderData.alpha);
 
-    sgct::serializeObject(data, m_animActive);
-    if (m_animActive) {
+    std::unique_lock lock(m_valuesMutex);
+    const bool animActive = m_animActive;
+    const cplay::anim::LayerAnimState a = m_animState;
+    lock.unlock();
+    sgct::serializeObject(data, animActive);
+    if (animActive) {
         // Only the parts of the state in use are sent; the others keep their defaults.
-        const auto &a = m_animState;
         const uint8_t parts = (a.hasTransform() ? AnimTransform : 0) | (a.hasMask() ? AnimMask : 0)
                             | (a.hasParticles() ? AnimParticles : 0);
         sgct::serializeObject(data, parts);
@@ -1279,56 +1281,58 @@ void BaseLayer::decodeBaseAlways(const std::vector<std::byte>& data, unsigned in
 }
 
 void BaseLayer::encodeBaseProperties(std::vector<std::byte>& data) const {
+    // One copy: the values decide what follows them in the data.
+    const Placement p = placement();
+    const cplay::anim::PostEffects fx = postEffects();
     sgct::serializeObject(data, m_visibilityMaximum);
-    sgct::serializeObject(data, renderData.gridMode);
+    sgct::serializeObject(data, p.gridMode);
     sgct::serializeObject(data, renderData.stereoMode);
     sgct::serializeObject(data, renderData.eyeMode);
 
-    sgct::serializeObject(data, renderData.roiEnabled);
-    if (renderData.roiEnabled) {
-        sgct::serializeObject(data, renderData.roi.x);
-        sgct::serializeObject(data, renderData.roi.y);
-        sgct::serializeObject(data, renderData.roi.z);
-        sgct::serializeObject(data, renderData.roi.w);
+    sgct::serializeObject(data, p.roiEnabled);
+    if (p.roiEnabled) {
+        sgct::serializeObject(data, p.roi.x);
+        sgct::serializeObject(data, p.roi.y);
+        sgct::serializeObject(data, p.roi.z);
+        sgct::serializeObject(data, p.roi.w);
     }
 
-    if (renderData.gridMode == BaseLayer::GridMode::Plane) {
-        sgct::serializeObject(data, planeData.azimuth);
-        sgct::serializeObject(data, planeData.elevation);
-        sgct::serializeObject(data, planeData.roll);
-        sgct::serializeObject(data, planeData.distance);
-        sgct::serializeObject(data, planeData.circular);
-        sgct::serializeObject(data, planeData.centreDegrees);
-        sgct::serializeObject(data, planeData.widthDegrees);
-        sgct::serializeObject(data, planeData.horizontal);
-        sgct::serializeObject(data, planeData.vertical);
-        sgct::serializeObject(data, planeData.specifiedSize.x);
-        sgct::serializeObject(data, planeData.specifiedSize.y);
-        sgct::serializeObject(data, planeData.aspectRatioConsideration);
+    if (p.gridMode == BaseLayer::GridMode::Plane) {
+        sgct::serializeObject(data, p.azimuth);
+        sgct::serializeObject(data, p.elevation);
+        sgct::serializeObject(data, p.roll);
+        sgct::serializeObject(data, p.distance);
+        sgct::serializeObject(data, p.circular);
+        sgct::serializeObject(data, p.centreDegrees);
+        sgct::serializeObject(data, p.widthDegrees);
+        sgct::serializeObject(data, p.horizontal);
+        sgct::serializeObject(data, p.vertical);
+        sgct::serializeObject(data, p.size.x);
+        sgct::serializeObject(data, p.size.y);
+        sgct::serializeObject(data, p.aspectRatioConsideration);
     }
     else {
-        sgct::serializeObject(data, renderData.rotate.x);
-        sgct::serializeObject(data, renderData.rotate.y);
-        sgct::serializeObject(data, renderData.rotate.z);
-        sgct::serializeObject(data, m_fisheyeCrop.enabled);
-        if (m_fisheyeCrop.enabled) {
-            sgct::serializeObject(data, m_fisheyeCrop.fov);
+        sgct::serializeObject(data, p.rotate.x);
+        sgct::serializeObject(data, p.rotate.y);
+        sgct::serializeObject(data, p.rotate.z);
+        sgct::serializeObject(data, p.fisheyeCrop.enabled);
+        if (p.fisheyeCrop.enabled) {
+            sgct::serializeObject(data, p.fisheyeCrop.fov);
             for (int i = 0; i < 3; ++i)
-                sgct::serializeObject(data, m_fisheyeCrop.orientation[i]);
+                sgct::serializeObject(data, p.fisheyeCrop.orientation[i]);
             for (int i = 0; i < 4; ++i)
-                sgct::serializeObject(data, m_fisheyeCrop.crop[i]);
+                sgct::serializeObject(data, p.fisheyeCrop.crop[i]);
         }
     }
 
     sgct::serializeObject(data, m_audioMappingEnabled.load());
     sgct::serializeObject(data, m_spatialAudioEnabled.load());
 
-    const auto &fx = m_postEffects;
     sgct::serializeObject(data, fx.enabled);
     if (fx.enabled != 0) {
-        for (const glm::vec4 &p : fx.packParams()) {
+        for (const glm::vec4 &param : fx.packParams()) {
             for (int i = 0; i < 4; ++i)
-                sgct::serializeObject(data, p[i]);
+                sgct::serializeObject(data, param[i]);
         }
     }
 }
@@ -1545,7 +1549,7 @@ std::string BaseLayer::title() const {
 }
 
 void BaseLayer::setTitle(std::string t) {
-    m_title = t;
+    m_title = std::move(t);
 }
 
 std::string BaseLayer::filepath() const {
@@ -2123,7 +2127,10 @@ const glm::vec3 &BaseLayer::rotate() const {
 }
 
 void BaseLayer::setRotate(const glm::vec3 &r) {
-    renderData.rotate = r;
+    {
+        const std::lock_guard<std::mutex> lock(m_valuesMutex);
+        renderData.rotate = r;
+    }
     setNeedSync();
 }
 
@@ -2132,7 +2139,10 @@ const glm::vec3 &BaseLayer::translate() const {
 }
 
 void BaseLayer::setTranslate(const glm::vec3 &t) {
-    renderData.translate = t;
+    {
+        const std::lock_guard<std::mutex> lock(m_valuesMutex);
+        renderData.translate = t;
+    }
     setNeedSync();
 }
 
@@ -2150,16 +2160,15 @@ const glm::vec4 &BaseLayer::roi() const {
 }
 
 void BaseLayer::setRoi(const glm::vec4 &r) {
-    renderData.roi = r;
+    {
+        const std::lock_guard<std::mutex> lock(m_valuesMutex);
+        renderData.roi = r;
+    }
     setNeedSync();
 }
 
 void BaseLayer::setRoi(float x, float y, float width, float height) {
-    renderData.roi.x = x;
-    renderData.roi.y = y;
-    renderData.roi.z = width;
-    renderData.roi.w = height;
-    setNeedSync();
+    setRoi(glm::vec4(x, y, width, height));
 }
 
 bool BaseLayer::autoAspectRoiEnabled(bool master) {
@@ -2205,19 +2214,24 @@ glm::vec4 BaseLayer::aspectCorrectedRoi(const glm::vec4 &roi, int width, int hei
     return r;
 }
 
-const BaseLayer::FisheyeCrop &BaseLayer::fisheyeCrop() const {
+BaseLayer::FisheyeCrop BaseLayer::fisheyeCrop() const {
+    const std::lock_guard<std::mutex> lock(m_valuesMutex);
     return m_fisheyeCrop;
 }
 
 void BaseLayer::setFisheyeCrop(const FisheyeCrop &c) {
-    if (c.enabled == m_fisheyeCrop.enabled && c.fov == m_fisheyeCrop.fov
-        && c.orientation == m_fisheyeCrop.orientation && c.crop == m_fisheyeCrop.crop)
-        return;
-    m_fisheyeCrop = c;
+    {
+        const std::lock_guard<std::mutex> lock(m_valuesMutex);
+        if (c.enabled == m_fisheyeCrop.enabled && c.fov == m_fisheyeCrop.fov
+            && c.orientation == m_fisheyeCrop.orientation && c.crop == m_fisheyeCrop.crop)
+            return;
+        m_fisheyeCrop = c;
+    }
     setNeedSync();
 }
 
 BaseLayer::Placement BaseLayer::placement() const {
+    const std::lock_guard<std::mutex> lock(m_valuesMutex);
     Placement p;
     p.gridMode = renderData.gridMode;
     p.rotate = renderData.rotate;
@@ -2240,21 +2254,24 @@ BaseLayer::Placement BaseLayer::placement() const {
 }
 
 void BaseLayer::setPlacement(const Placement &p) {
-    renderData.rotate = p.rotate;
-    renderData.roiEnabled = p.roiEnabled;
-    renderData.roi = p.roi;
-    m_fisheyeCrop = p.fisheyeCrop;
-    planeData.azimuth = p.azimuth;
-    planeData.elevation = p.elevation;
-    planeData.roll = p.roll;
-    planeData.distance = p.distance;
-    planeData.horizontal = p.horizontal;
-    planeData.vertical = p.vertical;
-    planeData.circular = p.circular;
-    planeData.circularModeInitialized = p.circularModeInitialized;
-    planeData.centreDegrees = p.centreDegrees;
-    planeData.widthDegrees = p.widthDegrees;
-    renderData.gridMode = p.gridMode;
+    {
+        const std::lock_guard<std::mutex> lock(m_valuesMutex);
+        renderData.rotate = p.rotate;
+        renderData.roiEnabled = p.roiEnabled;
+        renderData.roi = p.roi;
+        m_fisheyeCrop = p.fisheyeCrop;
+        planeData.azimuth = p.azimuth;
+        planeData.elevation = p.elevation;
+        planeData.roll = p.roll;
+        planeData.distance = p.distance;
+        planeData.horizontal = p.horizontal;
+        planeData.vertical = p.vertical;
+        planeData.circular = p.circular;
+        planeData.circularModeInitialized = p.circularModeInitialized;
+        planeData.centreDegrees = p.centreDegrees;
+        planeData.widthDegrees = p.widthDegrees;
+        renderData.gridMode = p.gridMode;
+    }
     setPlaneSize(p.size, p.aspectRatioConsideration); // also requests the sync
 }
 
@@ -2263,7 +2280,7 @@ bool BaseLayer::fisheyeCropActive() const {
 }
 
 glm::mat4 BaseLayer::fisheyeCropRotation() const {
-    return fisheyeCropRotation(m_fisheyeCrop);
+    return fisheyeCropRotation(fisheyeCrop());
 }
 
 glm::mat4 BaseLayer::fisheyeCropRotation(const FisheyeCrop &c) {
@@ -2279,7 +2296,7 @@ glm::mat4 BaseLayer::fisheyeCropRotation(const FisheyeCrop &c) {
 }
 
 glm::vec4 BaseLayer::fisheyeCropRoi() const {
-    return fisheyeCropRoi(m_fisheyeCrop, renderFlipY());
+    return fisheyeCropRoi(fisheyeCrop(), renderFlipY());
 }
 
 glm::vec4 BaseLayer::fisheyeCropRoi(const FisheyeCrop &c, bool flipY) {
@@ -2301,7 +2318,12 @@ glm::vec4 BaseLayer::fisheyeCropRoi(const FisheyeCrop &c, bool flipY) {
 glm::vec4 BaseLayer::renderRoi() const {
     if (fisheyeCropActive())
         return fisheyeCropRoi();
-    const glm::vec4 roi = renderData.roiEnabled ? renderData.roi : glm::vec4(0.f, 0.f, 1.f, 1.f);
+    glm::vec4 roi(0.f, 0.f, 1.f, 1.f);
+    {
+        const std::lock_guard<std::mutex> lock(m_valuesMutex);
+        if (renderData.roiEnabled)
+            roi = renderData.roi;
+    }
     if (!autoAspectRoiEnabled(isMaster()))
         return roi;
     return aspectCorrectedRoi(roi, width(), height(), gridMode(), renderStereoMode());
@@ -2468,8 +2490,11 @@ void BaseLayer::setPlaneAspectRatio(uint8_t parc) {
 }
 
 void BaseLayer::setPlaneSize(glm::vec2 pS, uint8_t parc) {
-    planeData.specifiedSize = pS;
-    planeData.aspectRatioConsideration = parc;
+    {
+        const std::lock_guard<std::mutex> lock(m_valuesMutex);
+        planeData.specifiedSize = pS;
+        planeData.aspectRatioConsideration = parc;
+    }
     if (!isMaster() && gridMode() == GridMode::Plane) {
         updatePlane();
     }
@@ -2484,7 +2509,8 @@ void BaseLayer::drawPlane() const {
     }
 }
 
-const cplay::anim::LayerAnimState &BaseLayer::animState() const {
+cplay::anim::LayerAnimState BaseLayer::animState() const {
+    const std::lock_guard<std::mutex> lock(m_valuesMutex);
     return m_animState;
 }
 
@@ -2493,8 +2519,11 @@ bool BaseLayer::animActive() const {
 }
 
 void BaseLayer::setAnimState(const cplay::anim::LayerAnimState &state) {
-    m_animState = state;
-    m_animActive = !state.isIdentity();
+    {
+        const std::lock_guard<std::mutex> lock(m_valuesMutex);
+        m_animState = state;
+        m_animActive = !state.isIdentity();
+    }
     // Animation state must reach cells that are temporarily hidden by a fallback.
     for (const auto& sublayer : getSubLayers()) {
         if (sublayer)
@@ -2506,12 +2535,16 @@ void BaseLayer::clearAnimState() {
     setAnimState(cplay::anim::LayerAnimState());
 }
 
-const cplay::anim::PostEffects &BaseLayer::postEffects() const {
+cplay::anim::PostEffects BaseLayer::postEffects() const {
+    const std::lock_guard<std::mutex> lock(m_valuesMutex);
     return m_postEffects;
 }
 
 void BaseLayer::setPostEffects(const cplay::anim::PostEffects &fx) {
-    m_postEffects = fx;
+    {
+        const std::lock_guard<std::mutex> lock(m_valuesMutex);
+        m_postEffects = fx;
+    }
     setNeedSync();
 }
 
@@ -2625,10 +2658,11 @@ std::optional<glm::vec2> BaseLayer::computedPlaneSize() const {
         && m_subdivision->hasSubLayers()) {
         int sourceWidth = 1280, sourceHeight = 256;
         masterPlaceholderSize(sourceWidth, sourceHeight);
+        const auto cells = m_subdivision->subLayers();
         // Cells keep the source ROI and plane size even when their texture is only
         // available on a node. Use those properties without modifying synced geometry.
-        const auto& cell = m_subdivision->subLayers().front();
-        const auto size = cell->computedPlaneSizeForTexture(sourceWidth, sourceHeight, stereoMode());
+        const auto size = cells.empty() ? std::nullopt
+                                        : cells.front()->computedPlaneSizeForTexture(sourceWidth, sourceHeight, stereoMode());
         if (size)
             return *size * glm::vec2(textureDivisionMergeColumns(), textureDivisionMergeRows());
     }
@@ -2688,6 +2722,10 @@ std::optional<glm::vec2> BaseLayer::computedPlaneSizeForTexture(int textureWidth
     }
 
     return calculatedPlaneSize;
+}
+
+void BaseLayer::releaseGraphics() {
+    planeData.mesh.reset();
 }
 
 void BaseLayer::updatePlane() {
@@ -2754,7 +2792,7 @@ void BaseLayer::setNdiOutputEnabled(bool enabled) {
         }
     }
     else {
-        m_ndiSenderName.clear();
+        m_ndiSenderName = std::string();
     }
 
 #ifdef NDI_SUPPORT
@@ -2771,10 +2809,8 @@ std::string BaseLayer::ndiSenderName() const {
 }
 
 void BaseLayer::setNdiSenderName(std::string name) {
-    if (name == m_ndiSenderName)
+    if (!m_ndiSenderName.change(std::move(name)))
         return;
-
-    m_ndiSenderName = name;
 
 #ifdef NDI_SUPPORT
     // Force the sender to be re-created under the new name.
@@ -2786,8 +2822,8 @@ void BaseLayer::setNdiSenderName(std::string name) {
 
 std::string BaseLayer::generateNdiSenderName() const {
     std::string name = "C-Play Layer " + std::to_string(m_identifier);
-    if (!m_title.empty()) {
-        name += " - " + m_title;
+    if (const std::string title = m_title; !title.empty()) {
+        name += " - " + title;
     }
     return name;
 }
@@ -2829,7 +2865,7 @@ void BaseLayer::updateNdiOutput() {
             m_ndiSenderName = generateNdiSenderName();
         }
         m_ndiSender->setSource(NdiSender::sourceFromLayer(this));
-        if (!m_ndiSender->start(m_ndiSenderName))
+        if (!m_ndiSender->start(m_ndiSenderName.get()))
             return;
     }
 
@@ -3239,18 +3275,22 @@ bool BaseLayer::supportsNodeStreamAudio() const {
 #endif
 }
 
-int BaseLayer::syncTypeForNodes() const {
+BaseLayer::NodePacket BaseLayer::nodePacket() const {
 #ifdef NODE_STREAM_SUPPORT
-    if (nodeStreamOutputEnabled() && !masterPlaceholderEnabled()) {
-        if (nodeStreamUseNdiEffective()) {
-#if defined(NDI_LAYER)
-            return static_cast<int>(NDI);
-#else
-            return static_cast<int>(INVALID);
+    if (nodeStreamOutputEnabled() && !masterPlaceholderEnabled())
+        return nodeStreamUseNdiEffective() ? NodePacket::Ndi : NodePacket::NodeStream;
 #endif
-        }
+    return NodePacket::Copy;
+}
+
+int BaseLayer::syncTypeForNodes(NodePacket kind) const {
+#ifdef NODE_STREAM_SUPPORT
+#if defined(NDI_LAYER)
+    if (kind == NodePacket::Ndi)
+        return static_cast<int>(NDI);
+#endif
+    if (kind == NodePacket::NodeStream)
         return static_cast<int>(NODESTREAM);
-    }
 #endif
     return static_cast<int>(m_type);
 }
@@ -3277,10 +3317,10 @@ void BaseLayer::encodeBaseCoreForNdiNodes(std::vector<std::byte>& data) const {
 }
 #endif
 
-void BaseLayer::encodeFullForNodes(std::vector<std::byte>& data) {
+void BaseLayer::encodeFullForNodes(std::vector<std::byte>& data, NodePacket kind) {
 #ifdef NODE_STREAM_SUPPORT
-    if (nodeStreamOutputEnabled() && !masterPlaceholderEnabled() && nodeStreamUseNdiEffective()) {
 #if defined(NDI_LAYER)
+    if (kind == NodePacket::Ndi) {
         // Mirrors NdiLayer::decodeFull: the node creates an NdiLayer receiving this
         // layer as an NDI source. NdiLayer does not override decodeTypeCore, so the
         // type sections are written by NdiLayer::encodeNodeDefaultsForNodes().
@@ -3290,9 +3330,9 @@ void BaseLayer::encodeFullForNodes(std::vector<std::byte>& data) {
         NdiLayer::encodeNodeDefaultsForNodes(data, true);
         encodeNodeStreamAudio(data);
         return;
-#endif
     }
-    if (nodeStreamOutputEnabled() && !masterPlaceholderEnabled()) {
+#endif
+    if (kind == NodePacket::NodeStream) {
         // Mirrors encodeFull with the NodeStreamLayer type sections.
         // The stream receiver never opens the master's video file or URL.
         encodeBaseCore(data, !supportsNodeStreamAudio());
@@ -3352,18 +3392,18 @@ void BaseLayer::encodeNodeStreamTypeAlways(std::vector<std::byte>& data) const {
 #endif
 }
 
-void BaseLayer::encodeAlwaysForNodes(std::vector<std::byte>& data) {
+void BaseLayer::encodeAlwaysForNodes(std::vector<std::byte>& data, NodePacket kind) {
 #ifdef NODE_STREAM_SUPPORT
-    if (nodeStreamOutputEnabled() && !masterPlaceholderEnabled() && nodeStreamUseNdiEffective()) {
 #if defined(NDI_LAYER)
+    if (kind == NodePacket::Ndi) {
         // Mirrors NdiLayer::decodeAlways.
         encodeBaseAlways(data);
         NdiLayer::encodeNodeDefaultsForNodes(data, false);
         encodeNodeStreamAudio(data);
         return;
-#endif
     }
-    if (nodeStreamOutputEnabled() && !masterPlaceholderEnabled()) {
+#endif
+    if (kind == NodePacket::NodeStream) {
         encodeBaseAlways(data);
         encodeNodeStreamTypeAlways(data);
         encodeNodeStreamAudio(data);
@@ -3376,7 +3416,7 @@ void BaseLayer::encodeAlwaysForNodes(std::vector<std::byte>& data) {
 void BaseLayer::monitorNodeStreamAudio() {
 #ifdef NODE_STREAM_SUPPORT
     // The same layers that encodeFullForNodes and encodeAlwaysForNodes give an audio trailer.
-    if (!nodeStreamOutputEnabled() || masterPlaceholderEnabled())
+    if (nodePacket() == NodePacket::Copy)
         return;
     std::vector<std::byte> unsent;
     encodeNodeStreamAudio(unsent);

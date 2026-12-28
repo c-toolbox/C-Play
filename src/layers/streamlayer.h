@@ -2,6 +2,7 @@
 #define STREAMLAYER_H
 
 #include <layers/videolayer.h>
+#include <utils/sharedvalue.h>
 
 class StreamLayer : public VideoLayer {
 public:
@@ -37,7 +38,7 @@ private:
     bool refreshMasterPlaceholder();
 
     // Stable key of the predefined stream entry this layer was created from (entry title); empty for custom paths.
-    std::string m_streamKey;
+    SharedValue<std::string> m_streamKey;
 };
 
 #endif // STREAMLAYER_H

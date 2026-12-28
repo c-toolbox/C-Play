@@ -138,7 +138,7 @@ std::string VulkanVideoLayer::effectiveFilePath() const {
 
 std::vector<std::string> VulkanVideoLayer::loadFileOptions(const std::string &filePath) const {
     if (m_useVulkan && !m_companionPath.empty() && filePath == m_companionPath) {
-        if (filePath == m_data.audioFile)
+        if (filePath == m_data.audioFile.get())
             return {}; // the separate audio file itself
         // The video file for its audio: embedded tracks and the audio-file-auto files.
         return {"vid=no"};

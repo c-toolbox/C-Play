@@ -73,8 +73,7 @@ std::string StreamLayer::streamKey() const {
 }
 
 void StreamLayer::setStreamKey(const std::string& key) {
-    if (m_streamKey != key) {
-        m_streamKey = key;
+    if (m_streamKey.change(key)) {
         if (isMaster())
             setNeedSync();
     }
@@ -98,12 +97,12 @@ std::string StreamLayer::effectiveFilePath() const {
 
 void StreamLayer::encodeTypeCore(std::vector<std::byte>& data) {
     VideoLayer::encodeTypeCore(data);
-    sgct::serializeObject(data, m_streamKey);
+    sgct::serializeObject(data, m_streamKey.get());
 }
 
 void StreamLayer::decodeTypeCore(const std::vector<std::byte>& data, unsigned int& pos) {
     VideoLayer::decodeTypeCore(data, pos);
-    sgct::deserializeObject(data, pos, m_streamKey);
+    deserializeShared(data, pos, m_streamKey);
 }
 
 void StreamLayer::encodeTypeAlways(std::vector<std::byte>& data) {

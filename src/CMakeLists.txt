@@ -8,7 +8,7 @@ set(CPLAY_VERSION_MAJOR 2)
 set(CPLAY_VERSION_MINOR 5)
 set(CPLAY_VERSION_PATCH 0)
 set(CPLAY_VERSION_PR_NAME "Beta")
-set(CPLAY_VERSION_PR_VERS 15)
+set(CPLAY_VERSION_PR_VERS 16)
 
 qt_add_executable(${TARGET_NAME})
 set_compile_options(${TARGET_NAME})
@@ -182,6 +182,8 @@ set(SOURCE_FILES
     utils/mainvideomix.h
     utils/noderejoin.h
     utils/syncframe.h
+    utils/syncversion.h
+    utils/sharedvalue.h
     utils/syncrequest.h
     utils/synctestpattern.h
     utils/dividetexturehandler.cpp

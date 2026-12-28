@@ -23,7 +23,7 @@ void TcpLayer::start() {
     }
     const auto trigger = m_trigger;
     const auto manager = m_manager;
-    const QString id = QString::fromStdString(m_commandId);
+    const QString id = QString::fromStdString(m_commandId.get());
     trigger->status = 1;
     // Layer starts may originate outside the GUI thread. The manager and its
     // sockets always run on the application's thread. Do not capture this layer.
@@ -34,9 +34,9 @@ void TcpLayer::start() {
 }
 
 void TcpLayer::encodeTypeCore(std::vector<std::byte> &data) {
-    sgct::serializeObject(data, m_commandId);
+    sgct::serializeObject(data, m_commandId.get());
 }
 
 void TcpLayer::decodeTypeCore(const std::vector<std::byte> &data, unsigned int &pos) {
-    sgct::deserializeObject(data, pos, m_commandId);
+    deserializeShared(data, pos, m_commandId);
 }

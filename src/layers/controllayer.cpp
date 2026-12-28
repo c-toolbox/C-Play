@@ -60,13 +60,13 @@ void ControlLayer::setParameter(const std::string& param) {
 }
 
 void ControlLayer::encodeTypeCore(std::vector<std::byte>& data) {
-    sgct::serializeObject(data, m_operation);
-    sgct::serializeObject(data, m_parameter);
+    sgct::serializeObject(data, m_operation.get());
+    sgct::serializeObject(data, m_parameter.get());
 }
 
 void ControlLayer::decodeTypeCore(const std::vector<std::byte>& data, unsigned int& pos) {
-    sgct::deserializeObject(data, pos, m_operation);
-    sgct::deserializeObject(data, pos, m_parameter);
+    deserializeShared(data, pos, m_operation);
+    deserializeShared(data, pos, m_parameter);
 }
 
 void ControlLayer::setDispatchCallback(DispatchCallback cb) {

@@ -28,6 +28,7 @@ TextureSubdivision::~TextureSubdivision() {
 }
 
 bool TextureSubdivision::qrEnabled() const {
+    const std::lock_guard<std::recursive_mutex> lock(m_mutex);
     // A decoded value is applied on the render thread; report it already so an
     // encode in between (e.g. a copied layer) does not sync the old one.
     if (m_qrDecodePending)
@@ -36,6 +37,7 @@ bool TextureSubdivision::qrEnabled() const {
 }
 
 void TextureSubdivision::setQrEnabled(bool enabled) {
+    const std::lock_guard<std::recursive_mutex> lock(m_mutex);
     m_qrDecodePending = false;
     m_qrProcessor->setEnabled(enabled);
     if (!enabled) {
@@ -45,10 +47,12 @@ void TextureSubdivision::setQrEnabled(bool enabled) {
 }
 
 int TextureSubdivision::mode() const {
+    const std::lock_guard<std::recursive_mutex> lock(m_mutex);
     return m_mode;
 }
 
 void TextureSubdivision::setMode(int mode) {
+    const std::lock_guard<std::recursive_mutex> lock(m_mutex);
     if (m_mode == mode)
         return;
 
@@ -72,10 +76,12 @@ void TextureSubdivision::setMode(int mode) {
 }
 
 int TextureSubdivision::grid() const {
+    const std::lock_guard<std::recursive_mutex> lock(m_mutex);
     return m_grid;
 }
 
 void TextureSubdivision::setGrid(int grid) {
+    const std::lock_guard<std::recursive_mutex> lock(m_mutex);
     if (m_grid == grid)
         return;
 
@@ -98,10 +104,12 @@ void TextureSubdivision::gridToColsRows(int grid, int& cols, int& rows) {
 }
 
 int TextureSubdivision::duplicateCount() const {
+    const std::lock_guard<std::recursive_mutex> lock(m_mutex);
     return m_duplicateCount;
 }
 
 bool TextureSubdivision::setDuplicateCount(int count) {
+    const std::lock_guard<std::recursive_mutex> lock(m_mutex);
     if (count < 2 || count > DivideTextureHandler::kMaxDuplicates)
         return false;
     if (m_duplicateCount == count)
@@ -115,12 +123,14 @@ bool TextureSubdivision::setDuplicateCount(int count) {
 }
 
 std::string TextureSubdivision::duplicateName(int index) const {
+    const std::lock_guard<std::recursive_mutex> lock(m_mutex);
     if (index >= 0 && index < static_cast<int>(m_duplicateNames.size()) && !m_duplicateNames[index].empty())
         return m_duplicateNames[index];
     return std::to_string(index + 1);
 }
 
 void TextureSubdivision::setDuplicateName(int index, const std::string& name) {
+    const std::lock_guard<std::recursive_mutex> lock(m_mutex);
     if (index < 0 || index >= DivideTextureHandler::kMaxDuplicates)
         return;
     if (index >= static_cast<int>(m_duplicateNames.size()))
@@ -130,14 +140,17 @@ void TextureSubdivision::setDuplicateName(int index, const std::string& name) {
 }
 
 int TextureSubdivision::mergeColumns() const {
+    const std::lock_guard<std::recursive_mutex> lock(m_mutex);
     return m_mergeCols;
 }
 
 int TextureSubdivision::mergeRows() const {
+    const std::lock_guard<std::recursive_mutex> lock(m_mutex);
     return m_mergeRows;
 }
 
 bool TextureSubdivision::setMerge(int cols, int rows) {
+    const std::lock_guard<std::recursive_mutex> lock(m_mutex);
     int gridCols = 1, gridRows = 1;
     gridToColsRows(m_grid, gridCols, gridRows);
     const bool custom = cols == 0 && rows == 0;
@@ -165,6 +178,7 @@ std::vector<std::pair<int, int>> TextureSubdivision::validMerges(int cellCount) 
 }
 
 void TextureSubdivision::applyMerge() {
+    const std::lock_guard<std::recursive_mutex> lock(m_mutex);
     if (m_mode != Division || !m_divideTexHandler)
         return;
     if (m_mergeCols < 1 || m_mergeRows < 1) {
@@ -215,6 +229,7 @@ bool TextureSubdivision::usesDivideHandler() const {
 }
 
 bool TextureSubdivision::loadQROperationConfig(const std::string& filePath) {
+    const std::lock_guard<std::recursive_mutex> lock(m_mutex);
     return m_qrOpHandler->loadConfig(filePath);
 }
 
@@ -223,16 +238,19 @@ const QROperationConfig* TextureSubdivision::qrOperationConfig() const {
 }
 
 std::string TextureSubdivision::activePlaneName() const {
+    const std::lock_guard<std::recursive_mutex> lock(m_mutex);
     return m_qrOpHandler->activePlaneName();
 }
 
 bool TextureSubdivision::hasSubLayers() const {
+    const std::lock_guard<std::recursive_mutex> lock(m_mutex);
     if (m_mode == Division || m_mode == Duplicate)
         return m_divideTexHandler && m_divideTexHandler->hasSubLayers();
     return qrEnabled() && m_qrOpHandler->hasSubLayers();
 }
 
-std::vector<std::shared_ptr<BaseLayer>>& TextureSubdivision::subLayers() const {
+std::vector<std::shared_ptr<BaseLayer>> TextureSubdivision::subLayers() const {
+    const std::lock_guard<std::recursive_mutex> lock(m_mutex);
     if (usesDivideHandler())
         return m_divideTexHandler->subLayers();
     return m_qrOpHandler->subLayers();
@@ -315,6 +333,7 @@ void TextureSubdivision::copyToBackup(unsigned int texId, int width, int height)
 }
 
 void TextureSubdivision::updateSubLayers(unsigned int texId, int width, int height) {
+    const std::lock_guard<std::recursive_mutex> lock(m_mutex);
     applyDecoded();
     if (texId == 0 || width <= 0 || height <= 0)
         return;
@@ -338,6 +357,7 @@ void TextureSubdivision::updateSubLayers(unsigned int texId, int width, int heig
 }
 
 void TextureSubdivision::updateSubLayers(unsigned int texId, int width, int height, bool replacementFlipY) {
+    const std::lock_guard<std::recursive_mutex> lock(m_mutex);
     if (m_mode != Duplicate || !m_divideTexHandler || texId == 0 || width <= 0 || height <= 0)
         return;
     m_divideTexHandler->updateSubLayers(m_owner, texId, width, height);
@@ -358,15 +378,18 @@ void TextureSubdivision::releaseGL() {
 }
 
 void TextureSubdivision::applyDecoded() {
+    const std::lock_guard<std::recursive_mutex> lock(m_mutex);
     if (m_qrDecodePending)
         setQrEnabled(m_qrEnabledDecoded);
 }
 
 void TextureSubdivision::onQRCommand(const QRCommand& command) {
+    const std::lock_guard<std::recursive_mutex> lock(m_mutex);
     m_qrOpHandler->handleCommand(command, m_owner, m_liveTex, m_liveWidth, m_liveHeight);
 }
 
 void TextureSubdivision::encodeAlways(std::vector<std::byte>& data) const {
+    const std::lock_guard<std::recursive_mutex> lock(m_mutex);
     int count = 0;
     if (usesDivideHandler() && m_divideTexHandler->hasSubLayers())
         count = static_cast<int>(m_divideTexHandler->subLayers().size());
@@ -379,6 +402,7 @@ void TextureSubdivision::encodeAlways(std::vector<std::byte>& data) const {
 }
 
 void TextureSubdivision::decodeAlways(const std::vector<std::byte>& data, unsigned int& pos) {
+    const std::lock_guard<std::recursive_mutex> lock(m_mutex);
     int count = 0;
     sgct::deserializeObject(data, pos, count);
     if (count <= 0)
@@ -408,6 +432,7 @@ void TextureSubdivision::decodeAlways(const std::vector<std::byte>& data, unsign
 }
 
 void TextureSubdivision::encodeProperties(std::vector<std::byte>& data) const {
+    const std::lock_guard<std::recursive_mutex> lock(m_mutex);
     sgct::serializeObject(data, qrEnabled());
     sgct::serializeObject(data, m_mode);
     sgct::serializeObject(data, m_grid);
@@ -427,6 +452,7 @@ void TextureSubdivision::encodeProperties(std::vector<std::byte>& data) const {
 }
 
 void TextureSubdivision::decodeProperties(const std::vector<std::byte>& data, unsigned int& pos) {
+    const std::lock_guard<std::recursive_mutex> lock(m_mutex);
     sgct::deserializeObject(data, pos, m_qrEnabledDecoded);
     m_qrDecodePending = true;
     sgct::deserializeObject(data, pos, m_mode);

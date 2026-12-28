@@ -24,7 +24,6 @@
 #include <QDebug>
 #include <QOpenGLContext>
 #include <QOpenGLExtraFunctions>
-#include <QQuickGraphicsDevice>
 #include <QSGSimpleTextureNode>
 #include <QtQuick/qsgtexture_platform.h>
 #include <QTimer>
@@ -1192,7 +1191,7 @@ void LayersRendererQtItem::setPlaneSelectionByIndex(int index, int subLayer) {
                 std::shared_ptr<BaseLayer> candidate = rows[index];
                 // A selected sublayer (e.g. a duplicate) is moved instead of its parent.
                 if (candidate && subLayer > 0) {
-                    auto& subs = candidate->getSubLayers();
+                    const auto subs = candidate->getSubLayers();
                     if (subLayer <= static_cast<int>(subs.size())) {
                         owner = candidate;
                         candidate = subs[subLayer - 1];
@@ -1993,7 +1992,16 @@ void LayersRendererQtItem::endPlaneDrag() {
     m_planeDragAction = -1;
 }
 
+LayersRendererQtItem::~LayersRendererQtItem() {
+    if (NdiSenderModel::instance())
+        NdiSenderModel::instance()->setLayersRendererItem(nullptr);
+    delete m_timer;
+}
+
 void LayersRendererQtItem::handleWindowChanged(QQuickWindow* win) {
+    if (m_connectedWindow && m_connectedWindow != win)
+        disconnect(m_connectedWindow, nullptr, this, nullptr);
+    m_connectedWindow = win;
     if (win) {
         connect(win, &QQuickWindow::beforeSynchronizing, this, &LayersRendererQtItem::sync, Qt::DirectConnection);
         connect(win, &QQuickWindow::sceneGraphInvalidated, this, &LayersRendererQtItem::cleanup, Qt::DirectConnection);
@@ -2010,28 +2018,23 @@ void LayersRendererQtItem::handleWindowChanged(QQuickWindow* win) {
     }
 }
 
+// Render thread, with the context current: the window loses its OpenGL context. When C-Play is not
+// closing, sync() makes a new renderer as soon as there is a new context.
 void LayersRendererQtItem::cleanup() {
-    beginShutdown();
-
-    if (NdiSenderModel::instance())
-        NdiSenderModel::instance()->setLayersRendererItem(nullptr);
-
-    if (m_timer) {
-        m_timer->stop();
-        m_timer->deleteLater();
-        m_timer = nullptr;
-    }
-
-    if (window()) {
-        disconnect(window(), &QQuickWindow::beforeSynchronizing, this, &LayersRendererQtItem::sync);
-        disconnect(window(), &QQuickWindow::sceneGraphInvalidated, this, &LayersRendererQtItem::cleanup);
-    }
-
     if (m_renderer) {
         m_renderer->shutdown();
         delete m_renderer;
         m_renderer = nullptr;
     }
+    if (s_shuttingDown)
+        return;
+
+    sgct::Log::Warning("The main window lost its OpenGL context. The 3D view and the layers are set up again.");
+    std::lock_guard<std::mutex> lock(layerAccessMutex());
+    if (m_mpvObject)
+        m_mpvObject->releaseGraphics(window());
+    if (Application::isCreated() && Application::instance().slidesModel())
+        Application::instance().slidesModel()->releaseLayerGraphics();
 }
 
 namespace {
@@ -2045,12 +2048,8 @@ private:
 };
 } // namespace
 
+// The item leaves its window. handleWindowChanged() and sync() start again in another one.
 void LayersRendererQtItem::releaseResources() {
-    beginShutdown();
-
-    if (NdiSenderModel::instance())
-        NdiSenderModel::instance()->setLayersRendererItem(nullptr);
-
     if (m_timer) {
         m_timer->stop();
         m_timer->deleteLater();
@@ -4254,13 +4253,6 @@ void LayersRendererQtOpenGLObject::init() {
     QOpenGLContext* ctx = QOpenGLContext::currentContext();
     if (!ctx)
         return;
-
-    // Point the private window at the same OpenGL context that is current on
-    // the parent window's render thread. This guarantees that any GL objects
-    // (textures, FBOs) created inside update() share the same namespace as
-    // LayerQtOpenGLObject and LayersRendererQtOpenGLObject, which are also
-    // driven by beforeRendering of the same parent window.
-    m_window->setGraphicsDevice(QQuickGraphicsDevice::fromOpenGLContext(ctx));
 
     initializeOpenGLFunctions();
 

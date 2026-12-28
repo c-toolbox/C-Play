@@ -1239,7 +1239,7 @@ void HttpServerThread::setupHttpServer() {
                 std::shared_ptr<BaseLayer> parent = layerModel->layerShared(layerIdx);
                 int subLayerIdx = -1;
                 if (parent && parent != layer) {
-                    auto& subLayers = parent->getSubLayers();
+                    const auto subLayers = parent->getSubLayers();
                     for (size_t i = 0; i < subLayers.size(); ++i) {
                         if (subLayers[i] == layer) {
                             subLayerIdx = static_cast<int>(i);
@@ -2225,7 +2225,7 @@ const std::string HttpServerThread::getLayerFromRequest(const httplib::Request& 
 
         // Resolve sublayer if requested
         if (resolvedLayer && resolvedLayer->hasSubLayers()) {
-            auto& subLayers = resolvedLayer->getSubLayers();
+            const auto subLayers = resolvedLayer->getSubLayers();
             if (req.has_param("sub_layer_title")) {
                 std::string subTitle = req.get_param_value("sub_layer_title");
                 bool found = false;

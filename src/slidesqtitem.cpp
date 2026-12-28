@@ -13,22 +13,27 @@
 #include <QtCore/QRunnable>
 #include <QtQuick/QQuickWindow>
 #include <QtQuick/QQuickRenderControl>
-#include <QQuickGraphicsDevice>
 
 namespace {
 class CleanupJob : public QRunnable {
 public:
-    CleanupJob(SlidesQtItemRenderer *renderer) : m_renderer(renderer) {}
-    void run() override { delete m_renderer; }
+    CleanupJob(QQuickWindow *window, SlidesQtItemRenderer *renderer) : m_window(window), m_renderer(renderer) {}
+    void run() override {
+        // Its private window belongs to the GUI thread, and Qt ends the program when another thread
+        // deletes it. That thread waits here, so the renderer is not used after this.
+        QObject::disconnect(m_window, nullptr, m_renderer, nullptr);
+        m_renderer->deleteLater();
+    }
 
 private:
+    QQuickWindow *m_window;
     SlidesQtItemRenderer *m_renderer;
 };
 } // namespace
 
 void SlidesQtItem::releaseResources() {
-    if (m_renderer && window())
-        window()->scheduleRenderJob(new CleanupJob(m_renderer), QQuickWindow::BeforeSynchronizingStage);
+    if (m_renderer && m_parentWindow)
+        m_parentWindow->scheduleRenderJob(new CleanupJob(m_parentWindow, m_renderer), QQuickWindow::BeforeSynchronizingStage);
     m_renderer = nullptr;
 }
 
@@ -77,13 +82,6 @@ void SlidesQtItemRenderer::init() {
     if (!ctx)
         return;
 
-    // Point the private window at the same OpenGL context that is current on
-    // the parent window's render thread. This guarantees that any GL objects
-    // (textures, FBOs) created inside update() share the same namespace as
-    // LayerQtOpenGLObject and LayersRendererQtOpenGLObject, which are also
-    // driven by beforeRendering of the same parent window.
-    m_window->setGraphicsDevice(QQuickGraphicsDevice::fromOpenGLContext(ctx));
-
     initializeOpenGLFunctions();
 }
 
@@ -103,22 +101,10 @@ void SlidesQtItemRenderer::update() {
 #endif
 }
 
+// The renderer stays when the window loses its OpenGL context: it only updates the layers, with
+// the context that is current then. The layers are told by LayersRendererQtItem::cleanup().
 SlidesQtItem::SlidesQtItem()
     : m_renderer(nullptr) {
-    connect(this, &QQuickItem::windowChanged, this, &SlidesQtItem::handleWindowChanged);
-}
-
-void SlidesQtItem::handleWindowChanged(QQuickWindow* win) {
-    if (win) {
-        connect(win, &QQuickWindow::sceneGraphInvalidated, this, &SlidesQtItem::cleanup, Qt::DirectConnection);
-    }
-}
-
-void SlidesQtItem::cleanup() {
-    if (m_renderer) {
-        delete m_renderer;
-        m_renderer = nullptr;
-    }
 }
 
 void SlidesQtItem::initializeWithControlWindow(QQuickWindow* win, SlidesModel* sm) {
@@ -126,7 +112,6 @@ void SlidesQtItem::initializeWithControlWindow(QQuickWindow* win, SlidesModel* s
     if (!m_renderer) {
         m_renderer = new SlidesQtItemRenderer();
         m_renderer->initializeRenderer(m_parentWindow, sm);
-        connect(m_parentWindow, &QQuickWindow::sceneGraphInvalidated, this, &SlidesQtItem::cleanup, Qt::DirectConnection);
         connect(m_parentWindow, &QQuickWindow::beforeRendering, m_renderer, &SlidesQtItemRenderer::init, Qt::DirectConnection);
         connect(m_parentWindow, &QQuickWindow::beforeRenderPassRecording, m_renderer, &SlidesQtItemRenderer::update, Qt::DirectConnection);
     }

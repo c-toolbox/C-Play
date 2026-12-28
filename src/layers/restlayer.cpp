@@ -95,14 +95,14 @@ void RestLayer::start() {
     // Dispatch request to the worker thread
     if (isWebSocket && m_wwsWorker) {
         QMetaObject::invokeMethod(m_wwsWorker, "doRequest", Qt::QueuedConnection,
-            Q_ARG(QString, QString::fromStdString(m_url)),
-            Q_ARG(QString, QString::fromStdString(m_parameters)),
+            Q_ARG(QString, QString::fromStdString(m_url.get())),
+            Q_ARG(QString, QString::fromStdString(m_parameters.get())),
             Q_ARG(bool, m_ignoreStatus));
     } else if (m_worker) {
         QMetaObject::invokeMethod(m_worker, "doRequest", Qt::QueuedConnection,
-            Q_ARG(QString, QString::fromStdString(m_url)),
+            Q_ARG(QString, QString::fromStdString(m_url.get())),
             Q_ARG(int, m_method),
-            Q_ARG(QString, QString::fromStdString(m_parameters)),
+            Q_ARG(QString, QString::fromStdString(m_parameters.get())),
             Q_ARG(bool, m_ignoreStatus));
     }
 }
@@ -168,21 +168,22 @@ void RestLayer::setStatusCallback(StatusCallback cb) {
 }
 
 bool RestLayer::useWebSocket() const {
+    const std::string url = m_url;
     return m_method == WS || m_method == WSS
-        || m_url.rfind("ws://", 0) == 0
-        || m_url.rfind("wss://", 0) == 0;
+        || url.rfind("ws://", 0) == 0
+        || url.rfind("wss://", 0) == 0;
 }
 
 void RestLayer::encodeTypeCore(std::vector<std::byte>& data) {
-    sgct::serializeObject(data, m_url);
+    sgct::serializeObject(data, m_url.get());
     sgct::serializeObject(data, m_method);
-    sgct::serializeObject(data, m_parameters);
+    sgct::serializeObject(data, m_parameters.get());
     sgct::serializeObject(data, m_ignoreStatus);
 }
 
 void RestLayer::decodeTypeCore(const std::vector<std::byte>& data, unsigned int& pos) {
-    sgct::deserializeObject(data, pos, m_url);
+    deserializeShared(data, pos, m_url);
     sgct::deserializeObject(data, pos, m_method);
-    sgct::deserializeObject(data, pos, m_parameters);
+    deserializeShared(data, pos, m_parameters);
     sgct::deserializeObject(data, pos, m_ignoreStatus);
 }

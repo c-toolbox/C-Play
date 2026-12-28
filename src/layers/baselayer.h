@@ -9,6 +9,7 @@
 #define BASELAYER_H
 
 #include <glm/glm.hpp>
+#include <utils/sharedvalue.h>
 #include <atomic>
 #include <cstdint>
 #include <memory>
@@ -426,7 +427,8 @@ public:
     virtual bool hasSubLayers() const;
     // Stored sublayers, including cells hidden by a placeholder or no-signal image.
     // Use these for state propagation and synchronization.
-    virtual std::vector<std::shared_ptr<BaseLayer>>& getSubLayers() const;
+    // A copy, as the GUI thread can replace them at any time.
+    virtual std::vector<std::shared_ptr<BaseLayer>> getSubLayers() const;
 
     // End virtual methods to use in derived classes
 
@@ -534,6 +536,10 @@ public:
     // Render thread, every frame while shouldRelease() holds. The layer loads again when it is
     // updated the next time.
     virtual void releasePlayer() {}
+    // Render thread, on the master: the OpenGL context goes away, and this layer is drawn with a
+    // new one afterwards. Textures and buffers are shared by all contexts and stay. Framebuffers,
+    // vertex arrays and players belong to one: free them here, and make them again when needed.
+    virtual void releaseGraphics();
     // The layer has a video player with a drawing context, of which there can only be so many.
     virtual bool holdsPlayer() const { return false; }
 
@@ -593,7 +599,7 @@ public:
     // For an active fisheye crop it is the crop's mapping from the crop mesh (see below).
     glm::vec4 renderRoi() const;
 
-    const FisheyeCrop &fisheyeCrop() const;
+    FisheyeCrop fisheyeCrop() const;
     void setFisheyeCrop(const FisheyeCrop &c);
 
     // The stored placement, without animation, to compare and put back when undoing an edit.
@@ -666,7 +672,7 @@ public:
     std::optional<glm::vec2> computedPlaneSize() const;
 
     // Timeline animation applied on top of the saved parameters (render only).
-    const cplay::anim::LayerAnimState &animState() const;
+    cplay::anim::LayerAnimState animState() const;
     bool animActive() const;
     void setAnimState(const cplay::anim::LayerAnimState &state);
     void clearAnimState();
@@ -677,7 +683,7 @@ public:
 
     // Texture effects always applied when the layer is rendered (chroma key, color
     // correction, ...). Saved with the layer and synced to the nodes.
-    const cplay::anim::PostEffects &postEffects() const;
+    cplay::anim::PostEffects postEffects() const;
     void setPostEffects(const cplay::anim::PostEffects &fx);
 
     float renderAlpha() const;
@@ -763,9 +769,17 @@ public:
 
     // How the layer is synced to the nodes, taking node streaming into account.
     bool syncToNodes() const;
-    int syncTypeForNodes() const;
-    void encodeFullForNodes(std::vector<std::byte>& data);
-    void encodeAlwaysForNodes(std::vector<std::byte>& data);
+    // What the nodes get instead of a copy of this layer, if anything. The settings it depends on
+    // can change at any time: ask once per frame, and pass it to the functions below.
+    enum class NodePacket : uint8_t { Copy, NodeStream, Ndi };
+    NodePacket nodePacket() const;
+    int syncTypeForNodes(NodePacket kind) const;
+    void encodeFullForNodes(std::vector<std::byte>& data, NodePacket kind);
+    void encodeAlwaysForNodes(std::vector<std::byte>& data, NodePacket kind);
+    // What the last full packet was, which the packets after it have to match. Only for the
+    // thread that sends to the nodes.
+    std::optional<NodePacket> sentToNodesAs() const { return m_sentToNodesAs; }
+    void setSentToNodesAs(NodePacket kind) { m_sentToNodesAs = kind; }
     // Master, while cluster sync is off: nothing is sent, but audio relayed to the nodes is
     // only heard on the master through the monitor that the layer packets feed.
     void monitorNodeStreamAudio();
@@ -865,7 +879,7 @@ protected:
 
     LayerType m_type;
     LayerHierarchy m_hierachy;
-    std::string m_title;
+    SharedValue<std::string> m_title;
     // The path can change (GUI thread) while the layer is encoded for the nodes.
     mutable std::mutex m_filepathMutex;
     std::string m_filepath;
@@ -901,6 +915,7 @@ protected:
     bool m_visibilitySetByHand = false;
     bool m_hasInitialized;
     cplay::sync::SyncRequest m_syncRequest;
+    std::optional<NodePacket> m_sentToNodesAs;
     // Written by the GUI thread (requestStart/setAlpha/setShouldUpdate), read and
     // consumed by the render thread (fulfillPendingStart) - hence atomic.
     std::atomic_bool m_pendingStart{false};
@@ -908,9 +923,13 @@ protected:
     mutable std::mutex m_updateMutex;
     mutable std::mutex m_updateFrameMutex;
 
+    // Held while a group of values that belong together is changed on the GUI thread, or copied by
+    // another one: the ROI, rotation, translation, fisheye crop, plane, animation and post
+    // effects. Never held while calling anything else.
+    mutable std::mutex m_valuesMutex;
     RenderParams renderData;
     std::shared_ptr<const cplay::EffectTexture> m_effectTexture;
-    std::string m_referenceName;
+    SharedValue<std::string> m_referenceName;
     PlaneParams planeData;
     FisheyeCrop m_fisheyeCrop;
 
@@ -931,7 +950,7 @@ protected:
     static std::atomic_uint32_t m_id_gen;
 
     bool m_ndiOutputEnabled;
-    std::string m_ndiSenderName;
+    SharedValue<std::string> m_ndiSenderName;
 #ifdef NDI_SUPPORT
     std::unique_ptr<NdiSender> m_ndiSender;
 #endif

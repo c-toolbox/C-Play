@@ -29,6 +29,7 @@ public:
     ~TextLayer();
 
     void cleanup() override;
+    void releaseGraphics() override;
     void initialize();
     void initializeGL();
 
@@ -84,6 +85,8 @@ private:
     void createFBO(int width, int height);
     void generateTexture(unsigned int& id, int width, int height);
 
+    // Guards the text and how it is drawn: the GUI thread changes them, while the render thread
+    // draws them and another one sends them to the nodes.
     mutable std::mutex m_textMutex;
     bool m_textIsChanged;
     std::string m_text;

@@ -410,6 +410,7 @@ public:
     // outputsOnly: only the shown layers that send their texture to the nodes or as NDI
     // (used while SlidesModel::pauseLayerUpdate() pauses the other layers).
     bool runRenderOnLayersThatShouldUpdate(bool updateRendering, bool preload, bool outputsOnly = false);
+    void releaseLayerGraphics(); // see BaseLayer::releaseGraphics()
 
     // ---- Timeline --------------------------------------------------------
 

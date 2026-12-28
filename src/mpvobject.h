@@ -597,6 +597,9 @@ public:
     void drawPlane() const;
     bool hasPlane() const;
     void updatePlane();
+    // Render thread: the OpenGL context of this window goes away. The player continues at the same
+    // position as soon as a view has a new one.
+    void releaseGraphics(QQuickWindow *window);
     
 Q_SIGNALS:
     void standbyChanged();
@@ -700,6 +703,12 @@ private:
     mpv_render_context *mpv_gl;
     // mpv's per-frame vsync fences, which libmpv never deletes itself (see utils/mpvglsync.h).
     MpvGlSync::FenceTracker m_mpvFences;
+    // Set by releaseGraphics() until a view has a new context: where to continue, or negative when
+    // nothing was loaded. Guarded by m_renderMutex.
+    std::optional<double> m_resumeAt;
+    QStringList m_loadCommand; // the last one, for resumeAfterGraphicsLoss()
+    std::optional<bool> m_pausedBeforeResume; // until that file is loaded
+    void resumeAfterGraphicsLoss();
     std::list<GpuPlayerSlot> m_playerSlots; // one per drawing context, until both are freed
     QOpenGLFramebufferObject* mpv_fbo;
     std::vector<MpvView*> mpv_views;

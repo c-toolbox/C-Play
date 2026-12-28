@@ -10,6 +10,7 @@
 #define MULTIVIDEOLAYER_H
 
 #include <layers/videolayer.h>
+#include <utils/sharedvalue.h>
 #include <utils/multivideoconfig.h>
 #include <utils/nodeidentityconfig.h>
 #include <utils/multivideohandler.h>
@@ -55,7 +56,7 @@ public:
     void setCompositionJson(const std::string& json);
 
     // Return the stored composition JSON content.
-    const std::string& compositionJson() const;
+    std::string compositionJson() const;
 
     // --- Node-side API ---
 
@@ -71,7 +72,7 @@ public:
 
     // Returns true only on nodes when sub-players are active.
     bool hasSubLayers() const override;
-    std::vector<std::shared_ptr<BaseLayer>>& getSubLayers() const override;
+    std::vector<std::shared_ptr<BaseLayer>> getSubLayers() const override;
 
     // When sub-players are active, these are no-ops (sub-players keep their
     // own per-entry grid/stereo mapping from the JSON config).
@@ -112,7 +113,7 @@ public:
     void decodeTypeAlways(const std::vector<std::byte>& data, unsigned int& pos) override;
 
 private:
-    std::string m_compositionJson;
+    SharedValue<std::string> m_compositionJson;
     bool m_compositionPendingApply = false; // node side: JSON received, sub-players not yet built
     bool m_compositionNeedsMasterApply = false;
 

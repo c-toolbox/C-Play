@@ -385,8 +385,7 @@ std::string DirectShowLayer::presetKey() const {
 }
 
 void DirectShowLayer::setPresetKey(const std::string& key) {
-    if (m_presetKey != key) {
-        m_presetKey = key;
+    if (m_presetKey.change(key)) {
         if (isMaster())
             setNeedSync();
     }
@@ -394,7 +393,7 @@ void DirectShowLayer::setPresetKey(const std::string& key) {
 
 void DirectShowLayer::encodeTypeCore(std::vector<std::byte>& data) {
     sgct::serializeObject(data, targetNode());
-    sgct::serializeObject(data, m_presetKey);
+    sgct::serializeObject(data, m_presetKey.get());
     sgct::serializeObject(data, m_useNoSignalImage.load());
     sgct::serializeObject(data, audioToMaster());
 }
@@ -403,7 +402,7 @@ void DirectShowLayer::decodeTypeCore(const std::vector<std::byte>& data, unsigne
     std::string target;
     sgct::deserializeObject(data, pos, target);
     setTargetNode(target);
-    sgct::deserializeObject(data, pos, m_presetKey);
+    deserializeShared(data, pos, m_presetKey);
     bool useNoSignalImage = false;
     sgct::deserializeObject(data, pos, useNoSignalImage);
     m_useNoSignalImage.store(useNoSignalImage);

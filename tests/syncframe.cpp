@@ -2,8 +2,11 @@
 
 #include "utils/catchup.h"
 #include "utils/noderejoin.h"
+#include "utils/sharedvalue.h"
 #include "utils/syncframe.h"
 #include "utils/syncrequest.h"
+#include "utils/syncversion.h"
+#include <atomic>
 #include <cmath>
 #include <iostream>
 #include <span>
@@ -354,6 +357,122 @@ void testCatchUp() {
         broken.frame(master += step, false, 1000.);
     check(!broken.catchUp.active() && !broken.paused, "stays paused forever");
 }
+
+template <typename Read>
+bool throws(Read read) {
+    try {
+        read();
+    } catch (const std::exception&) {
+        return true;
+    }
+    return false;
+}
+
+void testBounds() {
+    using sgct::serializeObject;
+    using sgct::deserializeObject;
+    std::vector<std::byte> data;
+    serializeObject(data, 1.5);
+    serializeObject(data, std::string("name"));
+    serializeObject(data, std::vector<int>{1, 2, 3});
+
+    const auto readAll = [](const std::vector<std::byte>& from) {
+        unsigned int pos = 0;
+        double number = 0.;
+        std::string text;
+        std::vector<int> values;
+        deserializeObject(from, pos, number);
+        deserializeObject(from, pos, text);
+        deserializeObject(from, pos, values);
+        check(number == 1.5 && text == "name" && values == std::vector<int>({1, 2, 3}) && pos == from.size(),
+              "does not read what was written");
+    };
+    readAll(data);
+    // Every place where the data can end.
+    for (size_t size = 0; size < data.size(); ++size) {
+        const std::vector<std::byte> cut(data.begin(), data.begin() + static_cast<std::ptrdiff_t>(size));
+        check(throws([&] { readAll(cut); }), "reads past the end");
+    }
+
+    // A size that is far too large, and a position behind the end.
+    std::vector<std::byte> wrong;
+    serializeObject(wrong, uint32_t(0xFFFFFFFF));
+    unsigned int pos = 0;
+    std::string text;
+    std::vector<double> values;
+    std::wstring wide;
+    check(throws([&] { deserializeObject(wrong, pos, text); }), "a text of 4 GB");
+    pos = 0;
+    check(throws([&] { deserializeObject(wrong, pos, values); }), "a list of 32 GB");
+    pos = 0;
+    check(throws([&] { deserializeObject(wrong, pos, wide); }), "a wide text of 8 GB");
+    pos = 1000;
+    bool flag = false;
+    check(throws([&] { deserializeObject(wrong, pos, flag); }), "a position behind the end");
+}
+
+void testVersion() {
+    using namespace cplay::sync;
+    const SyncVersion own{SyncFormat, "2.5.0 Beta 16"};
+    std::vector<std::byte> data;
+    sgct::serializeObject(data, true);
+    writeSyncVersion(data, own);
+    sgct::serializeObject(data, 7);
+    unsigned int pos = 0;
+    bool first = false;
+    int last = 0;
+    sgct::deserializeObject(data, pos, first);
+    check(readSyncVersion(data, pos) == own, "another version than was written");
+    sgct::deserializeObject(data, pos, last);
+    check(last == 7 && pos == data.size(), "does not continue after the version");
+
+    // Data from before the version was sent.
+    std::vector<std::byte> old;
+    sgct::serializeObject(old, int64_t(123456789));
+    pos = 0;
+    check(readSyncVersion(old, pos).format == 0 && pos == 0, "finds a version in old data");
+    pos = 0;
+    check(readSyncVersion({}, pos).format == 0, "finds a version in no data");
+
+    // The node's report.
+    const auto packet = versionPacket(3, own);
+    int node = 0;
+    SyncVersion reported;
+    check(parseVersionPacket(packet, node, reported) && node == 3 && reported == own, "wrong version of a node");
+    for (size_t size = 0; size < packet.size(); ++size)
+        check(!parseVersionPacket(std::span(packet).first(size), node, reported), "reads half a report");
+
+    NodeVersions versions;
+    check(versions.set(3, own) && !versions.set(3, own), "does not see the first report");
+    check(versions.set(3, {SyncFormat + 1, "x"}) && versions.get(3)->version == "x", "does not see another version");
+    versions.forget(3);
+    check(!versions.get(3) && versions.set(3, own), "remembers a node that is gone");
+}
+
+void testSharedValue() {
+    // One thread changes it while another reads: only whole values may be seen.
+    SharedValue<std::string> value(std::string(100, 'a'));
+    std::atomic_bool stop = false;
+    std::atomic_bool torn = false;
+    std::thread reader([&] {
+        while (!stop) {
+            const std::string text = value;
+            torn = torn || (text != std::string(100, 'a') && text != std::string(300, 'b'));
+        }
+    });
+    for (int i = 0; i < 100000; ++i)
+        value = i % 2 ? std::string(100, 'a') : std::string(300, 'b');
+    stop = true;
+    reader.join();
+    check(!torn, "half a value");
+    check(value.change("c") && !value.change("c") && value.get() == "c", "change() reports wrongly");
+    std::vector<std::byte> data;
+    sgct::serializeObject(data, value.get());
+    SharedValue<std::string> copy;
+    unsigned int pos = 0;
+    deserializeShared(data, pos, copy);
+    check(copy.get() == "c" && pos == data.size(), "does not read what was written");
+}
 } // namespace
 
 int main() {
@@ -364,6 +483,9 @@ int main() {
         testLeads();
         testCatchUp();
         testBatch();
+        testBounds();
+        testVersion();
+        testSharedValue();
         sgct::SharedData::destroy();
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';

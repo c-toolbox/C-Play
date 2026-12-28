@@ -79,6 +79,7 @@
 #include <utils/noderejoin.h>
 #include <utils/synctestpattern.h>
 #include <utils/syncframe.h>
+#include <utils/syncversion.h>
 #include <configmodel.h>
 
 #ifdef MDK_SUPPORT
@@ -120,6 +121,7 @@ cplay::sync::NodeLeads nodeLeads;
 bool joinedRunningShow = false;
 // Node: another node joined, which lines up with this one. Reports its leads until then.
 std::chrono::steady_clock::time_point reportLeadsUntil{};
+const cplay::sync::SyncVersion ownVersion{ cplay::sync::SyncFormat, CPLAY_VERSION };
 
 // The cluster configuration of this process, stored at file scope so the preWindow callback
 // (a plain function pointer) can inspect which of this node's windows are fullscreen right
@@ -451,9 +453,11 @@ static std::vector<std::byte> encode() {
     const bool terminate = SyncHelper::instance().variables.terminateNodes.load();
     serializeObject(data, syncOn);
     serializeObject(data, terminate);
+    // The fields above stay first in all versions, so that nodes of any version can be closed.
     if (terminate) {
         return data;
     }
+    cplay::sync::writeSyncVersion(data, ownVersion);
 
     // Fallback clock sample and UDP port for audio to master. Fill the stamp
     // last so serialization time does not count as network delay.
@@ -785,27 +789,36 @@ static std::vector<std::byte> encode() {
             needLayerSync |= std::exchange(layersWereBusy, busy);
             const bool resend = std::exchange(resendLayers, false);
             needLayerSync |= resend;
-            for (const auto& layer : layersToSync)
-                needLayerSync |= layer->needSync();
+            // Decided once per layer and frame: the GUI can switch node streaming meanwhile, and
+            // the type, the content and the need for a full packet have to agree.
+            std::vector<BaseLayer::NodePacket> packetKinds;
+            packetKinds.reserve(layersToSync.size());
+            for (const auto& layer : layersToSync) {
+                packetKinds.push_back(layer->nodePacket());
+                needLayerSync |= layer->needSync() || layer->sentToNodesAs() != packetKinds.back();
+            }
 
             serializeObject(data, needLayerSync);
             serializeObject(data, Application::instance().slidesModel()->preLoadLayers());
             serializeObject(data, static_cast<int>(layersToSync.size()));
             std::vector<std::byte> payload;
-            for (const auto& layer : layersToSync) {
+            for (size_t i = 0; i < layersToSync.size(); ++i) {
+                const auto& layer = layersToSync[i];
+                const BaseLayer::NodePacket kind = packetKinds[i];
                 serializeObject(data, layer->identifier());
-                const bool full = needLayerSync && (resend || layer->needSync());
+                const bool full = needLayerSync && (resend || layer->needSync() || layer->sentToNodesAs() != kind);
                 if (needLayerSync) {
                     serializeObject(data, full);
-                    serializeObject(data, layer->syncTypeForNodes());
+                    serializeObject(data, layer->syncTypeForNodes(kind));
                 }
                 payload.clear();
                 if (full) {
                     layer->consumeSyncRequest();
-                    layer->encodeFullForNodes(payload);
+                    layer->encodeFullForNodes(payload, kind);
+                    layer->setSentToNodesAs(kind);
                 }
                 else {
-                    layer->encodeAlwaysForNodes(payload);
+                    layer->encodeAlwaysForNodes(payload, kind);
                 }
                 serializeObject(data, static_cast<int>(payload.size()));
                 data.insert(data.end(), payload.begin(), payload.end());
@@ -888,24 +901,55 @@ static void applyShowFiles(const cplay::sync::ShowFiles& files) {
     joinedRunningShow = true;
 }
 
+// Node: errors in the received data would come with every frame, so only some are logged.
+static void logDecodeError(const std::string& error) {
+    static std::chrono::steady_clock::time_point lastLogged{};
+    static int skipped = 0;
+    const auto now = std::chrono::steady_clock::now();
+    if (now - lastLogged < std::chrono::seconds(5)) {
+        ++skipped;
+        return;
+    }
+    lastLogged = now;
+    Log::Error(std::format("Decode: {} ({} more errors since the last message)", error, std::exchange(skipped, 0)));
+}
+
+// Node: whether the data of the master can be read. Tells the master about this node's version,
+// repeatedly while it can not, as the operator only sees the master.
+static bool sameVersionAsMaster(const cplay::sync::SyncVersion& master) {
+    static std::optional<cplay::sync::SyncVersion> lastMaster;
+    static std::chrono::steady_clock::time_point lastReport{};
+    const auto now = std::chrono::steady_clock::now();
+    const bool same = master.format == ownVersion.format;
+    const bool changed = lastMaster != master;
+    if (changed) {
+        lastMaster = master;
+        const std::string name = master.format == 0 ? "an older version" : master.version;
+        if (!same)
+            Log::Error(std::format("The master runs {} and this node {}. This node shows nothing, as it can not read "
+                                   "the data of that version. Install the same version on both.", name, ownVersion.version));
+        else if (master.version != ownVersion.version)
+            Log::Warning(std::format("The master runs {} and this node {}", name, ownVersion.version));
+    }
+    if (changed || (!same && now - lastReport > std::chrono::seconds(5))) {
+        lastReport = now;
+        static int packageCounter = 0;
+        try {
+            NetworkManager::instance().transferData(
+                cplay::sync::versionPacket(ClusterManager::instance().thisNodeId(), ownVersion), packageCounter++);
+        } catch (...) {
+            // The connection to the master is down; this node closes or reconnects.
+        }
+    }
+    return same;
+}
+
 // SGCT invokes decode in receive order on the render thread. Continuous
 // state follows the latest packet. Commands are consumed in postSyncPreDraw.
-static void decode(const std::vector<std::byte> &data) {
+// Reading past the end of the data throws (see sgct::deserializeObject()).
+static void decodeFrame(const std::vector<std::byte> &data) {
     unsigned int pos = 0;
 
-    // Helper to check if there's enough data remaining before deserializing.
-    // Returns false and logs an error if the buffer is exhausted.
-    auto safeToRead = [&data, &pos](size_t minBytesNeeded = 1) -> bool {
-        if (pos + minBytesNeeded > data.size()) {
-            Log::Error("Decode: buffer exhausted at pos " + std::to_string(pos) +
-                       " (need " + std::to_string(minBytesNeeded) +
-                       ", have " + std::to_string(data.size()) + ")");
-            return false;
-        }
-        return true;
-    };
-
-    if (!safeToRead(2 * sizeof(bool))) return;
     bool syncOn = false;
     bool terminate = false;
     deserializeObject(data, pos, syncOn);
@@ -915,18 +959,18 @@ static void decode(const std::vector<std::byte> &data) {
         SyncHelper::instance().variables.terminateNodes = true;
         return;
     }
+    if (!sameVersionAsMaster(cplay::sync::readSyncVersion(data, pos)))
+        return;
 
     // Audio to master clock reference. Decoded on the render thread, not as the data arrives, so
     // this is only a fallback for the clock packets on the data transfer connection (see
     // ClusterClock).
-    if (!safeToRead(sizeof(int64_t) + sizeof(uint16_t))) return;
     int64_t masterClockNs = 0;
     uint16_t nodeAudioPort = 0;
     deserializeObject(data, pos, masterClockNs);
     deserializeObject(data, pos, nodeAudioPort);
     nodeaudio::ClusterClock::instance().onMasterStamp(masterClockNs, nodeAudioPort);
 
-    if (!safeToRead(sizeof(bool) + 4 * sizeof(float))) return;
     bool generalLoggingEnabled = false;
     deserializeObject(data, pos, generalLoggingEnabled);
     SyncHelper::instance().variables.generalLoggingEnabled = generalLoggingEnabled;
@@ -935,21 +979,17 @@ static void decode(const std::vector<std::byte> &data) {
     deserializeObject(data, pos, SyncHelper::instance().variables.alphaFg);
     deserializeObject(data, pos, SyncHelper::instance().variables.blackFade);
 
-    if (!safeToRead()) return;
     bool mpvConfFolderSync = false;
     deserializeObject(data, pos, mpvConfFolderSync);
     if (mpvConfFolderSync) {
-        if (!safeToRead()) return;
         std::string mpvConfFolder;
         deserializeObject(data, pos, mpvConfFolder);
         applyMasterMpvConfFolder(mpvConfFolder);
     }
 
-    if (!safeToRead(sizeof(int))) return;
     int syncTestMode = SyncTestPattern::Off;
     deserializeObject(data, pos, syncTestMode);
     if (syncTestMode != SyncTestPattern::Off) {
-        if (!safeToRead(sizeof(uint32_t))) return;
         uint32_t syncTestFrame = 0;
         deserializeObject(data, pos, syncTestFrame);
         SyncHelper::instance().variables.syncTestFrame = syncTestFrame;
@@ -963,7 +1003,6 @@ static void decode(const std::vector<std::byte> &data) {
             Log::Error("Decode: incomplete main video mix");
             return;
         }
-        if (!safeToRead(2 * sizeof(double) + sizeof(bool) + sizeof(int))) return;
         double timePosition = 0.;
         bool timeDirty = false;
         deserializeObject(data, pos, timePosition);
@@ -972,11 +1011,9 @@ static void decode(const std::vector<std::byte> &data) {
         deserializeObject(data, pos, SyncHelper::instance().variables.seekTarget);
 
         // Time threshold - only sync when dirty to save bandwidth
-        if (!safeToRead()) return;
         bool currentTimeThresholdDirty = false;
         deserializeObject(data, pos, currentTimeThresholdDirty);
         if (currentTimeThresholdDirty) {
-            if (!safeToRead()) return;
             deserializeObject(data, pos, SyncHelper::instance().variables.timeThreshold);
         }
 
@@ -986,17 +1023,14 @@ static void decode(const std::vector<std::byte> &data) {
         bool mpvSync = false;
         deserializeObject(data, pos, mpvSync);
         if (mpvSync) {
-            if (!safeToRead()) return;
             deserializeObject(data, pos, SyncHelper::instance().variables.timeThresholdSetSkips);
             deserializeObject(data, pos, SyncHelper::instance().variables.timeThresholdEnabled);
             deserializeObject(data, pos, SyncHelper::instance().variables.timeThresholdOnLoopOnly);
 
             // Frame sync - only sync when dirty to save bandwidth
-            if (!safeToRead()) return;
             bool cFrameSyncDirty = false;
             deserializeObject(data, pos, cFrameSyncDirty);
             if (cFrameSyncDirty) {
-                if (!safeToRead()) return;
                 deserializeObject(data, pos, SyncHelper::instance().variables.frameSyncEnabled);
                 deserializeObject(data, pos, SyncHelper::instance().variables.frameSyncSeekThreshold);
                 deserializeObject(data, pos, SyncHelper::instance().variables.frameSyncSpeedAdjustThreshold);
@@ -1006,16 +1040,13 @@ static void decode(const std::vector<std::byte> &data) {
             deserializeObject(data, pos, SyncHelper::instance().variables.enableAudioOnNodes);
 
             if (SyncHelper::instance().variables.enableAudioOnNodes) {
-                if (!safeToRead()) return;
                 deserializeObject(data, pos, SyncHelper::instance().variables.loadAudioInVidFolder);
                 deserializeObject(data, pos, SyncHelper::instance().variables.audioId);
                 deserializeObject(data, pos, SyncHelper::instance().variables.audioTrackFile);
             }
-            if (!safeToRead()) return;
             deserializeObject(data, pos, SyncHelper::instance().variables.volume);
             deserializeObject(data, pos, SyncHelper::instance().variables.volumeMute);
 
-            if (!safeToRead()) return;
             deserializeObject(data, pos, SyncHelper::instance().variables.gridToMapOn);
             deserializeObject(data, pos, SyncHelper::instance().variables.stereoscopicMode);
             deserializeObject(data, pos, SyncHelper::instance().variables.eofMode);
@@ -1038,7 +1069,6 @@ static void decode(const std::vector<std::byte> &data) {
             deserializeObject(data, pos, SyncHelper::instance().variables.planeConsiderAspectRatio);
             deserializeObject(data, pos, SyncHelper::instance().variables.fisheyeCropEnabled);
             if (SyncHelper::instance().variables.fisheyeCropEnabled) {
-                if (!safeToRead(8 * sizeof(float))) return;
                 deserializeObject(data, pos, SyncHelper::instance().variables.fisheyeCropFov);
                 deserializeObject(data, pos, SyncHelper::instance().variables.fisheyeCropYaw);
                 deserializeObject(data, pos, SyncHelper::instance().variables.fisheyeCropPitch);
@@ -1051,34 +1081,26 @@ static void decode(const std::vector<std::byte> &data) {
 
             deserializeObject(data, pos, SyncHelper::instance().variables.circularEnabled);
             if (SyncHelper::instance().variables.circularEnabled) {
-                if (!safeToRead(sizeof(bool) + 2 * sizeof(double))) return;
                 deserializeObject(data, pos, SyncHelper::instance().variables.circularSurfaceWidthCM);
                 deserializeObject(data, pos, SyncHelper::instance().variables.circularSeamDegrees);
                 deserializeObject(data, pos, SyncHelper::instance().variables.circularClockwise);
             }
-            if (!safeToRead()) return;
             deserializeObject(data, pos, SyncHelper::instance().variables.autoAspectRoi);
 
             // Looptime
-            if (!safeToRead()) return;
             if (cplay::sync::readCommand(data, pos, SyncHelper::instance().variables.loopTimeDirty)) {
-                if (!safeToRead()) return;
                 deserializeObject(data, pos, SyncHelper::instance().variables.loopTimeEnabled);
                 deserializeObject(data, pos, SyncHelper::instance().variables.loopTimeA);
                 deserializeObject(data, pos, SyncHelper::instance().variables.loopTimeB);
             }
 
             // Speed
-            if (!safeToRead()) return;
             if (cplay::sync::readCommand(data, pos, SyncHelper::instance().variables.speedDirty)) {
-                if (!safeToRead()) return;
                 deserializeObject(data, pos, SyncHelper::instance().variables.playbackSpeed);
             }
 
             // Eq
-            if (!safeToRead()) return;
             if (cplay::sync::readCommand(data, pos, SyncHelper::instance().variables.eqDirty)) {
-                if (!safeToRead()) return;
                 deserializeObject(data, pos, SyncHelper::instance().variables.eqContrast);
                 deserializeObject(data, pos, SyncHelper::instance().variables.eqBrightness);
                 deserializeObject(data, pos, SyncHelper::instance().variables.eqGamma);
@@ -1087,11 +1109,9 @@ static void decode(const std::vector<std::byte> &data) {
         }
 
         // PlayerController variables - conditionally synced
-        if (!safeToRead()) return;
         bool pcSync = false;
         deserializeObject(data, pos, pcSync);
         if (pcSync) {
-            if (!safeToRead()) return;
             deserializeObject(data, pos, SyncHelper::instance().variables.gridToMapOnBg);
             deserializeObject(data, pos, SyncHelper::instance().variables.gridToMapOnFg);
             deserializeObject(data, pos, SyncHelper::instance().variables.stereoscopicModeBg);
@@ -1101,7 +1121,6 @@ static void decode(const std::vector<std::byte> &data) {
             deserializeObject(data, pos, SyncHelper::instance().variables.viewMode);
             deserializeObject(data, pos, SyncHelper::instance().variables.masterNdiOnNodes);
             if (SyncHelper::instance().variables.masterNdiOnNodes > 0) {
-                if (!safeToRead()) return;
                 deserializeObject(data, pos, SyncHelper::instance().variables.masterNdiName);
             }
             bool windowOnTop = false;
@@ -1112,16 +1131,13 @@ static void decode(const std::vector<std::byte> &data) {
             deserializeObject(data, pos, SyncHelper::instance().variables.windowHideInsteadOfFade);
 
             // Screenshot
-            if (!safeToRead()) return;
             if (cplay::sync::readCommand(data, pos, SyncHelper::instance().variables.takeScreenshot)) {
-                if (!safeToRead()) return;
                 deserializeObject(data, pos, SyncHelper::instance().variables.screenshotPath);
                 deserializeObject(data, pos, SyncHelper::instance().variables.captureBackBuffer);
             }
         }
 
         // Strings
-        if (!safeToRead(sizeof(int))) return;
         int transferedImageId = -1;
         deserializeObject(data, pos, transferedImageId);
 
@@ -1131,7 +1147,6 @@ static void decode(const std::vector<std::byte> &data) {
         cplay::sync::applyPosition(timePosition, timeDirty, newLoad,
                                    sync.variables.timePosition, sync.variables.timeDirty);
         if (newLoad) {
-            if (!safeToRead()) return;
             deserializeObject(data, pos, sync.variables.loadFile);
             deserializeObject(data, pos, sync.variables.loadedFile);
             deserializeObject(data, pos, sync.variables.loadFileId);
@@ -1141,20 +1156,16 @@ static void decode(const std::vector<std::byte> &data) {
             sync.variables.multiVideoConfigDirty = false;
 #endif
         } else if (transferedImageId == 1) {
-            if (!safeToRead()) return;
             deserializeObject(data, pos, SyncHelper::instance().variables.overlayFileDirty);
             deserializeObject(data, pos, SyncHelper::instance().variables.overlayFile);
         } else if (transferedImageId == 2) {
-            if (!safeToRead()) return;
             deserializeObject(data, pos, SyncHelper::instance().variables.bgImageFileDirty);
             deserializeObject(data, pos, SyncHelper::instance().variables.bgImageFile);
         } else if (transferedImageId == 3) {
-            if (!safeToRead()) return;
             deserializeObject(data, pos, SyncHelper::instance().variables.fgImageFileDirty);
             deserializeObject(data, pos, SyncHelper::instance().variables.fgImageFile);
 #ifdef MULTI_VIDEO_LAYER
         } else if (transferedImageId == 4) {
-            if (!safeToRead()) return;
             deserializeObject(data, pos, SyncHelper::instance().variables.multiVideoEnabled);
             deserializeObject(data, pos, SyncHelper::instance().variables.multiVideoConfig);
             SyncHelper::instance().variables.multiVideoConfigDirty = true;
@@ -1166,13 +1177,11 @@ static void decode(const std::vector<std::byte> &data) {
 #endif
 #ifdef CAPTURE_SUPPORT
         } else if (transferedImageId == 5) {
-            if (!safeToRead()) return;
             deserializeObject(data, pos, SyncHelper::instance().variables.noSignalImageCapture);
             BaseLayer::setNoSignalImageFile(BaseLayer::CAPTURE, SyncHelper::instance().variables.noSignalImageCapture);
 #endif
 #ifdef DIRECTSHOW_SUPPORT
         } else if (transferedImageId == 6) {
-            if (!safeToRead()) return;
             deserializeObject(data, pos, SyncHelper::instance().variables.noSignalImageDirectShow);
             BaseLayer::setNoSignalImageFile(BaseLayer::DIRECTSHOW, SyncHelper::instance().variables.noSignalImageDirectShow);
 #endif
@@ -1209,11 +1218,9 @@ static void decode(const std::vector<std::byte> &data) {
         }
 
         // Subtitle sync
-        if (!safeToRead()) return;
         bool subTitleIsSyncing = false;
         deserializeObject(data, pos, subTitleIsSyncing);
         if (subTitleIsSyncing && mainSubtitleLayer) {
-            if (!safeToRead()) return;
             bool subTitleFullSync = false;
             deserializeObject(data, pos, subTitleFullSync);
             if (subTitleFullSync) {
@@ -1236,6 +1243,14 @@ static void decode(const std::vector<std::byte> &data) {
         if (windowOnTop == std::byte{0} || windowOnTop == std::byte{1}) {
             SyncHelper::instance().variables.windowOnTop.store(windowOnTop == std::byte{1});
         }
+    }
+}
+
+static void decode(const std::vector<std::byte> &data) {
+    try {
+        decodeFrame(data);
+    } catch (const std::exception& e) {
+        logDecodeError(e.what());
     }
 }
 
@@ -1665,14 +1680,18 @@ static void applyLayerFrame(const cplay::sync::LayerFrame& frame) {
         if (!layer)
             continue;
 
-        unsigned int pos = 0;
-        if (packet.full)
-            layer->decodeFull(packet.payload, pos);
-        else
-            layer->decodeAlways(packet.payload, pos);
-        if (pos > packet.payload.size()) {
-            Log::Warning("Decode: layer payload overrun for layer " + std::to_string(packet.id));
-            continue;
+        // An error in one layer leaves the others as they are.
+        try {
+            unsigned int pos = 0;
+            if (packet.full)
+                layer->decodeFull(packet.payload, pos);
+            else
+                layer->decodeAlways(packet.payload, pos);
+        } catch (const std::exception& e) {
+            logDecodeError(std::format("layer {} of type '{}': {}", packet.id, layer->typeName(), e.what()));
+            // One that was shown before stays in the list.
+            if (!frame.replacesList || findLayer(secondaryLayers) != layer)
+                continue;
         }
         if (joined && layer->shouldUpdate())
             layer->catchUpAfterLoad();
@@ -2581,6 +2600,16 @@ static void dataTransferDecode(std::span<const std::byte> packet, int packageId,
     int node = 0;
     if (cplay::sync::Leads leads; cplay::sync::parseLeadPacket(packet, node, leads)) {
         nodeLeads.set(node, std::move(leads), steadySeconds());
+        return;
+    }
+    if (cplay::sync::SyncVersion version; cplay::sync::parseVersionPacket(packet, node, version)) {
+        if (cplay::sync::NodeVersions::instance().set(node, version)) {
+            if (version.format != ownVersion.format)
+                Log::Error(std::format("Node {} runs {} and shows nothing, as the master runs {}. Install the same "
+                                       "version on both.", node, version.version, ownVersion.version));
+            else if (version.version != ownVersion.version)
+                Log::Warning(std::format("Node {} runs {} and the master {}", node, version.version, ownVersion.version));
+        }
         return;
     }
 

@@ -9,6 +9,7 @@
 #define RESTLAYER_H
 
 #include <layers/baselayer.h>
+#include <utils/sharedvalue.h>
 #include <string>
 #include <functional>
 #include <QObject>
@@ -67,9 +68,9 @@ private:
     void onRequestFinished(int statusCode, const QString &responseBody, const QString &error);
     bool useWebSocket() const;
 
-    std::string m_url;
+    SharedValue<std::string> m_url;
     int m_method = GET;
-    std::string m_parameters;
+    SharedValue<std::string> m_parameters;
     bool m_ignoreStatus = false;
 
     HttpClientModel* m_httpClientModel = nullptr;

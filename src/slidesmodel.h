@@ -337,6 +337,7 @@ public:
     Q_INVOKABLE void clearRecentPresentations();
 
     void runRenderOnLayersThatShouldUpdate(bool updateRendering);
+    void releaseLayerGraphics(); // see BaseLayer::releaseGraphics()
 
     Q_INVOKABLE void startTimeline(int slideIdx);
     Q_INVOKABLE void startTimelineFrom(int slideIdx, int startMs);

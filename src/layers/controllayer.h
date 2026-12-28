@@ -9,6 +9,7 @@
 #define CONTROLLAYER_H
 
 #include <layers/baselayer.h>
+#include <utils/sharedvalue.h>
 #include <functional>
 
 class ControlLayer : public BaseLayer {
@@ -38,8 +39,8 @@ public:
     static void setDispatchCallback(DispatchCallback cb);
 
 private:
-    std::string m_operation;
-    std::string m_parameter;
+    SharedValue<std::string> m_operation;
+    SharedValue<std::string> m_parameter;
 
     static DispatchCallback s_dispatchCallback;
 };

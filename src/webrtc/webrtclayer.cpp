@@ -386,6 +386,24 @@ void WebRTCLayer::cleanup() {
     releaseGlResources();
 }
 
+void WebRTCLayer::releaseGraphics() {
+    BaseLayer::releaseGraphics();
+    releaseYuvObjects();
+}
+
+void WebRTCLayer::releaseYuvObjects() {
+    // In another context the names cannot be deleted; they go when that context is destroyed.
+    if (m_yuvFbo && currentNativeGlContext() == m_yuvObjectsContext) {
+        glDeleteFramebuffers(1, &m_yuvFbo);
+        glDeleteVertexArrays(1, &m_yuvVao);
+    }
+    m_yuvFbo = 0;
+    m_yuvVao = 0;
+    m_yuvObjectsContext = nullptr;
+    m_yuvFboTexture = 0;
+    m_yuvFboComplete = false;
+}
+
 void WebRTCLayer::releaseGlResources() {
     // The decoder has stopped (cleanup() calls stop() first), so no slot is being written.
     {
@@ -401,17 +419,8 @@ void WebRTCLayer::releaseGlResources() {
         m_slotBuffersFailed = false;
     }
 
-    // Deleting the framebuffer first also releases its reference to the output texture. In
-    // another context the names cannot be deleted; they go when that context is destroyed.
-    if (m_yuvFbo && currentNativeGlContext() == m_yuvObjectsContext) {
-        glDeleteFramebuffers(1, &m_yuvFbo);
-        glDeleteVertexArrays(1, &m_yuvVao);
-    }
-    m_yuvFbo = 0;
-    m_yuvVao = 0;
-    m_yuvObjectsContext = nullptr;
-    m_yuvFboTexture = 0;
-    m_yuvFboComplete = false;
+    // Deleting the framebuffer first also releases its reference to the output texture.
+    releaseYuvObjects();
 
     if (renderData.texId && renderData.width > 0) {
         glDeleteTextures(1, &renderData.texId);
@@ -676,11 +685,10 @@ void WebRTCLayer::setWhepUrl(std::string url) {
 }
 
 void WebRTCLayer::setAuthUsername(std::string username) {
-    if (username == m_authUsername) {
+    if (!m_authUsername.change(std::move(username))) {
         return;
     }
 
-    m_authUsername = std::move(username);
     setNeedSync();
     if (m_shouldRun.load(std::memory_order_relaxed)) {
         startSource(); // reconnect so the new Authorization header takes effect
@@ -688,11 +696,10 @@ void WebRTCLayer::setAuthUsername(std::string username) {
 }
 
 void WebRTCLayer::setAuthPassword(std::string password) {
-    if (password == m_authPassword) {
+    if (!m_authPassword.change(std::move(password))) {
         return;
     }
 
-    m_authPassword = std::move(password);
     setNeedSync();
     if (m_shouldRun.load(std::memory_order_relaxed)) {
         startSource(); // reconnect so the new Authorization header takes effect
@@ -721,8 +728,8 @@ void WebRTCLayer::setSyncDelayMs(int delayMs) {
 }
 
 void WebRTCLayer::encodeTypeCore(std::vector<std::byte> &data) {
-    sgct::serializeObject(data, m_authUsername);
-    sgct::serializeObject(data, m_authPassword);
+    sgct::serializeObject(data, m_authUsername.get());
+    sgct::serializeObject(data, m_authPassword.get());
     sgct::serializeObject(data, m_masterRelayEnabled);
     sgct::serializeObject(data, m_syncDelayMs.load(std::memory_order_relaxed));
 }
@@ -731,8 +738,8 @@ void WebRTCLayer::decodeTypeCore(const std::vector<std::byte> &data, unsigned in
     // Master and nodes always run the same build (the relay protocol version is checked), so
     // the fields are read unconditionally; a size check cannot detect missing fields here
     // anyway, since the buffer continues with the next section.
-    sgct::deserializeObject(data, pos, m_authUsername);
-    sgct::deserializeObject(data, pos, m_authPassword);
+    deserializeShared(data, pos, m_authUsername);
+    deserializeShared(data, pos, m_authPassword);
     sgct::deserializeObject(data, pos, m_masterRelayEnabled);
     int syncDelayMs = kWebRtcDefaultSyncDelayMs;
     sgct::deserializeObject(data, pos, syncDelayMs);
@@ -817,8 +824,8 @@ WebRtcStreamConfig WebRTCLayer::buildConfig() const {
     // HTTP Basic auth is carried as an Authorization header on the WHEP request. The explicit
     // layer credentials take precedence; if they are empty, WhepClient falls back to any
     // credentials embedded in the URL (user:pass@host).
-    config.username = QString::fromStdString(m_authUsername);
-    config.password = QString::fromStdString(m_authPassword);
+    config.username = QString::fromStdString(m_authUsername.get());
+    config.password = QString::fromStdString(m_authPassword.get());
     return config;
 }
 

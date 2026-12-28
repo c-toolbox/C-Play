@@ -7,6 +7,7 @@
 #pragma once
 
 #include <layers/baselayer.h>
+#include <utils/sharedvalue.h>
 #include "webrtc/audiodecoder.h"
 #include "webrtc/videodecoder.h"
 #include "webrtc/webrtcplayoutclock.h"
@@ -95,6 +96,7 @@ public:
     ~WebRTCLayer() override;
 
     void cleanup() override;
+    void releaseGraphics() override;
     void initialize() override;
     void update(bool updateRendering = true) override;
     void updateFrame() override;
@@ -220,6 +222,7 @@ private:
     bool ensureYuvProgram();
     void ensureOutputTexture(int width, int height);
     void releaseGlResources();
+    void releaseYuvObjects();
 
     // Audio decode worker thread only (queue access is mutex protected). The media
     // callback just copies payloads into m_audioQueue.
@@ -250,8 +253,8 @@ private:
     std::shared_ptr<std::atomic<bool>> m_alive = std::make_shared<std::atomic<bool>>(true);
     // HTTP Basic authentication for the WHEP endpoint, sent as an Authorization header on the
     // WHEP request. Persisted with the layer and synced to nodes; empty username disables it.
-    std::string m_authUsername;
-    std::string m_authPassword;
+    SharedValue<std::string> m_authUsername;
+    SharedValue<std::string> m_authPassword;
 
     // Master relay (default on): the master pulls once and relays to the nodes via WebRtcHub;
     // when off, each node that has this layer pulls its own WHEP copy directly. Synced like

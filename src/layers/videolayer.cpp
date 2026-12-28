@@ -397,6 +397,18 @@ void VideoLayer::releasePlayer() {
         std::chrono::duration<double, std::milli>(lastRelease - now).count()));
 }
 
+void VideoLayer::releaseGraphics() {
+    MpvLayer::releaseGraphics();
+    if (!m_data.mpvInitializedGL)
+        return;
+    // Streams have no position to continue from.
+    if (!m_data.isStream && !m_data.loadedFile.empty())
+        m_resume = {m_data.loadedFile, position()};
+    closeForRelease();
+    releaseGL();
+    m_releaseAskedAt = {};
+}
+
 void VideoLayer::update(bool updateRendering) {
     m_releaseAskedAt = {};
     MpvLayer::update(updateRendering);

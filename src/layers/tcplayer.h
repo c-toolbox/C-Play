@@ -7,6 +7,7 @@
 #ifndef TCPLAYER_H
 #define TCPLAYER_H
 #include <layers/baselayer.h>
+#include <utils/sharedvalue.h>
 #include <QPointer>
 #include <atomic>
 #include <memory>
@@ -35,6 +36,6 @@ private:
     };
     std::shared_ptr<Trigger> m_trigger = std::make_shared<Trigger>();
     QPointer<TcpControlManager> m_manager;
-    std::string m_commandId;
+    SharedValue<std::string> m_commandId;
 };
 #endif

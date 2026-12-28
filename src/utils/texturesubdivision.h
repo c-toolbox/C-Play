@@ -10,6 +10,7 @@
 
 #include <cstddef>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <utility>
 #include <vector>
@@ -76,7 +77,7 @@ public:
     std::string activePlaneName() const;
 
     bool hasSubLayers() const;
-    std::vector<std::shared_ptr<BaseLayer>>& subLayers() const;
+    std::vector<std::shared_ptr<BaseLayer>> subLayers() const;
 
     // CPU path, called before uploading a new frame. Returns true for a QR control frame,
     // which must not be uploaded. Queued QR commands run against the texture last passed to
@@ -116,6 +117,9 @@ private:
     void onQRCommand(const QRCommand& command);
     void copyToBackup(unsigned int texId, int width, int height);
 
+    // The GUI thread and QR commands (render thread) replace the sublayers, while others draw
+    // them or send them to the nodes. Recursive, as the public functions use each other.
+    mutable std::recursive_mutex m_mutex;
     BaseLayer* m_owner;
     std::unique_ptr<QRCommandProcessor> m_qrProcessor;
     std::unique_ptr<QROperationHandler> m_qrOpHandler;

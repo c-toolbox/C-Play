@@ -17,6 +17,7 @@
 #include "playlist/playlistmodel.h"
 #include "slidesmodel.h"
 #include "utils/nodemediafolder.h"
+#include "utils/syncversion.h"
 
 #include <nlohmann/json.hpp>
 #include <sgct/sgct.h>
@@ -633,11 +634,18 @@ void PreShowCheck::rebuild() {
         if (!nodeConnected(nodeId)) {
             m_connectedSince.remove(nodeId);
             m_answers.remove(nodeId);
+            cplay::sync::NodeVersions::instance().forget(nodeId);
             nodeProblem(tr("Not connected"));
             continue;
         }
         if (!m_connectedSince.contains(nodeId))
             m_connectedSince.insert(nodeId, now);
+        if (const auto version = cplay::sync::NodeVersions::instance().get(nodeId);
+            version && version->format != cplay::sync::SyncFormat) {
+            nodeProblem(tr("Shows nothing: it runs C-Play %1 and the master %2")
+                            .arg(QString::fromStdString(version->version), Application::version()));
+            continue;
+        }
         const auto answer = m_answers.constFind(nodeId);
         const bool answered = answer != m_answers.constEnd();
         if (now - (answered ? answer->receivedMs : m_connectedSince.value(nodeId)) > kAnswerTimeoutMs) {

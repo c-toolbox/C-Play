@@ -9,6 +9,7 @@
 #define CAPTURELAYER_H
 
 #include <layers/baselayer.h>
+#include <utils/sharedvalue.h>
 #include <capture/capturebackend.h>
 #include <atomic>
 #include <memory>
@@ -81,7 +82,7 @@ private:
     bool nodeCaptureSize(int& width, int& height) const;
     void masterPlaceholderSize(int& width, int& height) const override;
 
-    std::string m_presetKey;
+    SharedValue<std::string> m_presetKey;
     mutable std::mutex m_targetMutex;
     std::string m_targetNode;
     mutable std::mutex m_backendMutex; // m_backend is swapped on the render thread, read by statusText()

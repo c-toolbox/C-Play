@@ -9,6 +9,7 @@
 #define DIRECTSHOWLAYER_H
 
 #include <layers/baselayer.h>
+#include <utils/sharedvalue.h>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -385,7 +386,7 @@ private:
     std::string m_captureAudioDevice;
 
     // Stable key of the predefined DirectShow setup this layer was created from (entry title); empty for custom devices/files. Synced to all machines via encodeTypeCore/decodeTypeCore.
-    std::string m_presetKey;
+    SharedValue<std::string> m_presetKey;
 
     // Deferred GL cleanup: texture IDs queued here from any thread,
     // deleted on the render thread by processPendingGLCleanup().

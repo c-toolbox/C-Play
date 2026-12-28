@@ -9,6 +9,7 @@
 #define MPVLAYER_H
 
 #include <client.h>
+#include <utils/sharedvalue.h>
 #include <layers/baselayer.h>
 #include <atomic>
 #include <chrono>
@@ -82,7 +83,7 @@ public:
         std::string jackMpvName;    // mpv's own JACK client name
 
         // Optional separate audio file to pass via loadfile command (mirrors MpvObject behavior)
-        std::string audioFile;
+        SharedValue<std::string> audioFile;
         // Optional list of audio files for the next loadFile() (node media folders). When set,
         // it replaces audioFile and the automatic loading of audio files from the video folder.
         std::vector<std::string> audioFiles;
@@ -95,7 +96,7 @@ public:
         bool selectAudioByFile = false;
         std::string audioTrackFile;
         // Optional per-layer mpv options identifier (base name of <id>_<suffix>.json in data/mpv-conf)
-        std::string mpvOptionsName;
+        SharedValue<std::string> mpvOptionsName;
         std::string mpvOptionsName_Dec = "";
         // Last options identifier actually pushed to mpv, to avoid redundant re-loads
         std::string mpvOptionsNameApplied = "";
@@ -343,6 +344,12 @@ protected:
     // separate audio file (audio-file=). VulkanVideoLayer uses it for its audio-only mpv.
     virtual std::vector<std::string> loadFileOptions(const std::string &filePath) const;
     double m_loadStart = 0.;
+    // Where the next load of this file continues, once: it was closed while it was shown.
+    struct Resume {
+        std::string file;
+        double position = 0.;
+    };
+    Resume m_resume;
     // False while the layer has to wait before initializeGL() can be called.
     virtual bool readyForGL() { return true; }
     // Played as the main video (or a part of it), not as a layer of a slide.

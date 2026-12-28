@@ -87,22 +87,30 @@ void TextLayer::updateFrame() {
 
     // If new text and rendered text is the same, we do not need to update
     const bool dirty = m_renderDirty.exchange(false);
-    auto currentText = text();
-    if (!dirty && currentText == m_data.text) {
+    std::unique_lock lock(m_textMutex);
+    if (!dirty && m_text == m_data.text) {
         return;
     }
-    m_data.text = std::move(currentText);
+    m_data.text = m_text;
+    const std::string fontName = m_fontName;
+    const std::string fontPath = m_fontPath;
+    const int fontSize = m_fontSize;
+    const TextAlign alignment = static_cast<TextAlign>(m_alignment);
+    const glm::vec4 color = m_color;
+    const bool backgroundEnabled = m_backgroundEnabled;
+    const glm::vec4 backgroundColor = m_backgroundColor;
+    lock.unlock();
 
-    if (m_fontName.empty()) {
+    if (fontName.empty()) {
         sgct::Log::Warning("TextLayer: Font name is empty.");
         return;
     }
-    if (m_fontPath.empty()) {
-        sgct::Log::Warning(std::format("TextLayer: Font path is empty for font {}", m_fontName));
+    if (fontPath.empty()) {
+        sgct::Log::Warning(std::format("TextLayer: Font path is empty for font {}", fontName));
         return;
     }
     std::lock_guard fontLock(GlyphFont::mutex());
-    GlyphFont* font = GlyphFont::get(m_fontPath, m_fontSize);
+    GlyphFont* font = GlyphFont::get(fontPath, fontSize);
     if (font == nullptr)
         return;
 
@@ -111,8 +119,8 @@ void TextLayer::updateFrame() {
     GLint viewport[4];
     glGetIntegerv(GL_VIEWPORT, viewport);
     glViewport(0, 0, m_data.fboWidth, m_data.fboHeight);
-    if (m_backgroundEnabled)
-        glClearColor(m_backgroundColor.x, m_backgroundColor.y, m_backgroundColor.z, 1.f);
+    if (backgroundEnabled)
+        glClearColor(backgroundColor.x, backgroundColor.y, backgroundColor.z, 1.f);
     else
         glClearColor(0, 0, 0, 0);
     glClear(GL_COLOR_BUFFER_BIT);
@@ -137,14 +145,13 @@ void TextLayer::updateFrame() {
     const float offsetY = m_centerVertically ? (res.y + h * (static_cast<float>(lines.size()) - 1.f) - font->height()) / 2.f
                                              : h * lines.size();
     const float marginX = res.x / 7.f;
-    const TextAlign alignment = static_cast<TextAlign>(m_alignment);
     for (size_t i = 0; i < lines.size(); i++) {
         glm::vec2 pos(marginX, offsetY - h * i);
         if (alignment == TextAlign::Center)
             pos.x = (res.x / 2) - (font->lineWidth(lines[i]) / 2.f);
         else if (alignment == TextAlign::Right)
             pos.x = res.x - font->lineWidth(lines[i]);
-        font->drawLine(lines[i], pos, orthoMatrix, m_color);
+        font->drawLine(lines[i], pos, orthoMatrix, color);
     }
 
     glDisable(GL_BLEND);
@@ -178,13 +185,19 @@ void TextLayer::setText(std::string t) {
 }
 
 std::string TextLayer::fontName() const {
+    std::lock_guard lock(m_textMutex);
     return m_fontName;
 }
 
 void TextLayer::setFont(std::string name) {
     // The application is gone while the last subtitle events arrive at shutdown.
-    if (Application::isCreated() && Application::instance().getFontPath(name, m_fontPath)) {
-        m_fontName = name;
+    std::string path;
+    if (Application::isCreated() && Application::instance().getFontPath(name, path)) {
+        {
+            std::lock_guard lock(m_textMutex);
+            m_fontName = std::move(name);
+            m_fontPath = std::move(path);
+        }
         m_renderDirty = true;
         setNeedSync();
     }
@@ -249,14 +262,18 @@ float TextLayer::colorB() const {
 }
 
 std::string TextLayer::colorHex() const {
+    std::lock_guard lock(m_textMutex);
     return m_colorHex;
 }
 
 void TextLayer::setColor(std::string hex, float r, float g, float b) {
-    m_colorHex = hex;
-    m_color.x = r;
-    m_color.y = g;
-    m_color.z = b;
+    {
+        std::lock_guard lock(m_textMutex);
+        m_colorHex = std::move(hex);
+        m_color.x = r;
+        m_color.y = g;
+        m_color.z = b;
+    }
     m_renderDirty = true;
     setNeedSync();
 }
@@ -266,15 +283,19 @@ bool TextLayer::backgroundEnabled() const {
 }
 
 std::string TextLayer::backgroundColorHex() const {
+    std::lock_guard lock(m_textMutex);
     return m_backgroundColorHex;
 }
 
 void TextLayer::setBackground(bool enabled, std::string hex, float r, float g, float b) {
-    if (m_backgroundEnabled == enabled && m_backgroundColorHex == hex)
-        return;
-    m_backgroundEnabled = enabled;
-    m_backgroundColorHex = hex;
-    m_backgroundColor = glm::vec4{ r, g, b, 1.f };
+    {
+        std::lock_guard lock(m_textMutex);
+        if (m_backgroundEnabled == enabled && m_backgroundColorHex == hex)
+            return;
+        m_backgroundEnabled = enabled;
+        m_backgroundColorHex = std::move(hex);
+        m_backgroundColor = glm::vec4{ r, g, b, 1.f };
+    }
     m_renderDirty = true;
     setNeedSync();
 }
@@ -325,6 +346,7 @@ void TextLayer::decodeTypeAlways(const std::vector<std::byte>& data, unsigned in
 }
 
 void TextLayer::encodeTypeProperties(std::vector<std::byte>& data) {
+    std::lock_guard lock(m_textMutex);
     sgct::serializeObject(data, m_fontName);
     sgct::serializeObject(data, m_fontPath);
     sgct::serializeObject(data, m_fontSize);
@@ -341,6 +363,7 @@ void TextLayer::encodeTypeProperties(std::vector<std::byte>& data) {
 }
 
 void TextLayer::decodeTypeProperties(const std::vector<std::byte>& data, unsigned int& pos) {
+    std::lock_guard lock(m_textMutex);
     sgct::deserializeObject(data, pos, m_fontName);
     sgct::deserializeObject(data, pos, m_fontPath);
     sgct::deserializeObject(data, pos, m_fontSize);
@@ -355,6 +378,14 @@ void TextLayer::decodeTypeProperties(const std::vector<std::byte>& data, unsigne
     sgct::deserializeObject(data, pos, m_backgroundColor.y);
     sgct::deserializeObject(data, pos, m_backgroundColor.z);
     m_renderDirty = true;
+}
+
+void TextLayer::releaseGraphics() {
+    BaseLayer::releaseGraphics();
+    cleanup();
+    // Makes checkNeededFboResize() create them again, and draw the text.
+    m_data.fboWidth = 0;
+    m_data.fboHeight = 0;
 }
 
 void TextLayer::checkNeededFboResize() {

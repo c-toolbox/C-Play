@@ -49,8 +49,7 @@ std::string CaptureLayer::presetKey() const {
 }
 
 void CaptureLayer::setPresetKey(const std::string& key) {
-    if (m_presetKey != key) {
-        m_presetKey = key;
+    if (m_presetKey.change(key)) {
         if (isMaster())
             setNeedSync();
     }
@@ -143,14 +142,14 @@ std::string CaptureLayer::sourceText() const {
 }
 
 void CaptureLayer::encodeTypeCore(std::vector<std::byte>& data) {
-    sgct::serializeObject(data, m_presetKey);
+    sgct::serializeObject(data, m_presetKey.get());
     sgct::serializeObject(data, m_useNoSignalImage.load());
     sgct::serializeObject(data, targetNode());
     sgct::serializeObject(data, audioToMaster());
 }
 
 void CaptureLayer::decodeTypeCore(const std::vector<std::byte>& data, unsigned int& pos) {
-    sgct::deserializeObject(data, pos, m_presetKey);
+    deserializeShared(data, pos, m_presetKey);
     bool useNoSignalImage = false;
     sgct::deserializeObject(data, pos, useNoSignalImage);
     m_useNoSignalImage.store(useNoSignalImage);

@@ -377,6 +377,7 @@ class LayersRendererQtItem : public QQuickItem {
 
 public:
     LayersRendererQtItem();
+    ~LayersRendererQtItem() override;
 
     float fieldOfView() const;
     void setFieldOfView(float fov);
@@ -602,6 +603,7 @@ private:
 
     LayersRendererQtOpenGLObject* m_renderer;
     QTimer* m_timer;
+    QPointer<QQuickWindow> m_connectedWindow;
 
     float m_fieldOfView;
     QVector3D m_cameraPosition;

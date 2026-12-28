@@ -17,6 +17,7 @@
 #include "utils/framesynccontroller.h"
 #include "utils/streampageresolver.h"
 #include "utils/ytdlpresolver.h"
+#include <utility>
 #include <sgct/sgct.h>
 #include <algorithm>
 #include <cmath>
@@ -247,7 +248,7 @@ std::string mpvOptionsFilePath(const MpvLayer::mpvData& vd) {
         return "";
     }
 
-    const std::string path = mpvConfRootFolder() + "/" + vd.mpvOptionsName + suffix + ".json";
+    const std::string path = mpvConfRootFolder() + "/" + vd.mpvOptionsName.get() + suffix + ".json";
     if (!QFileInfo::exists(QString::fromStdString(path))) {
         sgct::Log::Warning(std::format("Could not find mpv options file: {}. Using global settings only.", path));
         return "";
@@ -1291,8 +1292,9 @@ void MpvLayer::decodeTypeAlways(const std::vector<std::byte>& data, unsigned int
 }
 
 void MpvLayer::encodeTypeProperties(std::vector<std::byte>& data) {
-    sgct::serializeObject(data, AudioSettings::enableAudioOnNodes());
-    if (AudioSettings::enableAudioOnNodes()) {
+    const bool audioOnNodes = AudioSettings::enableAudioOnNodes();
+    sgct::serializeObject(data, audioOnNodes);
+    if (audioOnNodes) {
         sgct::serializeObject(data, m_data.loadAudioInVidFolder);
         sgct::serializeObject(data, m_data.audioId);
         sgct::serializeObject(data, m_data.volume);
@@ -1302,7 +1304,7 @@ void MpvLayer::encodeTypeProperties(std::vector<std::byte>& data) {
     sgct::serializeObject(data, m_data.loopTimeEnabled);
     sgct::serializeObject(data, m_data.loopTimeA);
     sgct::serializeObject(data, m_data.loopTimeB);
-    sgct::serializeObject(data, m_data.mpvOptionsName);
+    sgct::serializeObject(data, m_data.mpvOptionsName.get());
     sgct::serializeObject(data, m_data.jackAudio);
 }
 
@@ -1377,6 +1379,9 @@ void MpvLayer::loadFile(std::string filePath, bool reload) {
         for (const std::string &option : loadFileOptions(filePath)) {
             optionsList << QString::fromStdString(option);
         }
+        // After the others: the last start option counts.
+        if (const Resume resume = std::exchange(m_resume, {}); resume.file == filePath && resume.position > 0.)
+            optionsList << QString::fromStdString(std::format("start={:.6f}", resume.position));
 
         QString options = optionsList.join(QStringLiteral(","));
 
@@ -1423,8 +1428,8 @@ std::vector<std::string> MpvLayer::loadFileOptions(const std::string &filePath) 
             options.push_back(std::format("audio-files=%{}%{}", value.size(), value));
     }
     // Apply optional separate audio file via loadfile command
-    else if (!m_data.audioFile.empty()) {
-        options.push_back(std::format("audio-file=%{}%{}", m_data.audioFile.size(), m_data.audioFile));
+    else if (const std::string audioFile = m_data.audioFile; !audioFile.empty()) {
+        options.push_back(std::format("audio-file=%{}%{}", audioFile.size(), audioFile));
     }
     if (m_data.videoDisabled)
         options.push_back("vid=no");
@@ -1782,10 +1787,9 @@ std::string MpvLayer::mpvOptionsName() const {
 }
 
 void MpvLayer::setMpvOptionsName(const std::string &name) {
-    if (m_data.mpvOptionsName == name)
+    if (!m_data.mpvOptionsName.change(name))
         return;
 
-    m_data.mpvOptionsName = name;
     // The selection changed, so the currently loaded configuration is stale.
     m_data.mpvOptionsApplied = false;
 
@@ -1801,7 +1805,7 @@ void MpvLayer::applyMpvOptions() {
 
     // Only push configuration to mpv when it has not been applied yet for the
     // current options identifier. This keeps repeated sync updates cheap.
-    if (m_data.mpvOptionsApplied && m_data.mpvOptionsNameApplied == m_data.mpvOptionsName)
+    if (m_data.mpvOptionsApplied && m_data.mpvOptionsNameApplied == m_data.mpvOptionsName.get())
         return;
 
     // Re-apply global settings first, then the layer-specific options

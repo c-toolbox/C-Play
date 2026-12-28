@@ -32,6 +32,7 @@ public:
     virtual bool ready() const;
     bool holdsPlayer() const override { return m_data.mpvInitializedGL; }
     void releasePlayer() override;
+    void releaseGraphics() override;
 
     unsigned int textureInternalFormat() const override;
     unsigned int acquireTextureForRead() override;

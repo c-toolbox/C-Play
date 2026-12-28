@@ -2414,6 +2414,7 @@ bool MpvObject::takeVideo(int id, int play) {
     if (deck.data.useListGridMode())
         deck.data.m_gridToMapOn = deck.data.listGridMode();
     applyItem(deck.data, true);
+    m_loadCommand = mediaCommand(deck.data, QStringLiteral("replace"));
     m_playlistModel->setPlayingVideo(deck.index);
     m_playSectionsModel->updateCurrentEditItem(*deck.item);
     // Its first frame is decoded already, so no event will bring the tag.
@@ -3049,10 +3050,13 @@ void MpvObject::eventHandler() {
                 }
             });
             setLoadedAsCurrentEditItem();
-            if (m_startTime >= 0.0) {
+            const auto pausedBefore = std::exchange(m_pausedBeforeResume, std::nullopt);
+            if (m_startTime >= 0.0 && !pausedBefore) {
                 setPosition(m_startTime);
             }
-            Q_EMIT fileLoaded();
+            Q_EMIT fileLoaded(); // pauses
+            if (pausedBefore)
+                setPause(*pausedBefore);
             break;
         }
         case MPV_EVENT_END_FILE: {
@@ -3485,6 +3489,53 @@ void MpvObject::onFrameSwapped() {
     }
 }
 
+void MpvObject::releaseGraphics(QQuickWindow *window) {
+    std::lock_guard<std::recursive_mutex> lock(m_renderMutex);
+    m_planeGrid.reset();
+    m_planeGridDirty = true;
+    if (!mpv_gl || (m_contextView && m_contextView->window() != window))
+        return;
+    // Closed first: without its video, a file without sound would count as played to its end.
+    m_resumeAt = playerValue(QStringLiteral("duration")).toDouble() > 0.
+        ? std::max(0., playerValue(QStringLiteral("time-pos")).toDouble()) : -1.;
+    mpv::qt::command_async(mpv, QStringList{QStringLiteral("stop")});
+    const auto release = [](mpv_render_context *&context, MpvGlSync::FenceTracker &fences) {
+        if (!context)
+            return;
+        mpv_render_context_set_update_callback(context, nullptr, nullptr);
+        MpvGlSync::FreeScope fenceScope(fences);
+        mpv_render_context_free(context);
+        context = nullptr;
+    };
+    release(mpv_gl, m_mpvFences);
+    release(m_deck->gl, m_deck->fences);
+    m_playerSlots.clear();
+    delete std::exchange(mpv_fbo, nullptr);
+    delete std::exchange(m_deck->fbo, nullptr);
+    m_deck->rendered = false;
+    m_fboReady = false;
+    m_contextView = nullptr;
+}
+
+void MpvObject::resumeAfterGraphicsLoss() {
+    std::unique_lock<std::recursive_mutex> lock(m_renderMutex);
+    const double at = std::exchange(m_resumeAt, std::nullopt).value_or(-1.);
+    lock.unlock();
+    resetDeck(true); // its picture is gone as well
+    if (at < 0. || m_loadCommand.size() < 2)
+        return;
+    // loadfile <file> <flag> <index, in newer versions of mpv> <options>
+    QStringList load{m_loadCommand[0], m_loadCommand[1], QStringLiteral("replace")};
+#if MPV_CLIENT_API_VERSION >= MPV_MAKE_VERSION(2, 3)
+    load << QStringLiteral("0");
+#endif
+    QString options = m_loadCommand.value(load.size());
+    if (!options.isEmpty())
+        options += QLatin1Char(',');
+    command(load << options + QStringLiteral("start=%1").arg(at, 0, 'f', 6), true);
+    m_pausedBeforeResume = pause();
+}
+
 void MpvObject::updatePlane() {
     SyncHelper::instance().updateMpv([&](auto& v) {
         v.planeWidth = m_planeWidth;
@@ -3813,6 +3864,10 @@ QVariant MpvObject::getProperty(const QString &name, bool debug) {
 }
 
 QVariant MpvObject::command(const QVariant &params, bool debug) {
+    if (const QStringList list = params.toStringList(); list.value(0) == QStringLiteral("loadfile")) {
+        m_loadCommand = list;
+        m_pausedBeforeResume.reset();
+    }
     auto result = mpv::qt::command(mpv, params);
     if (debug) {
         DEBUG << mpv::qt::get_error(result);
@@ -4250,7 +4305,10 @@ QOpenGLFramebufferObject* MpvRenderer::createFramebufferObject(const QSize& size
                     view->obj->m_contextView = view;
                 }
                 mpv_render_context_set_update_callback(view->obj->mpv_gl, MpvObject::mpvRedraw, view->obj);
-                Q_EMIT view->obj->ready();
+                if (view->obj->m_resumeAt)
+                    QMetaObject::invokeMethod(view->obj, &MpvObject::resumeAfterGraphicsLoss, Qt::QueuedConnection);
+                else
+                    Q_EMIT view->obj->ready();
             } else {
                 // The view stays empty; tried again when its size changes.
                 view->obj->mpv_gl = nullptr;

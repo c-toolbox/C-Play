@@ -25,6 +25,8 @@
 #include "utils/pathutils.h"
 #include "utils/textencoding.h"
 #ifdef CAPTURE_SUPPORT
+#include <chrono>
+#include <thread>
 #include <capture/capturelayer.h>
 #endif
 #include "utils/gpuplayerslots.h"
@@ -2229,6 +2231,19 @@ void SlidesModel::clearRecentPresentations() {
     PresentationSettings::setRecentLoadedPresentations(empty);
     Q_EMIT recentPresentationsChanged();
     PresentationSettings::self()->save();
+}
+
+void SlidesModel::releaseLayerGraphics() {
+    if (m_masterSlide)
+        m_masterSlide->releaseLayerGraphics();
+    // The GUI thread can hold the list while it waits for this thread, so do not wait for long.
+    QList<QSharedPointer<LayersModel>> slides;
+    for (int i = 0; i < 100 && !trySnapshotSlides(slides); ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    for (const auto &slide : std::as_const(slides)) {
+        if (slide)
+            slide->releaseLayerGraphics();
+    }
 }
 
 void SlidesModel::runRenderOnLayersThatShouldUpdate(bool updateRendering) {
