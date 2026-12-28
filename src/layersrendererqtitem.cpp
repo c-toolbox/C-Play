@@ -2034,6 +2034,7 @@ void LayersRendererQtItem::cleanup() {
     }
 }
 
+namespace {
 class CleanupJob : public QRunnable {
 public:
     CleanupJob(LayersRendererQtOpenGLObject* renderer) : m_renderer(renderer) {}
@@ -2042,6 +2043,7 @@ public:
 private:
     LayersRendererQtOpenGLObject* m_renderer;
 };
+} // namespace
 
 void LayersRendererQtItem::releaseResources() {
     beginShutdown();

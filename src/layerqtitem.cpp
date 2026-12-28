@@ -6,6 +6,7 @@
  */
 
 #include "layerqtitem.h"
+#include "utils/guardedthread.h"
 #ifdef Q_OS_LINUX
 #include <KIO/OpenFileManagerWindowJob>
 #endif
@@ -2846,7 +2847,7 @@ void LayerQtItem::refreshLayerFileStatus() {
     m_fileCheckRunning = true;
     m_fileCheckClock.start();
     QPointer<LayerQtItem> guard(this);
-    std::thread([guard, path]() mutable {
+    std::thread(guardedThread("file check", [guard, path]() mutable {
         const bool exists = QFileInfo::exists(path);
         if (QCoreApplication *app = QCoreApplication::instance()) {
             QMetaObject::invokeMethod(app, [guard = std::move(guard), path, exists]() {
@@ -2854,7 +2855,7 @@ void LayerQtItem::refreshLayerFileStatus() {
                     guard->applyLayerFileCheck(path, exists);
             }, Qt::QueuedConnection);
         }
-    }).detach();
+    })).detach();
 }
 
 void LayerQtItem::applyLayerFileCheck(const QString &path, bool exists) {
@@ -3018,6 +3019,7 @@ void LayerQtItem::cleanup() {
     }
 }
 
+namespace {
 class CleanupJob : public QRunnable {
 public:
     CleanupJob(LayerQtOpenGLObject *renderer) : m_renderer(renderer) {}
@@ -3026,9 +3028,11 @@ public:
 private:
     LayerQtOpenGLObject *m_renderer;
 };
+} // namespace
 
 void LayerQtItem::releaseResources() {
-    window()->scheduleRenderJob(new CleanupJob(m_renderer), QQuickWindow::BeforeSynchronizingStage);
+    if (m_renderer && window())
+        window()->scheduleRenderJob(new CleanupJob(m_renderer), QQuickWindow::BeforeSynchronizingStage);
     m_renderer = nullptr;
 }
 

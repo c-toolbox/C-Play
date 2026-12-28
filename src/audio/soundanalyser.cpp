@@ -6,6 +6,7 @@
  */
 
 #include "audio/soundanalyser.h"
+#include "utils/guardedthread.h"
 
 #ifdef CPLAY_PORTAUDIO
 #include "audio/sharedaudiooutput.h"
@@ -380,7 +381,7 @@ SoundFrame SoundAnalyser::current() {
         if (m_thread.joinable())
             m_thread.join(); // has nothing left to do
         m_running = true;
-        m_thread = std::thread([this]() { run(); });
+        m_thread = std::thread(guardedThread("sound analysis", [this] { run(); }));
     }
     return m_frame;
 }

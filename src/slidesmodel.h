@@ -419,6 +419,9 @@ private:
     // Fades a layer of the slide that was left out with the triggered slide's fade in (unless
     // that slide's exit drives it). False when the layer is not in the left slide.
     bool fadeOutLeftSlideLayer(BaseLayer *layer, float valF);
+    // Asks for the release of the video players farthest from the slide shown, when more are
+    // loaded than the graphics driver takes.
+    void releaseDistantPlayers();
     // After a layer's keep-visibility span changed: the last slide showing it fades it out
     // in its timeline outro, other slides drop that default fade.
     void updateReferenceOutroFades(BaseLayer *layer);

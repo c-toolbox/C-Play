@@ -6,6 +6,7 @@
  */
 
 #include "nodeaudioplayer.h"
+#include "utils/guardedthread.h"
 #include "nodeaudioreceiver.h"
 
 #include <sgct/log.h>
@@ -74,7 +75,7 @@ NodeAudioPlayer::NodeAudioPlayer(uint32_t layerId)
 NodeAudioPlayer::NodeAudioPlayer(std::shared_ptr<NodeAudioStream> stream)
     : m_layerId(stream->layerId()), m_stream(std::move(stream)) {
     m_lastKeepAlive = std::chrono::steady_clock::now();
-    m_thread = std::thread([this] { run(); });
+    m_thread = std::thread(guardedThread("node audio player", [this] { run(); }));
 }
 
 NodeAudioPlayer::~NodeAudioPlayer() {

@@ -11,6 +11,7 @@
  */
 
 #include "blackmagiccapture.h"
+#include "utils/guardedthread.h"
 #include <ndi/ndigpuconversion.h>
 #include <sgct/opengl.h>
 #include <sgct/sgct.h>
@@ -1445,7 +1446,7 @@ BlackmagicAudioCapture::BlackmagicAudioCapture(int input)
     : m_input(input) {
     m_fifo.assign(kAudioFifoCapacity * 2, 0.f);
     m_lastKeepAlive = std::chrono::steady_clock::now();
-    m_thread = std::thread([this] { run(); });
+    m_thread = std::thread(guardedThread("Blackmagic audio", [this] { run(); }));
 }
 
 BlackmagicAudioCapture::~BlackmagicAudioCapture() {

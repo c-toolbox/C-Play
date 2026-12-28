@@ -9,6 +9,7 @@
 #pragma warning(disable : 4996)
 
 #include "mpvobject.h"
+#include "utils/guardedthread.h"
 #include "_debug.h"
 #include "application.h"
 #include "audiosettings.h"
@@ -1889,7 +1890,7 @@ void MpvObject::probeLayoutForFile(const QString &file, bool guessGridMode) {
     guessGridMode = guessGridMode && PresentationSettings::guessGridModeOnDragAndDrop();
 
     QPointer<MpvObject> self(this);
-    std::thread([self, file, path, guessGridMode]() {
+    std::thread(guardedThread("video size check", [self, file, path, guessGridMode]() {
         int w = 0, h = 0, stereoMode = -1;
         int gridMode = -1;
         if (MediaSizeProbe::probe(path, w, h, stereoMode) && guessGridMode)
@@ -1898,7 +1899,7 @@ void MpvObject::probeLayoutForFile(const QString &file, bool guessGridMode) {
             if (self)
                 Q_EMIT self->layoutProbed(file, gridMode, stereoMode);
         }, Qt::QueuedConnection);
-    }).detach();
+    })).detach();
 }
 
 int MpvObject::addFileToPlaylist(const QString &file, int index, bool guessGridMode) {
@@ -4105,6 +4106,12 @@ bool MpvObject::createRenderContext(mpv_handle *handle, mpv_render_context **con
         {MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, &gl_init_params},
         {MPV_RENDER_PARAM_INVALID, nullptr} };
 
+    if (!m_playerSlots.emplace_back().acquire(true)) {
+        mpv_set_property_string(handle, "gpu-hwdec-interop", "no");
+        mpv_set_property_string(handle, "hwdec", "no");
+        sgct::Log::Warning("Too many videos are loaded on this computer for the graphics driver. "
+                           "The main video is decoded on the CPU.");
+    }
     return mpv_render_context_create(context, handle, params) >= 0;
 }
 
@@ -4174,14 +4181,18 @@ QOpenGLFramebufferObject* MpvRenderer::createFramebufferObject(const QSize& size
     MpvView* view = m_link->view;
     if (view && view->obj && !m_link->preview) {
         if (!view->obj->mpv_gl) {
-            if (!view->obj->createRenderContext(view->obj->mpv, &view->obj->mpv_gl, view->obj->m_mpvFences))
-                throw std::runtime_error("failed to initialize mpv GL context");
-            {
-                std::lock_guard<std::recursive_mutex> lock(view->obj->m_renderMutex);
-                view->obj->m_contextView = view;
+            if (view->obj->createRenderContext(view->obj->mpv, &view->obj->mpv_gl, view->obj->m_mpvFences)) {
+                {
+                    std::lock_guard<std::recursive_mutex> lock(view->obj->m_renderMutex);
+                    view->obj->m_contextView = view;
+                }
+                mpv_render_context_set_update_callback(view->obj->mpv_gl, MpvObject::mpvRedraw, view->obj);
+                Q_EMIT view->obj->ready();
+            } else {
+                // The view stays empty; tried again when its size changes.
+                view->obj->mpv_gl = nullptr;
+                sgct::Log::Error("Failed to initialize the drawing context of the main video");
             }
-            mpv_render_context_set_update_callback(view->obj->mpv_gl, MpvObject::mpvRedraw, view->obj);
-            Q_EMIT view->obj->ready();
         }
     }
 

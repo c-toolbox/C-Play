@@ -100,6 +100,8 @@ public:
         // Last options identifier actually pushed to mpv, to avoid redundant re-loads
         std::string mpvOptionsNameApplied = "";
         bool mpvOptionsApplied = false;
+        // No player slot was free (see GpuPlayerSlot): decode on the CPU, whatever the options say.
+        std::atomic_bool decodeOnCpuOnly = false;
         int layerType = 0;
         int fboWidth = 0;
         int fboHeight = 0;
@@ -334,6 +336,10 @@ protected:
     // separate audio file (audio-file=). VulkanVideoLayer uses it for its audio-only mpv.
     virtual std::vector<std::string> loadFileOptions(const std::string &filePath) const;
     double m_loadStart = 0.;
+    // False while the layer has to wait before initializeGL() can be called.
+    virtual bool readyForGL() { return true; }
+    // Played as the main video (or a part of it), not as a layer of a slide.
+    bool m_mainVideo = false;
 
     mpvData m_data;
     gl_adress_func_v1 m_openglProcAdr;

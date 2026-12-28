@@ -6,6 +6,7 @@
  */
 
 #include "displaysync.h"
+#include "utils/guardedthread.h"
 
 #include <QCoreApplication>
 #include <QSet>
@@ -719,7 +720,7 @@ struct DisplaySyncProbe::Vendor {
 
 DisplaySyncProbe::DisplaySyncProbe()
     : m_vendor(std::make_unique<Vendor>()) {
-    m_thread = std::thread([this]() { run(); });
+    m_thread = std::thread(guardedThread("display sync", [this] { run(); }));
 }
 
 DisplaySyncProbe::~DisplaySyncProbe() {

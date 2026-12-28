@@ -7,6 +7,8 @@
 
 #include <sgct/opengl.h>
 #include <sgct/sgct.h>
+#include <utils/crashhandler.h>
+#include <utils/engineloop.h>
 #define GLFW_INCLUDE_NONE
 #include "application.h"
 #include "audio/jackroutemirror.h"
@@ -1986,6 +1988,9 @@ static void postSyncPreDraw() {
                     }
                     layer->update(false);
                 }
+                else if (layer->shouldRelease() && !preLoadLayers) {
+                    layer->releasePlayer();
+                }
             }
         }
 
@@ -2127,6 +2132,9 @@ static void postSyncPreDraw() {
                         layer->initialize();
                     }
                     layer->update(false);
+                }
+                else if (layer->shouldRelease() && !preLoadLayers) {
+                    layer->releasePlayer();
                 }
             }
         }
@@ -2608,6 +2616,8 @@ static void dataTransferStatus(bool connected, int clientIndex) {
 }
 
 int main(int argc, char *argv[]) {
+    CrashHandler::install();
+    CrashHandler::logQtMessages();
     QString startupFile;
     bool startupFileFromExplorer = false;
     std::vector<std::string> arg;
@@ -2888,6 +2898,7 @@ int main(int argc, char *argv[]) {
         Engine::destroy();
         return EXIT_FAILURE;
     }
+    logGlfwErrors();
 
 #ifndef WIN32
     // Give the node windows the C-Play icon. On Windows GLFW already uses the GLFW_ICON
@@ -3062,7 +3073,7 @@ int main(int argc, char *argv[]) {
         // Same rule; the master repeats its request while the check is open.
         PreShowCheck::instance();
 
-        Engine::instance().exec();
+        const int nodeReturnCode = runEngineLoop() ? EXIT_SUCCESS : EXIT_FAILURE;
         NodeCaptureInventory::instance().shutdown();
         Engine::destroy();
 
@@ -3080,8 +3091,8 @@ int main(int argc, char *argv[]) {
         // Same as on the master: avoid the NDI runtime deadlocking in its
         // DLL_PROCESS_DETACH handler during the normal CRT exit path.
         std::fflush(nullptr);
-        TerminateProcess(GetCurrentProcess(), static_cast<UINT>(EXIT_SUCCESS));
+        TerminateProcess(GetCurrentProcess(), static_cast<UINT>(nodeReturnCode));
 #endif
-        return EXIT_SUCCESS;
+        return nodeReturnCode;
     }
 }

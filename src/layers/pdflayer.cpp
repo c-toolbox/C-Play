@@ -11,27 +11,28 @@
 #include <sgct/opengl.h>
 #include <cpp/poppler-page.h>
 #include <cpp/poppler-page-renderer.h>
+#include <memory>
 
 auto loadPageAsync = [](PdfLayer::PdfData& data) {
     data.threadRunning = true;
 
-    poppler::page* p = data.document->create_page(data.page - 1);
+    const std::unique_ptr<poppler::page> p(data.document->create_page(data.page - 1));
     if (!p) {
         sgct::Log::Error(std::format("PDF creation of page {} in {} failed.", data.page, data.filepath));
+        data.threadDone = true;
+        return;
     }
 
-    poppler::page_renderer* pr = new poppler::page_renderer();
-    pr->set_render_hint(poppler::page_renderer::antialiasing, true);
-    pr->set_render_hint(poppler::page_renderer::text_antialiasing, true);
+    poppler::page_renderer pr;
+    pr.set_render_hint(poppler::page_renderer::antialiasing, true);
+    pr.set_render_hint(poppler::page_renderer::text_antialiasing, true);
 
-    data.img = pr->render_page(p, data.dpi, data.dpi);
-    if (!data.img.is_valid()) {
+    data.img = pr.render_page(p.get(), data.dpi, data.dpi);
+    if (data.img.is_valid())
+        data.pageDone = true;
+    else
         sgct::Log::Error(std::format("PDF rendering of page {} in {} failed.", data.page, data.filepath));
-    }
 
-    delete pr;
-    delete p;
-    data.pageDone = true;
     data.threadDone = true;
 };
 
@@ -162,7 +163,14 @@ void PdfLayer::update(bool updateRendering) {
         m_pdfData.textureReady = false;
         sgct::Log::Info(std::format("Loading page {} in {} asynchronously.", m_pdfData.page, m_pdfData.filepath));
         m_pdfData.threadRunning = true;
-        m_pdfData.trd = std::make_unique<std::thread>(loadPageAsync, std::ref(m_pdfData));
+        m_pdfData.trd = std::make_unique<std::thread>([this] {
+            try {
+                loadPageAsync(m_pdfData);
+            } catch (const std::exception &e) {
+                sgct::Log::Error(std::format("PDF page {} in {}: {}", m_pdfData.page, m_pdfData.filepath, e.what()));
+                m_pdfData.threadDone = true;
+            }
+        });
     }
 }
 

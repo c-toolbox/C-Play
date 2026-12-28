@@ -427,7 +427,6 @@ BaseLayer::BaseLayer() {
     m_existOnMasterOnly = false;
     m_shouldUpdate = false;
     m_shouldUpdateFrame = false;
-    m_shouldPreLoad = false;
     m_hasInitialized = false;
     m_keepVisibilityForNumSlides = 0;
     m_identifier = 0;
@@ -1190,7 +1189,7 @@ constexpr uint8_t AnimParticles = 4;
 
 void BaseLayer::encodeBaseAlways(std::vector<std::byte>& data) const {
     sgct::serializeObject(data, m_shouldUpdate);
-    sgct::serializeObject(data, m_shouldPreLoad);
+    sgct::serializeObject(data, static_cast<uint8_t>(m_loading.load()));
     sgct::serializeObject(data, renderData.alpha);
 
     sgct::serializeObject(data, m_animActive);
@@ -1235,7 +1234,9 @@ void BaseLayer::encodeBaseAlways(std::vector<std::byte>& data) const {
 
 void BaseLayer::decodeBaseAlways(const std::vector<std::byte>& data, unsigned int& pos) {
     sgct::deserializeObject(data, pos, m_shouldUpdate);
-    sgct::deserializeObject(data, pos, m_shouldPreLoad);
+    uint8_t loading = 0;
+    sgct::deserializeObject(data, pos, loading);
+    m_loading = static_cast<Loading>(loading);
     sgct::deserializeObject(data, pos, renderData.alpha);
 
     sgct::deserializeObject(data, pos, m_animActive);
@@ -1987,6 +1988,10 @@ bool BaseLayer::shouldUpdate() const {
 
 void BaseLayer::setShouldUpdate(bool value) {
     m_shouldUpdate = value;
+    if (value) {
+        Loading release = Loading::Release;
+        m_loading.compare_exchange_strong(release, Loading::OnDemand);
+    }
     if (value && m_pendingStart && isMaster() && ready()) {
         m_pendingStart = false;
         start();
@@ -2002,11 +2007,19 @@ void BaseLayer::setShouldUpdateFrame(bool value) {
 }
 
 bool BaseLayer::shouldPreLoad() const {
-    return m_shouldPreLoad;
+    return m_loading == Loading::Ahead;
 }
 
 void BaseLayer::setShouldPreLoad(bool value) {
-    m_shouldPreLoad = value;
+    m_loading = value ? Loading::Ahead : Loading::OnDemand;
+}
+
+bool BaseLayer::shouldRelease() const {
+    return m_loading == Loading::Release;
+}
+
+void BaseLayer::requestRelease() {
+    m_loading = Loading::Release;
 }
 
 bool BaseLayer::flipY() const {

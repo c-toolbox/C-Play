@@ -1,4 +1,5 @@
 #include "renderthread.h"
+#include "utils/engineloop.h"
 #include <sgct/sgct.h>
 #include <GLFW/glfw3.h>
 
@@ -51,7 +52,7 @@ void RenderThread::run() {
     if (!windows.empty() && windows.front()->windowHandle())
         glfwMakeContextCurrent(windows.front()->windowHandle());
 
-    sgct::Engine::instance().exec();
+    runEngineLoop();
 
     mutex.lock();
     sgct::Log::Info("Finished rendering");

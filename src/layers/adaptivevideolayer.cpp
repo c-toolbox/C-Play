@@ -138,7 +138,8 @@ void AdaptiveVideoLayer::loadFile(std::string filePath, bool reload) {
     if (!filePath.empty()) {
         // Check which library (MPV or MDK) we should start using based on file name.
         const std::filesystem::path videoPath = utf8Path(filePath);
-        if (std::filesystem::exists(videoPath)) {
+        std::error_code ec;
+        if (std::filesystem::exists(videoPath, ec)) {
             if (videoPath.has_extension() && m_am == AdaptiveMethod::USE_EXTENSION) {
                 const std::string videoPathExt = pathToUtf8(videoPath.extension());
                 if (std::find(extPrioMdk.begin(), extPrioMdk.end(), videoPathExt.substr(1)) != extPrioMdk.end()) {

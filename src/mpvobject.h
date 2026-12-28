@@ -23,10 +23,12 @@
 #include "utils/stereotag.h"
 #include <atomic>
 #include <client.h>
+#include <list>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <render_gl.h>
+#include <utils/gpuplayerslots.h>
 #include <utils/mpvglsync.h>
 #include <utils/planegrid.h>
 
@@ -687,6 +689,7 @@ private:
     mpv_render_context *mpv_gl;
     // mpv's per-frame vsync fences, which libmpv never deletes itself (see utils/mpvglsync.h).
     MpvGlSync::FenceTracker m_mpvFences;
+    std::list<GpuPlayerSlot> m_playerSlots; // one per drawing context, until both are freed
     QOpenGLFramebufferObject* mpv_fbo;
     std::vector<MpvView*> mpv_views;
     // The view whose OpenGL context mpv_gl was created in.

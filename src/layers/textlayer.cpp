@@ -182,7 +182,8 @@ std::string TextLayer::fontName() const {
 }
 
 void TextLayer::setFont(std::string name) {
-    if (Application::instance().getFontPath(name, m_fontPath)) {
+    // The application is gone while the last subtitle events arrive at shutdown.
+    if (Application::isCreated() && Application::instance().getFontPath(name, m_fontPath)) {
         m_fontName = name;
         m_renderDirty = true;
         setNeedSync();

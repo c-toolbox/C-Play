@@ -527,6 +527,16 @@ public:
     bool shouldPreLoad() const;
     void setShouldPreLoad(bool value);
 
+    // The layer is far from the slide shown, so its video player can be released (see
+    // SlidesModel::releaseDistantPlayers()). Synced. Showing or preloading the layer ends it.
+    bool shouldRelease() const;
+    void requestRelease();
+    // Render thread, every frame while shouldRelease() holds. The layer loads again when it is
+    // updated the next time.
+    virtual void releasePlayer() {}
+    // The layer has a video player with a drawing context, of which there can only be so many.
+    virtual bool holdsPlayer() const { return false; }
+
     // Shown or hidden by itself while a slide transition runs, which then leaves this layer's
     // visibility alone until it ends (see SlidesModel). GUI thread.
     bool visibilitySetByHand() const { return m_visibilitySetByHand; }
@@ -885,7 +895,9 @@ protected:
     mutable std::atomic<uint64_t> m_receiveOnNodesOnlySourceSize{0};
     bool m_shouldUpdate;
     bool m_shouldUpdateFrame;
-    bool m_shouldPreLoad;
+    // Synced as one byte.
+    enum class Loading : uint8_t { OnDemand, Ahead, Release };
+    std::atomic<Loading> m_loading{Loading::OnDemand};
     bool m_visibilitySetByHand = false;
     bool m_hasInitialized;
     cplay::sync::SyncRequest m_syncRequest;

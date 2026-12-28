@@ -6,6 +6,7 @@
 
 #include "application.h"
 #include "webrtc/webrtclayer.h"
+#include "utils/guardedthread.h"
 
 #include "audiosettings.h"
 #include "webrtc/videodecoder.h"
@@ -588,7 +589,7 @@ void WebRTCLayer::start() {
 
     startSource();
 
-    m_decodeThread = std::thread([this] { decodeLoop(); });
+    m_decodeThread = std::thread(guardedThread("WebRTC video", [this] { decodeLoop(); }));
 
     // The audio decode worker mirrors the video one: payloads are queued from the media
     // thread and decoded here.
@@ -599,7 +600,7 @@ void WebRTCLayer::start() {
     }
     m_audioReopenRequested.store(false, std::memory_order_relaxed);
     m_nextAudioOpenAttempt = {}; // the worker is not running yet
-    m_audioDecodeThread = std::thread([this] { audioDecodeLoop(); });
+    m_audioDecodeThread = std::thread(guardedThread("WebRTC audio", [this] { audioDecodeLoop(); }));
 }
 
 void WebRTCLayer::stop() {

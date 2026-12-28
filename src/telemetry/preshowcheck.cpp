@@ -6,6 +6,7 @@
  */
 
 #include "preshowcheck.h"
+#include "utils/guardedthread.h"
 
 #include "application.h"
 #include "layersmodel.h"
@@ -270,7 +271,7 @@ void PreShowCheck::nodeTick(const std::vector<std::shared_ptr<BaseLayer>> &layer
     const std::string ownId = ownFiles ? mediaId() : std::string();
     const int nodeId = sgct::ClusterManager::instance().thisNodeId();
 
-    std::thread([work = m_nodeWork, infos, total, files, ownId, nodeId]() {
+    std::thread(guardedThread("pre-show check", [work = m_nodeWork, infos, total, files, ownId, nodeId]() {
         json root;
         root["v"] = 1;
         root["kind"] = kKindAnswer;
@@ -320,7 +321,7 @@ void PreShowCheck::nodeTick(const std::vector<std::shared_ptr<BaseLayer>> &layer
         const std::lock_guard<std::mutex> lock(work->mutex);
         work->answer = dump(root);
         work->running = false;
-    }).detach();
+    })).detach();
 }
 
 // ---------------------------------------------------------------------------
@@ -429,7 +430,7 @@ void PreShowCheck::tick() {
     }
 
     m_masterRunning = true;
-    std::thread([this, layers, files]() mutable {
+    std::thread(guardedThread("pre-show check", [this, layers, files]() mutable {
         for (MasterLayer &layer : layers)
             layer.info.missing = !layer.info.loaded && fileMissing(layer.info.path);
         QVector<ShowFile> notFound; // in C-Play files
@@ -459,7 +460,7 @@ void PreShowCheck::tick() {
                 app, [this, layers = std::move(layers), files = std::move(files)]() { applyMasterResult(layers, files); },
                 Qt::QueuedConnection);
         }
-    }).detach();
+    })).detach();
 }
 
 void PreShowCheck::requestNodes() {

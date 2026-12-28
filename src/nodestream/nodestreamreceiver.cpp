@@ -6,6 +6,7 @@
  */
 
 #include "nodestreamreceiver.h"
+#include "utils/guardedthread.h"
 #include "lz4/lz4.h"
 
 #include <sgct/log.h>
@@ -69,7 +70,7 @@ bool NodeStreamReceiver::start(const std::string &group, uint16_t port, const st
                                 m_socket.receiveBufferSize()));
     m_quit = false;
     m_running = true;
-    m_thread = std::thread(&NodeStreamReceiver::threadMain, this);
+    m_thread = std::thread(guardedThread("node stream receiver", [this] { threadMain(); }));
     return true;
 }
 

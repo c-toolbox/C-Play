@@ -7,6 +7,7 @@
 
 #include "streamsettings.h"
 #include "ytdlpmetadata.h"
+#include "utils/guardedthread.h"
 #include "ytdlpresolver.h"
 
 #include <sgct/sgct.h>
@@ -853,7 +854,8 @@ void YtdlpMetadataModel::fetch(const QString& url) {
     }
 
     sgct::Log::Info(std::format("Fetching yt-dlp metadata for '{}'.", trimmed.toStdString()));
-    m_worker = std::thread([this, ytdlpPath, trimmed, configuredFormat]() { runFetch(ytdlpPath, trimmed, configuredFormat); });
+    m_worker = std::thread(guardedThread("yt-dlp metadata",
+        [this, ytdlpPath, trimmed, configuredFormat]() { runFetch(ytdlpPath, trimmed, configuredFormat); }));
 }
 
 void YtdlpMetadataModel::clear() {

@@ -6,6 +6,7 @@
  */
 
 #include "nodecaptureinventory.h"
+#include "utils/guardedthread.h"
 #include <layers/baselayer.h>
 #ifdef CAPTURE_SUPPORT
 #include <capture/capturebackend.h>
@@ -80,7 +81,7 @@ NodeCaptureInventory::NodeCaptureInventory(QObject *parent)
     : QObject(parent)
     , m_isMaster(sgct::Engine::instance().isServer()) {
     if (!m_isMaster)
-        m_worker = std::thread(&NodeCaptureInventory::workerLoop, this);
+        m_worker = std::thread(guardedThread("capture input scan", [this] { workerLoop(); }));
 }
 
 NodeCaptureInventory::~NodeCaptureInventory() {

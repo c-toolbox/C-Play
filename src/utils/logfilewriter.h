@@ -40,6 +40,12 @@ void close(int id);
  */
 void closeAll();
 
+/**
+ * Writes a last line to all open log files after a crash, past sgct::Log. Skipped when the
+ * thread that crashed was writing to them.
+ */
+void writeOnCrash(const std::string &message);
+
 } // namespace LogFileWriter
 
 #endif // LOGFILEWRITER_H

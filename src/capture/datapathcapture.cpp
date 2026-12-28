@@ -9,6 +9,7 @@
  */
 
 #include "datapathcapture.h"
+#include "utils/guardedthread.h"
 #include <sgct/opengl.h>
 #include <sgct/sgct.h>
 
@@ -822,7 +823,7 @@ bool DatapathCaptureBackend::audioRunning() const {
 DatapathAudioCapture::DatapathAudioCapture(int input)
     : m_input(input) {
     m_lastKeepAlive = std::chrono::steady_clock::now();
-    m_thread = std::thread([this] { run(); });
+    m_thread = std::thread(guardedThread("Datapath audio", [this] { run(); }));
 }
 
 DatapathAudioCapture::~DatapathAudioCapture() {

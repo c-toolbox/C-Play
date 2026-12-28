@@ -6,6 +6,7 @@
  */
 
 #include "directshowlayer.h"
+#include "utils/guardedthread.h"
 #include <sgct/opengl.h>
 #include <sgct/sgct.h>
 #include <format>
@@ -1412,7 +1413,7 @@ void DirectShowLayer::startWorker() {
     if (m_terminateWorker.load() || m_workerRunning.load())
         return;
     m_workerRunning.store(true);
-    m_workerThread = std::make_unique<std::thread>(&DirectShowLayer::runGraphWorker, this);
+    m_workerThread = std::make_unique<std::thread>(guardedThread("DirectShow", [this] { runGraphWorker(); }));
 }
 
 void DirectShowLayer::enqueueGraphCommand(GraphOp op, const std::string& sourceKey,

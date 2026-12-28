@@ -97,6 +97,7 @@ public:
 
 protected:
     std::vector<std::string> loadFileOptions(const std::string &filePath) const override;
+    void closeForRelease() override;
 
 private:
     struct Decision {

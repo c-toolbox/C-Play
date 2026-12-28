@@ -27,7 +27,11 @@
 #ifdef CAPTURE_SUPPORT
 #include <capture/capturelayer.h>
 #endif
+#include "utils/gpuplayerslots.h"
+#include <sgct/config.h>
+#include <sgct/clustermanager.h>
 #include <sgct/log.h>
+#include <sgct/node.h>
 #include <QCoreApplication>
 #include <QDir>
 #include <QFileInfo>
@@ -44,6 +48,7 @@
 #include <algorithm>
 #include <format>
 #include <functional>
+#include <map>
 #include <utility>
 
 SlideVisibilityModel::SlideVisibilityModel(QList<QSharedPointer<LayersModel>>* slideList, QObject* parent)
@@ -405,6 +410,9 @@ SlidesModel::SlidesModel(QObject *parent)
     m_autosaveTimer->setInterval(Autosave::intervalMs);
     m_autosaveTimer->setSingleShot(true);
     connect(m_autosaveTimer, &QTimer::timeout, this, &SlidesModel::autosave);
+    auto *releaseTimer = new QTimer(this);
+    connect(releaseTimer, &QTimer::timeout, this, &SlidesModel::releaseDistantPlayers);
+    releaseTimer->start(500);
     // Not restarted by further edits, so continuous edits are still autosaved regularly.
     // The timer as context queues the start when the flag is set from the render thread.
     connect(this, &SlidesModel::slidesNeedsSaveChanged, m_autosaveTimer, [this]() {
@@ -2252,6 +2260,74 @@ void SlidesModel::runRenderOnLayersThatShouldUpdate(bool updateRendering) {
         if (slides[i] && slides[i]->runRenderOnLayersThatShouldUpdate(updateRendering, preload, outputsOnly || pauseLayerUpdate())) {
             updateSlide(i);
         }
+    }
+}
+
+// How many video players the layers of one C-Play process may keep loaded: all processes on a
+// computer share the slots (see GpuPlayerSlot). The nodes load what the master loads, so the
+// computer that runs the most of the processes decides.
+static int playersPerProcess() {
+    static const int limit = [] {
+        const sgct::ClusterManager &cluster = sgct::ClusterManager::instance();
+        std::map<std::string, int> processes;
+        int most = 1;
+        for (int i = 0; i < cluster.numberOfNodes(); ++i) {
+            std::string address = cluster.node(i).address();
+            if (address.starts_with("127."))
+                address = "localhost";
+            most = std::max(most, ++processes[address]);
+        }
+        // Two less, for the videos that load before the ones of older slides are released.
+        return std::max(GpuPlayerSlot::ForLayers / most - 2, 4);
+    }();
+    return limit;
+}
+
+void SlidesModel::releaseDistantPlayers() {
+    // Everything stays loaded on request; players without a slot then decode on the CPU.
+    // Also during a slide change (pauseLayerUpdate()): someone who steps on before each one
+    // ends would otherwise load more and more players.
+    if (preLoadLayers())
+        return;
+
+    int held = 0;
+    for (const auto &layer : m_masterSlide->getLayers()) {
+        if (layer.first && layer.first->holdsPlayer())
+            ++held;
+    }
+
+    const int count = static_cast<int>(m_slides.size());
+    const int current = std::clamp(m_triggeredSlideIdx >= 0 ? m_triggeredSlideIdx : m_selectedSlideIdx,
+                                   0, std::max(count - 1, 0));
+    const int keepAhead = std::max(PresentationSettings::updateUpcomingSlideCount(), 1);
+    constexpr int KeepBehind = 2;
+    std::vector<std::pair<int, std::shared_ptr<BaseLayer>>> distant;
+    for (int i = 0; i < count; ++i) {
+        if (!m_slides[i])
+            continue;
+        // The last slide is followed by the first.
+        const int ahead = (i - current + count) % count;
+        const int behind = (current - i + count) % count;
+        for (const auto &entry : m_slides[i]->getLayers()) {
+            const auto &layer = entry.first;
+            if (!layer || !layer->holdsPlayer() || layer->shouldRelease())
+                continue;
+            ++held;
+            const bool isNear = ahead <= keepAhead || behind <= KeepBehind + layer->keepVisibilityForNumSlides();
+            const bool inUse = layer->alpha() > 0.f || !layer->pause() || layer->shouldUpdateFrame()
+                || layer->ndiOutputEnabled() || layer->nodeStreamOutputEnabled();
+            if (!isNear && !inUse && i != m_selectedSlideIdx)
+                distant.emplace_back(std::min(ahead, behind), layer);
+        }
+    }
+
+    std::ranges::stable_sort(distant, std::greater{}, &std::pair<int, std::shared_ptr<BaseLayer>>::first);
+    for (const auto &[distance, layer] : distant) {
+        if (held <= playersPerProcess())
+            break;
+        layer->setShouldUpdate(false);
+        layer->requestRelease();
+        --held;
     }
 }
 

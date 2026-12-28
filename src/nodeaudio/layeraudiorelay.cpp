@@ -6,6 +6,7 @@
  */
 
 #include "layeraudiorelay.h"
+#include "utils/guardedthread.h"
 
 #include "clusterclock.h"
 #include "nodeaudioplayer.h"
@@ -82,7 +83,7 @@ public:
         if (m_fd < 0)
             return false;
 #endif
-        m_reader = std::jthread([this, &relay](std::stop_token stop) {
+        m_reader = std::jthread(guardedThread("layer audio", [this, &relay](std::stop_token stop) {
             std::array<std::byte, 32768> buf;
             while (!stop.stop_requested()) {
                 const size_t n = readBytes(buf.data(), buf.size());
@@ -108,7 +109,7 @@ public:
                 if (pcm.size() - relay.m_read > limit)
                     relay.m_read = (pcm.size() - limit) / kFrameBytes * kFrameBytes;
             }
-        });
+        }));
         return true;
     }
 

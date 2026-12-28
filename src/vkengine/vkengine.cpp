@@ -39,6 +39,7 @@ extern "C" {
 #include "../utils/ffmpegversioncheck.h" // headers of the Vulkan/libplacebo FFmpeg tree only
 
 #include <algorithm>
+#include <exception>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -1869,7 +1870,13 @@ CPVK_API cpvk_player *CPVK_CALL cpvk_create(const cpvk_config *config) {
             }
         }
     }
-    p->worker = std::thread([p] { p->run(); });
+    p->worker = std::thread([p] {
+        try {
+            p->run();
+        } catch (const std::exception &e) {
+            logMessage(CPVK_LOG_ERROR, "The player stopped because of an error: %s", e.what());
+        }
+    });
     return p;
 }
 

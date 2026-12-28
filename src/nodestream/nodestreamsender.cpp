@@ -6,6 +6,7 @@
  */
 
 #include "nodestreamsender.h"
+#include "utils/guardedthread.h"
 #include "layers/baselayer.h"
 
 #define LZ4_STATIC_LINKING_ONLY
@@ -248,7 +249,7 @@ bool NodeStreamSender::restart(const NodeStreamConfig &config) {
     m_workerWaits = m_waitContext.isValid();
 
     m_statStartNs = nowNs();
-    m_thread = std::thread(&NodeStreamSender::threadMain, this);
+    m_thread = std::thread(guardedThread("node stream sender", [this] { threadMain(); }));
     return true;
 }
 

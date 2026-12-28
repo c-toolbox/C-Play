@@ -15,6 +15,7 @@
 #include <QtQuick/QQuickRenderControl>
 #include <QQuickGraphicsDevice>
 
+namespace {
 class CleanupJob : public QRunnable {
 public:
     CleanupJob(SlidesQtItemRenderer *renderer) : m_renderer(renderer) {}
@@ -23,6 +24,7 @@ public:
 private:
     SlidesQtItemRenderer *m_renderer;
 };
+} // namespace
 
 void SlidesQtItem::releaseResources() {
     if (m_renderer && window())

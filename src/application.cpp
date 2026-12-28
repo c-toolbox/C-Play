@@ -190,6 +190,28 @@ bool ApplicationEventFilter::eventFilter(QObject* obj, QEvent* event)
     return QObject::eventFilter(obj, event);
 }
 
+namespace {
+
+// An exception that leaves an event handler ends the program. Log it and go on with the next
+// event instead: a failed click must not end the show.
+class SafeApplication : public QApplication {
+public:
+    using QApplication::QApplication;
+
+    bool notify(QObject *receiver, QEvent *event) override {
+        try {
+            return QApplication::notify(receiver, event);
+        } catch (const std::exception &e) {
+            sgct::Log::Error(std::format("Error in the user interface: {}", e.what()));
+        } catch (...) {
+            sgct::Log::Error("Unknown error in the user interface");
+        }
+        return false;
+    }
+};
+
+} // namespace
+
 static QApplication *createApplication(int &argc, char **argv, const QString &applicationName) {
     Q_INIT_RESOURCE(images);
 
@@ -227,7 +249,7 @@ static QApplication *createApplication(int &argc, char **argv, const QString &ap
     QtWebView::initialize();
 #endif
 
-    QApplication *app = new QApplication(argc, argv);
+    QApplication *app = new SafeApplication(argc, argv);
     app->setWindowIcon(QIcon(QStringLiteral(":/C_play_transparent.png")));
     return app;
 }
@@ -1318,14 +1340,16 @@ void Application::configureShortcuts() {
 void Application::updateAboutOtherText(const QString &mpvVersion, const QString &ffmpegVersion) {
     QStringList ffmpeg_version_num = ffmpegVersion.split(QStringLiteral("-"), Qt::SkipEmptyParts);
     QString ffmpeg_version_clean;
-    for (const QChar c : std::as_const(ffmpeg_version_num[0])) {
+    const QString ffmpegNumber = ffmpeg_version_num.value(0);
+    for (const QChar c : ffmpegNumber) {
         if (!c.isLetter()) {
             ffmpeg_version_clean.append(c);
         }
     }
     QStringList mpv_version_num = mpvVersion.split(QStringLiteral("-"), Qt::SkipEmptyParts);
     QString mpv_version_clean;
-    for (const QChar c : std::as_const(mpv_version_num[0])) {
+    const QString mpvNumber = mpv_version_num.value(0);
+    for (const QChar c : mpvNumber) {
         if (!c.isLetter()) {
             mpv_version_clean.append(c);
         }

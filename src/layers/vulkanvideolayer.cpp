@@ -488,6 +488,25 @@ void VulkanVideoLayer::cleanup() {
     VideoLayer::cleanup();
 }
 
+void VulkanVideoLayer::closeForRelease() {
+    releaseGLResources();
+    {
+        // tick() decides again which engine plays the file.
+        std::lock_guard<std::mutex> lock(m_routeMutex);
+        m_useVulkan = false;
+        m_vkReady = false;
+        m_vkFailed = false;
+        m_routePending = false;
+        m_engineOpened = false;
+        m_companionPath.clear();
+        m_companionApplied = false;
+        m_reloadPending = true;
+        if (m_player)
+            vk::api()->close(m_player);
+    }
+    VideoLayer::closeForRelease();
+}
+
 void VulkanVideoLayer::update(bool updateRendering) {
     tick();
     if (!m_useVulkan) {

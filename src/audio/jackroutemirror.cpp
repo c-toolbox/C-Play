@@ -6,6 +6,7 @@
  */
 
 #include "audio/jackroutemirror.h"
+#include "utils/guardedthread.h"
 
 #ifdef JACK_SUPPORT
 #include <jack/jack.h>
@@ -98,7 +99,7 @@ void mirrorJackConnections(std::string from, std::string to) {
     const std::lock_guard<std::mutex> lock(mutex);
     if (worker.joinable())
         worker.join();
-    worker = std::jthread(mirror, std::move(from), std::move(to));
+    worker = std::jthread(guardedThread("JACK connection", mirror), std::move(from), std::move(to));
 #else
     (void)from;
     (void)to;

@@ -698,13 +698,25 @@ bool initMPV(MpvLayer::mpvData& vd) {
 
 auto runMpvAsync = [](MpvLayer::mpvData& data, BaseLayer::RenderParams& rp) {
     data.threadRunning = true;
-    const bool initialized = initMPV(data);
+    // An error in here must not end the program (see guardedThread()); this thread has to go on.
+    const auto logErrors = [](const auto &function) {
+        try {
+            return function();
+        } catch (const std::exception &e) {
+            sgct::Log::Error(std::format("Error in the thread of a video player: {}", e.what()));
+        }
+        return false;
+    };
+    const bool initialized = logErrors([&] { return initMPV(data); });
     data.mpvInitialized = initialized;
     data.initializationDone = true;
     data.initializationCondition.notify_all();
     if (initialized) {
         while (!data.terminate) {
-            on_mpv_events(data, rp);
+            logErrors([&] {
+                on_mpv_events(data, rp);
+                return true;
+            });
         }
     }
     data.threadDone = true;
@@ -835,6 +847,7 @@ void MpvLayer::initializeAndLoad(std::string filePath) {
     }
 
     if (!m_data.mpvInitializedGL) {
+        m_mainVideo = true;
         initializeGL();
     }
 
@@ -876,6 +889,8 @@ void MpvLayer::update(bool updateRendering) {
     }
     else {
         if (!m_data.mpvInitializedGL) {
+            if (!readyForGL())
+                return;
             initializeGL();
         }
 
@@ -1795,6 +1810,8 @@ void MpvLayer::applyMpvOptions() {
     if (!optionsPath.empty()) {
         mpv::qt::load_configurations(m_data.handle, QString::fromStdString(optionsPath), m_data.loggingOn);
     }
+    if (m_data.decodeOnCpuOnly)
+        mpv::qt::set_property(m_data.handle, QStringLiteral("hwdec"), QStringLiteral("no"), m_data.loggingOn);
 
     m_data.mpvOptionsNameApplied = m_data.mpvOptionsName;
     m_data.mpvOptionsApplied = true;

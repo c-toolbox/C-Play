@@ -6,6 +6,7 @@
  */
 
 #include "nodeaudiosender.h"
+#include "utils/guardedthread.h"
 #include "clusterclock.h"
 #include "nodeaudioprotocol.h"
 #include "nodeaudiosocket.h"
@@ -72,7 +73,7 @@ void NodeAudioSender::Timeline::add(const Measurement &m, int rate) {
 
 NodeAudioSender::NodeAudioSender(uint32_t layerId, std::string masterHost)
     : m_layerId(layerId), m_masterHost(std::move(masterHost)), m_videoLatencyNs(kDefaultVideoLatencyNs) {
-    m_thread = std::thread([this] { run(); });
+    m_thread = std::thread(guardedThread("node audio sender", [this] { run(); }));
 }
 
 NodeAudioSender::~NodeAudioSender() {

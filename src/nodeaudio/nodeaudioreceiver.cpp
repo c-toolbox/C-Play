@@ -6,6 +6,7 @@
  */
 
 #include "nodeaudioreceiver.h"
+#include "utils/guardedthread.h"
 #include "nodeaudiosocket.h"
 
 #include <sgct/log.h>
@@ -254,7 +255,7 @@ std::shared_ptr<NodeAudioStream> NodeAudioReceiver::subscribe(uint32_t layerId) 
             m_streams[layerId] = stream;
         }
         if (!m_thread.joinable())
-            m_thread = std::thread([this] { run(); });
+            m_thread = std::thread(guardedThread("node audio receiver", [this] { run(); }));
     }
     m_cv.notify_all();
     return stream;

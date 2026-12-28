@@ -9,7 +9,9 @@
 #define VIDEOLAYER_H
 
 #include <layers/mpvlayer.h>
+#include <utils/gpuplayerslots.h>
 #include <utils/mpvglsync.h>
+#include <chrono>
 #include <mutex>
 #include <vector>
 
@@ -29,6 +31,8 @@ public:
     void updateFrame();
     void setBlockForTargetTime(bool block) { m_blockForTargetTime = block; }
     virtual bool ready() const;
+    bool holdsPlayer() const override { return m_data.mpvInitializedGL; }
+    void releasePlayer() override;
 
     unsigned int textureInternalFormat() const override;
     unsigned int acquireTextureForRead() override;
@@ -43,12 +47,20 @@ protected:
     // frame does not have to allocate the FBO and set up mpv's renderer.
     bool nodeFrameReady() const;
 
+    bool readyForGL() override;
+    // Render thread: frees mpv's drawing context and the textures. The mpv handle stays, as the
+    // GUI thread can be using it.
+    void releaseGL();
+    // releasePlayer(): closes the file. It opens again with the next update().
+    virtual void closeForRelease() { unload(); }
+
 private:
     // Index of texId among the primary (0) and ping-pong (1) textures, or -1. Needs m_readMutex.
     int bufferIndex(unsigned int texId) const;
     // Render thread: makes this context's GPU wait for all reads of the buffer. Needs m_readMutex.
     void waitForBufferReads(int index);
     void deleteReadFences();
+    void deleteVideoTextures();
 
     void applyPendingVideoSize();
     void checkNeededMpvFboResize();
@@ -68,6 +80,12 @@ private:
     bool m_renderingToPingPong = false; // true => MPV renders to ping-pong FBO, display reads primary; false => vice-versa
     bool m_redrawNeeded = true; // The display buffer lacks the current frame, so render even without a new one
     bool m_blockForTargetTime = true;
+
+    GpuPlayerSlot m_playerSlot;
+    std::chrono::steady_clock::time_point m_waitingForSlotSince{};
+    // releasePlayer(): since when it is asked for, and when the file was closed.
+    std::chrono::steady_clock::time_point m_releaseAskedAt{};
+    std::chrono::steady_clock::time_point m_releaseUnloadedAt{};
 
     // Reads of the buffers from other windows' contexts (LayerView), so mpv never renders into a
     // buffer that is still being sampled: a held buffer is skipped, and the GPU waits for the

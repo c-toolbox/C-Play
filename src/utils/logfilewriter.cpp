@@ -78,4 +78,14 @@ void closeAll() {
     sgct::Log::instance().setLogCallback(nullptr);
 }
 
+void writeOnCrash(const std::string &message) {
+    std::unique_lock<std::mutex> lock(g_logFilesMutex, std::try_to_lock);
+    if (!lock.owns_lock())
+        return;
+    for (auto &entry : g_logFiles) {
+        entry.second << message << '\n';
+        entry.second.flush();
+    }
+}
+
 } // namespace LogFileWriter

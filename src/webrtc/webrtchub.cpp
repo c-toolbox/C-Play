@@ -5,6 +5,7 @@
  */
 
 #include "webrtc/webrtchub.h"
+#include "utils/guardedthread.h"
 
 #include "webrtc/webrtcmediasource.h"
 
@@ -559,7 +560,7 @@ void WebRtcHub::onNodeDataChannel(const std::shared_ptr<NodeConnection> &conn,
             return;
         }
         conn->dc = dc;
-        conn->sender = std::thread(&WebRtcHub::senderLoop, conn, dc);
+        conn->sender = std::thread(guardedThread("WebRTC sender", &WebRtcHub::senderLoop), conn, dc);
         auto it = m_feeds.find(conn->layerId);
         if (it != m_feeds.end()) {
             codec = it->second.codec.load(std::memory_order_relaxed);

@@ -223,7 +223,28 @@ void VideoLayer::initialize() {
     MpvLayer::initialize();
 }
 
+bool VideoLayer::readyForGL() {
+    if (m_playerSlot.acquire(false))
+        return true;
+    // Layers of slides far away may be about to free one. A layer that is shown cannot wait.
+    const auto now = std::chrono::steady_clock::now();
+    if (m_waitingForSlotSince == std::chrono::steady_clock::time_point{})
+        m_waitingForSlotSince = now;
+    return shouldUpdate() || now - m_waitingForSlotSince > std::chrono::seconds(4);
+}
+
 void VideoLayer::initializeGL() {
+    m_waitingForSlotSince = {};
+    const bool wasOnCpuOnly = m_data.decodeOnCpuOnly.exchange(!m_playerSlot.acquire(m_mainVideo));
+    if (m_data.decodeOnCpuOnly != wasOnCpuOnly)
+        mpv::qt::set_property(m_data.handle, QStringLiteral("gpu-hwdec-interop"),
+                              wasOnCpuOnly ? QStringLiteral("auto") : QStringLiteral("no"), m_data.loggingOn);
+    if (m_data.decodeOnCpuOnly) {
+        mpv::qt::set_property(m_data.handle, QStringLiteral("hwdec"), QStringLiteral("no"), m_data.loggingOn);
+        sgct::Log::Warning(std::format("Too many videos are loaded on this computer for the graphics driver. '{}' is "
+            "decoded on the CPU. Turn off preloading of all layers, or use fewer videos per slide.", filepath()));
+    }
+
     // Setup OpenGL MPV settings
     // On libmpv versions that leak their vsync fences, the GL lookup is wrapped so C-Play can
     // delete them (see utils/mpvglsync.h); otherwise mpv gets m_openglProcAdr unchanged.
@@ -290,10 +311,14 @@ void VideoLayer::cleanup() {
         }
         m_data.renderContext = nullptr;
     }
+    m_playerSlot.release();
 
     // End Mpv running on separate thread
     MpvLayer::cleanup();
+    deleteVideoTextures();
+}
 
+void VideoLayer::deleteVideoTextures() {
     releaseTextureFence();
 
     std::lock_guard<std::mutex> readLock(m_readMutex);
@@ -316,7 +341,63 @@ void VideoLayer::cleanup() {
     }
 }
 
+void VideoLayer::releaseGL() {
+    if (!m_data.mpvInitializedGL)
+        return;
+    const std::lock_guard<std::mutex> updateLock(m_updateMutex);
+    const std::lock_guard<std::mutex> frameLock(m_updateFrameMutex);
+    m_data.mpvInitializedGL = false;
+    mpv_render_context_set_update_callback(m_data.renderContext, nullptr, nullptr);
+    {
+        MpvGlSync::FreeScope fenceScope(m_mpvFences);
+        mpv_render_context_free(m_data.renderContext);
+    }
+    m_data.renderContext = nullptr;
+    m_playerSlot.release();
+    deleteVideoTextures();
+    // The next file gets new textures, also if it has the same size.
+    m_data.fboWidth = 0;
+    m_data.fboHeight = 0;
+}
+
+void VideoLayer::releasePlayer() {
+    using namespace std::chrono_literals;
+    // Another window still shows it.
+    if (!m_data.mpvInitializedGL || shouldUpdateFrame())
+        return;
+    const auto now = std::chrono::steady_clock::now();
+    if (m_releaseAskedAt == std::chrono::steady_clock::time_point{}) {
+        m_releaseAskedAt = now;
+        m_releaseUnloadedAt = {};
+        return;
+    }
+    // Not during the slide change that asked for it.
+    if (now - m_releaseAskedAt < 1s)
+        return;
+    if (m_releaseUnloadedAt == std::chrono::steady_clock::time_point{}) {
+        closeForRelease();
+        m_releaseUnloadedAt = now;
+        return;
+    }
+    // Closing the file takes mpv a moment, which the render thread must not wait for. One
+    // player at a time, so that releasing many never holds up the picture.
+    static std::chrono::steady_clock::time_point lastRelease{};
+    if (now - m_releaseUnloadedAt < 300ms || now - lastRelease < 100ms)
+        return;
+    {
+        const std::lock_guard<std::mutex> lock(m_readMutex);
+        if (m_readHolds[0] > 0 || m_readHolds[1] > 0)
+            return;
+    }
+    releaseGL();
+    lastRelease = std::chrono::steady_clock::now();
+    m_releaseAskedAt = {};
+    sgct::Log::Info(std::format("Released the video player of '{}' ({:.1f} ms)", filepath(),
+        std::chrono::duration<double, std::milli>(lastRelease - now).count()));
+}
+
 void VideoLayer::update(bool updateRendering) {
+    m_releaseAskedAt = {};
     MpvLayer::update(updateRendering);
 
     if (!updateRendering) {

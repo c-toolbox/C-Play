@@ -26,6 +26,7 @@
 #include <filesystem>
 #include <format>
 #include <limits>
+#include <system_error>
 #include <utility>
 
 std::atomic_int ImageLayer::s_lastKnownGpuMemoryKB{0};
@@ -311,6 +312,9 @@ auto loadImageAsync = [](std::shared_ptr<ImageLayer::ThreadContext> ctx, int max
                     ctx->identifier, firstPassFrameCount));
             }
             if (firstPassFrameCount <= 1) break;
+            // The file is gone: look for it again now and then, not as fast as possible.
+            for (int i = 0; passFrameIndex == 0 && i < 10 && !ctx->abortRequested; ++i)
+                std::this_thread::sleep_for(std::chrono::milliseconds(50));
         }
         loadedWithSelectedDecoder = ctx->usedSail;
         } catch (...) {
@@ -540,7 +544,16 @@ bool ImageLayer::processImageUpload(std::string filename, bool forceUpdate) {
 
                 sgct::Log::Info(std::format("Loading new {} image asynchronously with {}: {}",
                     m_identifier, decoderName(m_ctx->decoder), filename));
-                m_thread = std::make_unique<std::thread>(loadImageAsync, m_ctx, kMaxBufferedFrames);
+                m_thread = std::make_unique<std::thread>([ctx = m_ctx, maxBuffered = kMaxBufferedFrames] {
+                    try {
+                        loadImageAsync(ctx, maxBuffered);
+                    } catch (const std::exception &e) {
+                        sgct::Log::Error(std::format("ImageLayer '{}': error while loading: {}", ctx->identifier, e.what()));
+                        ctx->loadError = "could not decode image";
+                        ctx->threadDone = true;
+                        ctx->threadRunning = false;
+                    }
+                });
                 clearLoadError(); // a new attempt is starting - drop any stale failure
                 return true;
             } else {
@@ -559,7 +572,8 @@ std::string ImageLayer::loadedFile() {
 bool ImageLayer::fileIsImage(std::string &filePath, ImageLayer::ImageDecoder& decoder, std::string *error) {
     if (!filePath.empty()) {
         const std::filesystem::path bgPath = utf8Path(filePath);
-        if (std::filesystem::exists(bgPath)) {
+        std::error_code ec; // e.g. a network drive that is not reachable
+        if (std::filesystem::exists(bgPath, ec)) {
             m_lastMissingFileLogged.clear(); // log again should it go missing later
             if (bgPath.has_extension()) {
                 std::string bgPathExt = pathToUtf8(bgPath.extension());

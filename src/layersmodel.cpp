@@ -6,6 +6,7 @@
  */
 
 #include "layersmodel.h"
+#include "utils/guardedthread.h"
 #include "gridsettings.h"
 #include "imagesettings.h"
 #include "locationsettings.h"
@@ -1219,7 +1220,7 @@ int LayersModel::addLayerForUrl(const QUrl& url, int insertAt) {
     // model may be gone by then (guard), and its destruction stops the downloads (cancel).
     const QPointer<LayersModel> guard(this);
     const std::shared_ptr<std::atomic_bool> cancel = m_urlChecksCancel;
-    std::thread([guard, cancel, url, urlString, insertAt]() {
+    std::thread(guardedThread("web address check", [guard, cancel, url, urlString, insertAt]() {
         const StreamPageResolver::PageCheck check = StreamPageResolver::checkPage(urlString, cancel.get());
         QMetaObject::invokeMethod(QCoreApplication::instance(), [guard, url, insertAt, check]() {
             if (!guard)
@@ -1253,7 +1254,7 @@ int LayersModel::addLayerForUrl(const QUrl& url, int insertAt) {
                 Q_EMIT guard->urlLayerNotAdded(url.toString(), reason);
             }
         }, Qt::QueuedConnection);
-    }).detach();
+    })).detach();
     return -2;
 }
 
@@ -3511,8 +3512,11 @@ bool LayersModel::runRenderOnLayersThatShouldUpdate(bool updateRendering, bool p
     for (int i = 0; i < m_layers.size(); i++) {
         auto& layer = m_layers[i].first;
         if (outputsOnly && layer
-            && !(layer->shouldUpdate() && (layer->nodeStreamOutputEnabled() || layer->ndiOutputEnabled())))
+            && !(layer->shouldUpdate() && (layer->nodeStreamOutputEnabled() || layer->ndiOutputEnabled()))) {
+            if (layer->isEnabled() && !layer->shouldUpdate() && layer->shouldRelease() && !preload)
+                layer->releasePlayer();
             continue;
+        }
         if (layer && layer->isEnabled()) {
             if (layer->shouldUpdate()
                 || (preload && !layer->ready()) 
@@ -3523,6 +3527,9 @@ bool LayersModel::runRenderOnLayersThatShouldUpdate(bool updateRendering, bool p
                     layer->initialize();
                 }
                 layer->update(layer->shouldUpdate() && updateRendering);
+            }
+            else if (layer->shouldRelease() && !preload) {
+                layer->releasePlayer();
             }
             // A play signal that arrived before this layer finished loading (a slow
             // stream, yt-dlp resolution, etc.) is fulfilled here: update() above has
