@@ -6,6 +6,7 @@
  */
 
 #include "layersmodel.h"
+#include "utils/separatecopy.h"
 #include "utils/guardedthread.h"
 #include "gridsettings.h"
 #include "imagesettings.h"
@@ -250,6 +251,17 @@ LayersModel::LayersModel(QObject *parent)
     m_timelineTimer = new QTimer(this);
     m_timelineTimer->setInterval(16); // ~60 fps ticks
     connect(m_timelineTimer, &QTimer::timeout, this, &LayersModel::onTimelineTick);
+
+    // Rows that are reported in another way: report them again the next time.
+    const auto forget = [this] { m_shownRows.clear(); };
+    connect(this, &QAbstractItemModel::dataChanged, this, [this](const QModelIndex &first, const QModelIndex &last) {
+        for (int i = first.row(); !m_reportingRows && i <= last.row() && i < m_shownRows.size(); ++i)
+            m_shownRows[i] = {};
+    });
+    connect(this, &QAbstractItemModel::rowsInserted, this, forget);
+    connect(this, &QAbstractItemModel::rowsRemoved, this, forget);
+    connect(this, &QAbstractItemModel::rowsMoved, this, forget);
+    connect(this, &QAbstractItemModel::modelReset, this, forget);
 }
 
 LayersModel::~LayersModel() {
@@ -409,7 +421,7 @@ QHash<int, QByteArray> LayersModel::roleNames() const {
 
 Layers LayersModel::getLayers() const {
     std::lock_guard<std::recursive_mutex> layersLock(m_layersMutex);
-    return m_layers;
+    return separateCopy(m_layers);
 }
 
 void LayersModel::setLayers(const Layers &layers) {
@@ -1384,7 +1396,7 @@ QVector<std::weak_ptr<BaseLayer>> LayersModel::rowOrder() const {
 
 bool LayersModel::restoreRowOrder(const QVector<std::weak_ptr<BaseLayer>> &order) {
     std::lock_guard<std::recursive_mutex> layersLock(m_layersMutex);
-    QVector<const BaseLayer *> rows = m_order;
+    QVector<const BaseLayer *> rows = separateCopy(m_order);
     QVector<const BaseLayer *> known;
     for (const auto &entry : order) {
         const std::shared_ptr<BaseLayer> layer = entry.lock();
@@ -1548,6 +1560,29 @@ void LayersModel::moveLayers(const QList<int> &from, const QList<int> &to) {
     Q_EMIT layersModelChanged();
 }
 
+void LayersModel::updateRowVisibilities() {
+    if (QThread::currentThread() != thread()) {
+        QMetaObject::invokeMethod(this, &LayersModel::updateRowVisibilities, Qt::QueuedConnection);
+        return;
+    }
+    if (m_timelineTicking)
+        return; // onTimelineTick() does it at its end
+    const int count = static_cast<int>(m_order.size());
+    const bool known = m_shownRows.size() == count;
+    m_shownRows.resize(count);
+    m_reportingRows = true;
+    // Whoever is told can change the rows, which empties the list.
+    for (int i = 0; i < m_shownRows.size(); ++i) {
+        const QModelIndex row = index(i, 0);
+        ShownRow now{data(row, VisibilityRole), data(row, StatusRole), data(row, DuplicateVisibilitiesRole)};
+        if (known && now == m_shownRows[i])
+            continue;
+        m_shownRows[i] = std::move(now);
+        Q_EMIT dataChanged(row, row, {VisibilityRole, StatusRole, DuplicateVisibilitiesRole});
+    }
+    m_reportingRows = false;
+}
+
 void LayersModel::updateLayer(int i) {
     if (i < 0 || i >= m_order.size())
         return;
@@ -1623,7 +1658,7 @@ void LayersModel::clearLayers() {
     if (getLayersCanBeLocked()) {
         //Keep locked layers (in their order), remove unlocked layers
         Layers locked;
-        const Layers snapshot = m_layers; // setEnabled callbacks may modify m_layers
+        const Layers snapshot = separateCopy(m_layers); // setEnabled callbacks may modify m_layers
         for (const auto &entry : snapshot) {
             if (entry.first && entry.first->isLocked()) {
                 locked.push_back(entry);
@@ -1642,7 +1677,7 @@ void LayersModel::clearLayers() {
             setLayersNeedsSave(true);
     }
     else {
-        const Layers snapshot = m_layers; // setEnabled callbacks may modify m_layers
+        const Layers snapshot = separateCopy(m_layers); // setEnabled callbacks may modify m_layers
         for (const auto &entry : snapshot) {
             if (entry.first) {
                 entry.first->setEnabled(false);
@@ -1682,8 +1717,7 @@ void LayersModel::setLayersVisibility(int value, bool propagateDown) {
         }
     }
     // Also refreshes referenced rows, whose visibility follows the slide transitions.
-    for (int i = 0; i < m_order.size(); i++)
-        updateLayer(i);
+    updateRowVisibilities();
     Q_EMIT layersVisibilityChanged();
     setNeedSync();
 }
@@ -4489,7 +4523,6 @@ void LayersModel::applyTimelineAt(int timeMs, bool skipReferences) {
         // pose earlier slides moved them to.
         if (isRef && !hasTrackForLayer(layer)) {
             layer->setAnimState(evaluateAnimState(l, timeMs));
-            updateLayer(l);
             continue;
         }
         const bool hasKfs = track && !activeKeyframes(*track).isEmpty();
@@ -4517,8 +4550,8 @@ void LayersModel::applyTimelineAt(int timeMs, bool skipReferences) {
             }
         }
         layer->setAnimState(evaluateAnimState(l, timeMs));
-        updateLayer(l);
     }
+    updateRowVisibilities();
 }
 
 void LayersModel::applyTimelineOutroAt(int outroTimeMs, const QVector<float> &targetAlphaPerLayer) {
@@ -4548,8 +4581,8 @@ void LayersModel::applyTimelineOutroAt(int outroTimeMs, const QVector<float> &ta
             }
         }
         layer->setAnimState(evaluateAnimState(l, absTimeMs));
-        updateLayer(l);
     }
+    updateRowVisibilities();
 }
 
 // ---- Entrance / exit effects ----------------------------------------------
@@ -5338,7 +5371,6 @@ void LayersModel::advanceLayerPlays() {
             layer->setAlpha(1.f);
             layer->setAnimState(evaluateLayerPlay(play, done ? play.spanMs : ms));
         }
-        updateLayer(row);
         if (done) {
             m_layerPlays.removeAt(k);
             finished.append(row);
@@ -5494,7 +5526,6 @@ void LayersModel::advanceLayerFades() {
         if (done)
             m_layerFades.removeIf(isThis);
         target->setAlpha(fade.from + (fade.to - fade.from) * t);
-        updateLayer(row);
         const bool ownRow = fade.subLayerIdx < 0;
         if (done) {
             if (ownRow)
@@ -6174,6 +6205,13 @@ void LayersModel::stopTimerIfIdle() {
 }
 
 void LayersModel::onTimelineTick() {
+    m_timelineTicking = true;
+    advanceTimeline();
+    m_timelineTicking = false;
+    updateRowVisibilities();
+}
+
+void LayersModel::advanceTimeline() {
     // --- Advance the intro / normal track ---
     if (m_timelineRunning) {
         if (!animationsActive()) {
@@ -6226,7 +6264,6 @@ void LayersModel::onTimelineTick() {
                     if (ownIndexOfRow(row) < 0 || !layer || isTimelineSuppressed(layer) || layer->alpha() <= 0.f)
                         continue;
                     layer->setAlpha(0.f);
-                    updateLayer(row);
                 }
                 m_timelinePositionMs = 0;
                 setLayersVisibility(0, false);

@@ -4224,13 +4224,16 @@ bool MpvObject::createRenderContext(mpv_handle *handle, mpv_render_context **con
         {MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, &gl_init_params},
         {MPV_RENDER_PARAM_INVALID, nullptr} };
 
-    if (!m_playerSlots.emplace_back().acquire(true)) {
+    GpuPlayerSlot &slot = m_playerSlots.emplace_back();
+    if (!slot.acquire(true)) {
         mpv_set_property_string(handle, "gpu-hwdec-interop", "no");
         mpv_set_property_string(handle, "hwdec", "no");
         sgct::Log::Warning("Too many videos are loaded on this computer for the graphics driver. "
                            "The main video is decoded on the CPU.");
     }
-    return mpv_render_context_create(context, handle, params) >= 0;
+    const bool created = mpv_render_context_create(context, handle, params) >= 0;
+    slot.created();
+    return created;
 }
 
 // Called with m_renderMutex held, before the views, NDI and Live preview read the
@@ -4244,6 +4247,9 @@ void MpvObject::renderSecondDeck(QOpenGLFramebufferObject *target, QOpenGLTextur
         return;
     }
     if (!deck.gl) {
+        // The live picture must not wait for the test. This runs again on the next frame.
+        if (!GpuPlayerSlot::prepared())
+            return;
         if (!createRenderContext(deck.handle, &deck.gl, deck.fences)) {
             deck.initFailed = true;
             return;

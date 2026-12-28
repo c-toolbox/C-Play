@@ -27,6 +27,8 @@
 #include <locale>
 #include <layersrenderer.h>
 #include <utils/backgroundtasks.h>
+#include <utils/driverthread.h>
+#include <utils/gpuplayerslots.h>
 #include <layers/baselayer.h>
 #include <layers/imagelayer.h>
 #include <layers/layergraveyard.h>
@@ -285,6 +287,8 @@ static std::string mainVideoJackName(std::string_view name) {
 }
 
 static void initOGL(GLFWwindow *) {
+    avoidDriverThread();
+
     if (Engine::instance().isServer())
         return;
 
@@ -1916,7 +1920,8 @@ static void postSyncPreDraw() {
             dissolving = false;
             preparedVideoId = 0;
         }
-        if (mix.prepareId && mix.prepareId != preparedVideoId && mix.dirty && !dissolving) {
+        if (mix.prepareId && mix.prepareId != preparedVideoId && mix.dirty && !dissolving
+            && (secondVideoLayer || GpuPlayerSlot::prepared())) {
             if (!secondVideoLayer) {
                 secondVideoLayer = std::make_shared<decltype(mainVideoLayer)::element_type>(
                     get_proc_address_glfw_v1, allowDirectRendering, !logFilePath.empty() || !logLevel.empty(), logLevel);

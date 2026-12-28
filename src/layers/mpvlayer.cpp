@@ -454,6 +454,10 @@ void on_mpv_events(MpvLayer::mpvData &vd, BaseLayer::RenderParams) {
                         }
                     }
                 }
+            } else if (strcmp(prop->name, "aid") == 0) {
+                // Without a value for "no" and "auto".
+                vd.selectedAudioId = prop->format == MPV_FORMAT_INT64
+                    ? static_cast<int>(*reinterpret_cast<int64_t *>(prop->data)) : 0;
             } else if (strcmp(prop->name, "track-list") == 0) {
                 // Live streams can add/replace tracks after FILE_LOADED (PMT updates).
                 loadTracks(vd);
@@ -698,6 +702,7 @@ bool initMPV(MpvLayer::mpvData& vd) {
     // Live streams (e.g. TS multicast) can report their tracks after FILE_LOADED;
     // re-read the track list whenever it changes so hasAudio() stays accurate.
     mpv_observe_property(vd.handle, 0, "track-list", MPV_FORMAT_NODE);
+    mpv_observe_property(vd.handle, 0, "aid", MPV_FORMAT_INT64);
     return true;
 }
 
@@ -1061,7 +1066,7 @@ int MpvLayer::audioId() {
     if (m_data.mpvInitialized && m_data.handle && hasLoadedFile(m_data)) {
         // "no" (e.g. audio plays on the nodes) and "auto" both convert to 0.
         // Saving that as a track id leaves mpv with no audio on the next load.
-        const int selected = mpv::qt::get_property(m_data.handle, QStringLiteral("aid")).toInt();
+        const int selected = m_data.selectedAudioId;
         if (selected > 0)
             return selected;
     }
@@ -1070,7 +1075,8 @@ int MpvLayer::audioId() {
 
 void MpvLayer::setAudioId(int value) {
     // Track ids start at one. Ignore zero from older presentations.
-    if (value <= 0 || value == audioId()) {
+    // mpv reports a switch a moment later, so a request for another track counts too.
+    if (value <= 0 || (value == audioId() && (m_data.audioId <= 0 || m_data.audioId == value))) {
         return;
     }
 
@@ -1168,8 +1174,7 @@ void MpvLayer::enableAudio(bool enabled) {
 
 std::vector<Track> MpvLayer::audioTracks() {
     if (m_data.handle && !m_data.loadedFile.empty()) {
-        loadTracks(m_data);
-        setAudioId(m_data.audioId);
+        // The player's own thread keeps the list, on every change of it.
         const std::lock_guard<std::mutex> lock(m_data.tracksMutex);
         return m_data.audioTracks;
     }
@@ -1250,7 +1255,8 @@ void MpvLayer::setVolume(int v, bool storeLevel) {
 
     m_data.volume = v;
     if (m_data.mpvInitialized && !m_data.relayingAudio()) {
-        mpv::qt::set_property(m_data.handle, QStringLiteral("volume"), v, m_data.loggingOn);
+        // mpv can take half a second to answer while it opens a file.
+        mpv::qt::set_property_async(m_data.handle, QStringLiteral("volume"), v, m_data.loggingOn);
     }
 
     if (isMaster() && AudioSettings::enableAudioOnNodes())
@@ -1264,7 +1270,7 @@ void MpvLayer::setVolumeMute(bool v) {
     m_data.volumeMute = v;
     if (m_data.mpvInitialized && !m_data.relayingAudio()
         && (isMaster() ? AudioSettings::enableAudioOnMaster() : m_data.audioEnabled))
-        mpv::qt::set_property(m_data.handle, QStringLiteral("mute"), v, m_data.loggingOn);
+        mpv::qt::set_property_async(m_data.handle, QStringLiteral("mute"), v, m_data.loggingOn);
 
     if (isMaster() && AudioSettings::enableAudioOnNodes())
         setNeedSync();

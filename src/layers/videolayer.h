@@ -84,6 +84,7 @@ private:
     bool m_redrawNeeded = true; // The display buffer lacks the current frame, so render even without a new one
 
     GpuPlayerSlot m_playerSlot;
+    bool m_noPlayerSlot = false; // the last answer for m_playerSlot was No
     std::chrono::steady_clock::time_point m_waitingForSlotSince{};
     // releasePlayer(): since when it is asked for, and when the file was closed.
     std::chrono::steady_clock::time_point m_releaseAskedAt{};

@@ -19,6 +19,7 @@
 #ifdef SHADER_LAYER
 #include <layers/shaderlayer.h>
 #endif
+#include <utils/driverthread.h>
 #include <utils/texturesubdivision.h>
 #include <ndi/ndisendermodel.h>
 #include <QDebug>
@@ -3777,6 +3778,11 @@ void LayersRendererQtOpenGLObject::updateLayers() {
     if (m_shuttingDown || LayersRendererQtItem::isShuttingDown())
         return;
 
+    // The first call that needs an answer waits until the display has taken an earlier frame.
+    // Not with the lock held, as the interface needs it as well.
+    GLint framebuffer = 0;
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &framebuffer);
+
     std::lock_guard<std::mutex> layerAccessLock(LayersRendererQtItem::layerAccessMutex());
 
     if (m_shuttingDown || LayersRendererQtItem::isShuttingDown())
@@ -4084,22 +4090,27 @@ void LayersRendererQtOpenGLObject::renderLayers(float angle,
     if (Application::instance().slidesModel()) {
         std::vector<std::shared_ptr<BaseLayer>> renderStack;
         if (Application::instance().slidesModel()->tryRenderStack(renderStack)) {
-            for (const auto& layerPtr : renderStack) {
-                BaseLayer* layer = layerPtr.get();
-                if (layer) {
-                    // Layers that only exist on the master can be hidden from the 3D view.
-                    if (UserInterfaceSettings::hideMasterOnlyLayersIn3DView() && layer->existOnMasterOnly())
-                        continue;
-                    if (layer->ready() && layer->hasTexture() && (layer->alpha() > 0.f)) {
-                        if (layer->hasSubLayers()) {
-                            // QR operations active: skip the parent, only render sublayers
-                            for (const auto& sublayer : layer->getSubLayers()) {
-                                renderLayer(sublayer.get(), eyeMode, angle, viewMatrix, projectionMatrix, layer);
-                            }
+            m_lastRenderStack.assign(renderStack.begin(), renderStack.end());
+        } else {
+            // The list is being changed: draw the layers of the last frame, rather than none.
+            for (const auto& layer : m_lastRenderStack)
+                renderStack.push_back(layer.lock());
+        }
+        for (const auto& layerPtr : renderStack) {
+            BaseLayer* layer = layerPtr.get();
+            if (layer) {
+                // Layers that only exist on the master can be hidden from the 3D view.
+                if (UserInterfaceSettings::hideMasterOnlyLayersIn3DView() && layer->existOnMasterOnly())
+                    continue;
+                if (layer->ready() && layer->hasTexture() && (layer->alpha() > 0.f)) {
+                    if (layer->hasSubLayers()) {
+                        // QR operations active: skip the parent, only render sublayers
+                        for (const auto& sublayer : layer->getSubLayers()) {
+                            renderLayer(sublayer.get(), eyeMode, angle, viewMatrix, projectionMatrix, layer);
                         }
-                        else {
-                            renderLayer(layer, eyeMode, angle, viewMatrix, projectionMatrix);
-                        }
+                    }
+                    else {
+                        renderLayer(layer, eyeMode, angle, viewMatrix, projectionMatrix);
                     }
                 }
             }
@@ -4255,6 +4266,7 @@ void LayersRendererQtOpenGLObject::init() {
         return;
 
     initializeOpenGLFunctions();
+    avoidDriverThread();
 
     // Initialize with default values (can be updated later)
     initializeGL();

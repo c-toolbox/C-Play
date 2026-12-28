@@ -908,8 +908,22 @@ private:
     int m_outroEffectsSpan = 0;
     int m_timelineStopAtMs = -1;
 
+    // While the visibilities change with every frame: only the rows that show something else now,
+    // and only those values, as a list of many layers takes long to refresh.
+    void updateRowVisibilities();
+    struct ShownRow {
+        QVariant visibility;
+        QVariant status;
+        QVariant duplicates;
+        bool operator==(const ShownRow &) const = default;
+    };
+    QVector<ShownRow> m_shownRows; // what updateRowVisibilities() last reported, empty when unknown
+    bool m_reportingRows = false;
+    bool m_timelineTicking = false;
+
     // Timeline playback state (per-slide)
     void onTimelineTick();
+    void advanceTimeline();
     void ensureTimerRunning();
     void stopTimerIfIdle();
 

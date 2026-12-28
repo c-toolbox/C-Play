@@ -225,8 +225,10 @@ void VideoLayer::initialize() {
 }
 
 bool VideoLayer::readyForGL() {
-    if (m_playerSlot.acquire(false))
-        return true;
+    const GpuPlayerSlot::Answer answer = m_playerSlot.ask(false);
+    m_noPlayerSlot = answer == GpuPlayerSlot::Answer::No;
+    if (!m_noPlayerSlot)
+        return answer == GpuPlayerSlot::Answer::Yes;
     // Layers of slides far away may be about to free one. A layer that is shown can only wait for
     // those of layers that were removed.
     const auto now = std::chrono::steady_clock::now();
@@ -237,7 +239,8 @@ bool VideoLayer::readyForGL() {
 
 void VideoLayer::initializeGL() {
     m_waitingForSlotSince = {};
-    const bool wasOnCpuOnly = m_data.decodeOnCpuOnly.exchange(!m_playerSlot.acquire(m_mainVideo));
+    const bool hasSlot = !std::exchange(m_noPlayerSlot, false) && m_playerSlot.acquire(m_mainVideo);
+    const bool wasOnCpuOnly = m_data.decodeOnCpuOnly.exchange(!hasSlot);
     if (m_data.decodeOnCpuOnly != wasOnCpuOnly)
         mpv::qt::set_property(m_data.handle, QStringLiteral("gpu-hwdec-interop"),
                               wasOnCpuOnly ? QStringLiteral("auto") : QStringLiteral("no"), m_data.loggingOn);
@@ -280,6 +283,7 @@ void VideoLayer::initializeGL() {
         MpvGlDefaultState defaultState(isMaster());
         created = mpv_render_context_create(&m_data.renderContext, m_data.handle, params);
     }
+    m_playerSlot.created();
     if (created < 0) {
         sgct::Log::Error("failed to initialize mpv GL context");
         return;

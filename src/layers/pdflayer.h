@@ -9,6 +9,7 @@
 #define PDFLAYER_H
 
 #include <layers/baselayer.h>
+#include <utils/pixelbuffercopy.h>
 #include <chrono>
 #include <cpp/poppler-document.h>
 #include <cpp/poppler-image.h>
@@ -43,7 +44,8 @@ public:
         poppler::document* document = nullptr;
         int page = 0;
         double dpi = 72.0;
-        poppler::image img;
+        std::shared_ptr<poppler::image> img = std::make_shared<poppler::image>(); // read by copy
+        PixelBufferCopy copy;
         std::unique_ptr<std::thread> trd;
         std::atomic_bool threadRunning = false;
         std::atomic_bool pageDone = false;

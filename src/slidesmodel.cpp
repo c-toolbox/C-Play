@@ -30,6 +30,7 @@
 #include <capture/capturelayer.h>
 #endif
 #include "utils/gpuplayerslots.h"
+#include "utils/separatecopy.h"
 #include <sgct/config.h>
 #include <sgct/clustermanager.h>
 #include <sgct/log.h>
@@ -231,7 +232,7 @@ void SlideVisibilityModel::resetTable() {
     // Iterate a const view: non-const QList::begin()/end() detach independently, and the
     // render thread may snapshot (share) the list between those calls, which leaves
     // begin/end pointing into different buffers and reads garbage QSharedPointers.
-    const QList<QSharedPointer<LayersModel>> slides = *m_slideList;
+    const QList<QSharedPointer<LayersModel>> slides = separateCopy(*m_slideList);
     int slideIdx = 0;
     for (const auto& s : slides) {
         const Layers& slideLayers = s->getLayers();
@@ -259,7 +260,7 @@ void SlideVisibilityModel::resetTable() {
 
 BaseLayer* SlideVisibilityModel::findLayer(int row) {
     int layerNum = 0;
-    const QList<QSharedPointer<LayersModel>> slides = *m_slideList;
+    const QList<QSharedPointer<LayersModel>> slides = separateCopy(*m_slideList);
     for (const auto& s : slides) {
         const Layers& slideLayers = s->getLayers();
         for (auto layer : slideLayers) {
@@ -824,7 +825,7 @@ QSharedPointer<LayersModel> SlidesModel::slideShared(int i) {
 
 QList<QSharedPointer<LayersModel>> SlidesModel::snapshotSlides() {
     std::lock_guard<std::recursive_mutex> lock(m_slidesMutex);
-    return m_slides;
+    return separateCopy(m_slides);
 }
 
 bool SlidesModel::trySnapshotSlides(QList<QSharedPointer<LayersModel>>& out, bool* consumeSync) {
@@ -833,7 +834,7 @@ bool SlidesModel::trySnapshotSlides(QList<QSharedPointer<LayersModel>>& out, boo
         return false;
     if (consumeSync)
         *consumeSync = m_syncRequest.consume();
-    out = m_slides;
+    out = separateCopy(m_slides);
     return true;
 }
 
@@ -1763,7 +1764,7 @@ void SlidesModel::clearAllForShutdown() {
 
     // Iterate a snapshot: clearLayers() emits signals whose handlers may modify
     // m_slides (same thread, recursive mutex), invalidating live iterators.
-    const auto slidesSnapshot = m_slides;
+    const auto slidesSnapshot = separateCopy(m_slides);
     for (const auto& slide : slidesSnapshot) {
         if (slide)
             slide->clearLayers();
@@ -2207,7 +2208,7 @@ bool SlidesModel::pauseLayerUpdate() {
 void SlidesModel::setPauseLayerUpdate(bool value) {
     m_pauseLayerUpdate = value;
     // A slide transition starts or ends (Slides.qml): the next one sets every layer again.
-    for (const auto &slide : m_slides) {
+    for (const auto &slide : std::as_const(m_slides)) {
         for (const auto &layer : slide->getLayers()) {
             if (layer.first)
                 layer.first->setVisibilitySetByHand(false);
@@ -2348,9 +2349,17 @@ void SlidesModel::releaseDistantPlayers() {
         }
     }
 
+    // The driver had no room for a player: keep fewer from now on.
+    static int limit = playersPerProcess();
+    static int shortagesSeen = 0;
+    if (const int shortages = GpuPlayerSlot::shortages(); shortages != shortagesSeen) {
+        shortagesSeen = shortages;
+        limit = std::clamp(held - 1, 3, limit);
+    }
+
     std::ranges::stable_sort(distant, std::greater{}, &std::pair<int, std::shared_ptr<BaseLayer>>::first);
     for (const auto &[distance, layer] : distant) {
-        if (held <= playersPerProcess())
+        if (held <= limit)
             break;
         layer->setShouldUpdate(false);
         layer->requestRelease();

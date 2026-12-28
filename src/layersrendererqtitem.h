@@ -121,6 +121,7 @@ public:
     // includeCluxPreview=false keeps the C-Lux preview overlay out of this pass; the NDI capture
     // path uses it so the broadcast never contains the overlay, and re-applies it on top after
     // publishing (see renderFrame).
+    std::vector<std::weak_ptr<BaseLayer>> m_lastRenderStack; // of renderLayers()
     void renderLayers(float angle, const QMatrix4x4& viewMatrix, const QMatrix4x4& projectionMatrix, bool includeCluxPreview = true);
 
 #ifdef CLUX_SUPPORT

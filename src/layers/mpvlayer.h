@@ -69,6 +69,7 @@ public:
         bool audioEnabled = false;
         bool audioEnabled_Dec = false;
         int audioId = -1;
+        std::atomic_int selectedAudioId = 0; // the track mpv plays, 0 for none
         int audioId_Dec = -1;
         int volume = 100;
         int volume_Dec = 100;

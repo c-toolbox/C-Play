@@ -27,8 +27,8 @@ auto loadPageAsync = [](PdfLayer::PdfData& data) {
     pr.set_render_hint(poppler::page_renderer::antialiasing, true);
     pr.set_render_hint(poppler::page_renderer::text_antialiasing, true);
 
-    data.img = pr.render_page(p.get(), data.dpi, data.dpi);
-    if (data.img.is_valid())
+    *data.img = pr.render_page(p.get(), data.dpi, data.dpi);
+    if (data.img->is_valid())
         data.pageDone = true;
     else
         sgct::Log::Error(std::format("PDF rendering of page {} in {} failed.", data.page, data.filepath));
@@ -268,21 +268,36 @@ bool PdfLayer::loadDocument(std::string filepath) {
 void PdfLayer::handleAsyncPageRender() {
     if (m_pdfData.threadRunning) {
         if (m_pdfData.pageDone && !m_pdfData.uploadDone) {
-            if (renderData.texId == 0 || renderData.width != m_pdfData.img.width() || renderData.height != m_pdfData.img.height()) {
+            // The pixels go through a buffer that another thread fills.
+            const poppler::image &img = *m_pdfData.img;
+            if (!m_pdfData.copy.started()
+                && m_pdfData.copy.start(img.const_data(), static_cast<std::size_t>(img.bytes_per_row()) * img.height(), m_pdfData.img))
+                return;
+            const bool buffered = m_pdfData.copy.started();
+            if (buffered && !m_pdfData.copy.copied())
+                return;
+            if (buffered && !m_pdfData.copy.bind()) {
+                m_pdfData.copy.finish();
+                return; // once more
+            }
+            const char *pixels = buffered ? nullptr : img.const_data();
+            if (renderData.texId == 0 || renderData.width != img.width() || renderData.height != img.height()) {
                 if (renderData.texId > 0)
                     glDeleteTextures(1, &renderData.texId);
 
-                createPageAsTexture(renderData.texId, m_pdfData.img.width(), m_pdfData.img.height(), m_pdfData.img.format(), m_pdfData.img.const_data());
-                renderData.width = m_pdfData.img.width();
-                renderData.height = m_pdfData.img.height();
+                createPageAsTexture(renderData.texId, img.width(), img.height(), img.format(), pixels);
+                renderData.width = img.width();
+                renderData.height = img.height();
             }
             else {
-                loadPageAsTexture(renderData.texId, m_pdfData.img.width(), m_pdfData.img.height(), m_pdfData.img.format(), m_pdfData.img.const_data());
+                loadPageAsTexture(renderData.texId, img.width(), img.height(), img.format(), pixels);
             }
+            if (buffered)
+                m_pdfData.copy.finish();
             publishTextureFence();
             sgct::Log::Info(std::format("Page {} in {} loaded with width {} and height {}.", m_pdfData.page, m_pdfData.filepath, renderData.width, renderData.height));
             // The texture has the page now: do not keep a second copy of every page shown.
-            m_pdfData.img = poppler::image();
+            m_pdfData.img = std::make_shared<poppler::image>();
             m_pdfData.textureReady = true;
             m_pdfData.uploadDone = true;
         }

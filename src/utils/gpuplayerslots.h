@@ -14,6 +14,10 @@
  * (seen with driver 610.88). Each player therefore takes one of a fixed number of slots, which
  * all C-Play processes on this computer share. A player without a slot must be created with
  * gpu-hwdec-interop=no and hwdec=no, which opens no such context.
+ *
+ * How many contexts are left depends on every other program that draws on the card (26 instead
+ * of 30 were seen, and each C-Play process takes some for itself). So before a player is created,
+ * a background thread also tests whether the driver has room, which takes 0.1 s.
  */
 class GpuPlayerSlot {
 public:
@@ -27,13 +31,30 @@ public:
     GpuPlayerSlot(const GpuPlayerSlot &) = delete;
     GpuPlayerSlot &operator=(const GpuPlayerSlot &) = delete;
 
-    // Needs a current OpenGL context. False when all slots are taken. Always true on graphics
-    // cards from other makers.
+    enum class Answer { Wait, Yes, No };
+
+    // Needs a current OpenGL context. Ask again on the next frame until it is not Wait. After Yes
+    // the player must be created at once, followed by created(). Always Yes on graphics cards
+    // from other makers.
+    Answer ask(bool mainVideo);
+    // The same, but waits for the answer. False for No.
     bool acquire(bool mainVideo);
+    // The player's drawing context exists: the next one can be tested for.
+    void created();
     void release();
+    bool held() const { return m_held; }
+
+    // Starts the test before there is a slot. True when acquire() will not have to wait.
+    static bool prepared();
+    // How often the driver had no room for another player.
+    static int shortages();
 
 private:
+    bool takeSlot(bool mainVideo);
+
     bool m_held = false;
+    bool m_waiting = false;  // for the answer of the test
+    bool m_creating = false; // between Yes and created()
     void *m_handle = nullptr;
 };
 
