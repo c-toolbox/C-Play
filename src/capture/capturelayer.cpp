@@ -40,6 +40,14 @@ void CaptureLayer::cleanup() {
     renderData.height = 0;
 }
 
+void CaptureLayer::releaseGraphics() {
+    BaseLayer::releaseGraphics();
+    // A capture belongs to the context it was opened in, and can only be closed there. Kept, it
+    // would hold the card's input for good. The next update opens it again in the new context.
+    CaptureBackend::processPendingClose();
+    cleanup();
+}
+
 void CaptureLayer::initialize() {
     m_hasInitialized = true;
 }

@@ -29,6 +29,7 @@ public:
     ~CaptureLayer();
 
     void cleanup() override;
+    void releaseGraphics() override;
     void initialize() override;
     void update(bool updateRendering = true) override;
     void updateFrame() override;
