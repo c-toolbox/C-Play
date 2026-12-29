@@ -333,12 +333,7 @@ QtObject {
 
         Component.onCompleted: root.list["saveAsCPlayFileAction"] = saveAsCPlayFileActionImpl
         function updateShortcuts() { shortcut = root.isPrimary ? qaction.shortcutName() : qaction.alternateName() }
-        onTriggered: {
-            root.hostWindow.saveFileDialog.currentFile = root.video.playSectionsModel.getSuggestedFileURL();
-            root.video.setLoadedAsCurrentEditItem();
-            if (!root.video.playSectionsModel.isEmpty())
-                WindowHelpers.showWindow(root.hostWindow.saveFileWindow);
-        }
+        onTriggered: root.hostWindow.saveCPlayFileAs(null)
     }
     property Action seekBackwardBigAction: Action {
         id: seekBackwardBigActionImpl

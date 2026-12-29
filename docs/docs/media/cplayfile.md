@@ -29,7 +29,7 @@ Sections define named ranges within a video. Each has a title, start time, end t
 * Next section
 * Loop section
 
-Open the sections panel beside the playlist. Its position follows the [playlist layout setting](/settings/playlist). Enter start and end times manually, or capture them from the current playback position.
+Open the sections panel beside the playlist. Its position follows the [playlist layout setting](/settings/playlist). Enter start and end times manually, or capture them from the current playback position. The disk icon in the top right corner of the panel saves the `.cplayfile`. It is lime when the file is saved, and turns orange when unsaved changes exist.
 
 ![Sections panel](/assets/ui/sections.png)
 
@@ -48,5 +48,7 @@ Open the sections panel beside the playlist. Its position follows the [playlist 
    The dialog starts with the current settings. Review the title, paths, mapping, and optional overlay before saving. To play a [multi-video composition](/media/cplaymulti) instead of the single file, check **Multi-Video Composition** and choose a `.cplaymulti` file. The edit button next to it opens the file in the [Multi-Video Composer](/media/cplaymulti#multi-video-composer).
 
 5. Click **Save C-Play File**. Use the **Common C-play file location** configured in [Location settings](/settings/location) to keep descriptions together and simplify relative paths.
+
+When you have changed the settings or sections of an open `.cplayfile`, C-Play asks whether to save them before it closes. **Save** opens the same dialog, and C-Play closes when the file has been saved. For a media file opened without a `.cplayfile`, C-Play only asks when you have changed its sections. The question is not asked when C-Play is closed with the `/quit` command.
 
 Reopen the saved file to check that the intended media and settings are restored before adding it to a [playlist](/media/cplaylist).

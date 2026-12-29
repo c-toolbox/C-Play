@@ -48,8 +48,14 @@ Kirigami.ApplicationWindow {
             crop: root.video.fisheyeCrop
             readSgctConfig: function (url) { return root.video.fisheyeWindowsInSgctConfig(url); }
             dialogParent: root
-            onValueEdited: (key, value) => root.video.setFisheyeCropValue(key, value)
-            onCropImported: (values) => root.video.fisheyeCrop = values
+            onValueEdited: (key, value) => {
+                root.video.setFisheyeCropValue(key, value);
+                root.video.playSectionsModel.currentEditItemIsEdited = true;
+            }
+            onCropImported: (values) => {
+                root.video.fisheyeCrop = values;
+                root.video.playSectionsModel.currentEditItemIsEdited = true;
+            }
         }
 
         Item {

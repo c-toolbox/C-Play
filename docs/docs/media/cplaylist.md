@@ -37,6 +37,8 @@ The ![](/assets/icons/media-playlist-play-lime.svg) / ![](/assets/icons/media-pl
 
 Save the playlist by pressing the ![](/assets/icons/system-save-session-lime.svg) / ![](/assets/icons/system-save-session-orange.svg) disk icon. It is lime when the playlist is saved, and turns orange when unsaved changes exist.
 
+When the playlist has unsaved changes, C-Play asks whether to save them before it closes. The question is not asked when C-Play is closed with the `/quit` command.
+
 ### End-of-file mode
 
 Each item in the playlist has an end-of-file (EOF) mode that controls what happens when the media finishes playing. The EOF button icon changes to reflect the current mode:

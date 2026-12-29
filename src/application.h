@@ -535,6 +535,7 @@ private:
 
     QAbstractItemModel *colorSchemesModel();
     QApplication *m_app;
+    bool m_eventLoopEnded = false;
     QQmlApplicationEngine *m_engine;
     PlayerController *m_player = nullptr;
     NdiSenderModel *m_ndiSender = nullptr;

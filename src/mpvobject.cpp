@@ -1683,11 +1683,7 @@ void MpvObject::loadFile(const QString &file, bool updateLastPlayedFile, bool gu
             Q_EMIT playSectionsModelChanged();
         }
 
-        if (ext == QStringLiteral("cplayfile")) {
-            m_playSectionsModel->setCurrentEditItemIsEdited(false);
-        } else {
-            m_playSectionsModel->setCurrentEditItemIsEdited(true);
-        }
+        m_playSectionsModel->setCurrentEditItemLoaded(ext == QStringLiteral("cplayfile"));
 
     } else if (ext == QStringLiteral("playlist")) {
         loadUniviewPlaylist(fileToLoad);
@@ -1701,7 +1697,7 @@ void MpvObject::loadFile(const QString &file, bool updateLastPlayedFile, bool gu
 
         // setProperty("lavfi-complex", "");
         setAudioId(-1);
-        m_playSectionsModel->setCurrentEditItemIsEdited(true);
+        m_playSectionsModel->setCurrentEditItemLoaded(false);
         command(QStringList() << QStringLiteral("loadfile") << fileToLoad, true);
         m_stereoTagWait = StereoTagWait::Loading;
         m_guessGridModeOnVideoReconfig = guessGridMode && PresentationSettings::guessGridModeOnDragAndDrop();
@@ -1863,7 +1859,7 @@ void MpvObject::loadMultiVideo(const QString &jsonPath, bool updateLastPlayedFil
             }
         }
 
-        m_playSectionsModel->setCurrentEditItemIsEdited(true);
+        m_playSectionsModel->setCurrentEditItemLoaded(false);
 
         if (updateLastPlayedFile) {
             LocationSettings::setLastPlayedFile(path);
@@ -2427,7 +2423,7 @@ bool MpvObject::takeVideo(int id, int play) {
         m_gridGuessPlaylistItem = deck.item;
         applyGuessedGridMode();
     }
-    m_playSectionsModel->setCurrentEditItemIsEdited(false);
+    m_playSectionsModel->setCurrentEditItemLoaded(true);
     setLoadedAsCurrentEditItem();
     Q_EMIT playSectionsModelChanged();
     setProperty(QStringLiteral("mute"), muted);
@@ -2559,7 +2555,7 @@ void MpvObject::loadItem(int playListIndex, bool updateLastPlayedFile) {
 
             m_playSectionsModel->updateCurrentEditItem(*item);
             Q_EMIT playSectionsModelChanged();
-            m_playSectionsModel->setCurrentEditItemIsEdited(false);
+            m_playSectionsModel->setCurrentEditItemLoaded(true);
             return;
         }
 #endif
@@ -2573,7 +2569,7 @@ void MpvObject::loadItem(int playListIndex, bool updateLastPlayedFile) {
         }
         m_playSectionsModel->updateCurrentEditItem(*item);
         Q_EMIT playSectionsModelChanged();
-        m_playSectionsModel->setCurrentEditItemIsEdited(false);
+        m_playSectionsModel->setCurrentEditItemLoaded(true);
     } catch (...) {
     }
 }

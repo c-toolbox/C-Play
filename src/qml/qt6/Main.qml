@@ -59,7 +59,6 @@ Kirigami.ApplicationWindow {
     readonly property alias playerHeader: header
     readonly property alias playerMenuBar: menuBar
     readonly property alias layersRenderer: viewLayersIn3DRenderItem
-    readonly property alias savePlaylistDialog: saveCPlayPlaylistDialog
     readonly property alias slideVisibility: slidesVisView
     readonly property alias timelineView: presentationTimelineView
     readonly property alias preferences: settingsEditor
@@ -302,10 +301,45 @@ Kirigami.ApplicationWindow {
         Qt.callLater(unsavedPresentationDialog.open);
     }
 
+    // The same for the playlist and for the C-Play file of the main video.
+    function confirmUnsavedPlaylist(proceed) {
+        if (!mpv.playlistModel.playListNeedsSave()) {
+            proceed();
+            return;
+        }
+        unsavedPlaylistDialog.name = mpv.playlistModel.getPlayListName();
+        unsavedPlaylistDialog.proceed = proceed;
+        Qt.callLater(unsavedPlaylistDialog.open);
+    }
+
+    function confirmUnsavedCPlayFile(proceed) {
+        const sections = mpv.playSectionsModel;
+        if (!sections.currentEditItemNeedsSave()) {
+            proceed();
+            return;
+        }
+        const item = sections.currentEditItem;
+        unsavedCPlayFileDialog.hasFile = sections.currentEditItemHasPlayFile();
+        unsavedCPlayFileDialog.name = CPlay.player.returnFileName(unsavedCPlayFileDialog.hasFile ? item.filePath() : item.mediaFile());
+        unsavedCPlayFileDialog.proceed = proceed;
+        Qt.callLater(unsavedCPlayFileDialog.open);
+    }
+
+    // Asks about everything that has unsaved changes, one after the other. Cancelling any of
+    // the questions, or the saving, keeps C-Play open.
+    function confirmUnsavedChanges(proceed) {
+        confirmUnsavedPresentation(() => confirmUnsavedPlaylist(() => confirmUnsavedCPlayFile(proceed)));
+    }
+
     onClosing: function(close) {
-        if (!quitWithoutSaving && !nodesShutDown && CPlay.slides.slidesNeedsSave) {
+        if (!quitWithoutSaving && !nodesShutDown
+                && (CPlay.slides.slidesNeedsSave || mpv.playlistModel.playListNeedsSave()
+                    || mpv.playSectionsModel.currentEditItemNeedsSave())) {
             close.accepted = false;
-            confirmUnsavedPresentation(function() {
+            // Closing again while a question is showing does not start over.
+            if (unsavedPresentationDialog.visible || unsavedPlaylistDialog.visible || unsavedCPlayFileDialog.visible)
+                return;
+            confirmUnsavedChanges(function() {
                 window.quitWithoutSaving = true;
                 window.close();
             });
@@ -396,8 +430,37 @@ Kirigami.ApplicationWindow {
             osd.message(qsTr("Could not save playfile %1").arg(path));
             return false;
         }
+        // Later edits are edits of this file.
+        mpv.playSectionsModel.currentEditItem.setFilePath(CPlay.urlToPath(path));
         mpv.playSectionsModel.setCurrentEditItemIsEdited(false);
         return true;
+    }
+
+    // Opens the window that saves the main video as a C-Play file.
+    // onSaved (or null) is called when it has been saved.
+    property var onCPlayFileSaved: null
+    function saveCPlayFileAs(onSaved) {
+        onCPlayFileSaved = onSaved;
+        saveCPlayFileDialog.currentFile = mpv.playSectionsModel.getSuggestedFileURL();
+        mpv.setLoadedAsCurrentEditItem();
+        if (!mpv.playSectionsModel.isEmpty())
+            WindowHelpers.showWindow(saveAsCPlayFileWindow);
+    }
+
+    // Asks where to save. onSaved (or null) is called when the playlist has been saved.
+    property var onPlaylistSaved: null
+    function savePlaylistAs(onSaved) {
+        onPlaylistSaved = onSaved;
+        saveCPlayPlaylistDialog.currentFile = mpv.playlistModel.getPlayListPathAsURL();
+        saveCPlayPlaylistDialog.open();
+    }
+
+    // Saves to the file of the playlist, or asks where to when it has none.
+    function savePlaylist(onSaved) {
+        if (!mpv.playlistModel.hasPlayListFile())
+            savePlaylistAs(onSaved);
+        else if (saveCPlayPlaylist(mpv.playlistModel.getPlayListPath()) && onSaved)
+            onSaved();
     }
 
     function saveCPlayPlaylist(path) {
@@ -619,6 +682,11 @@ Kirigami.ApplicationWindow {
         id: saveAsCPlayFileWindow
         hostWindow: window
 
+        // Closed without saving: what waited for it is cancelled.
+        onVisibleChanged: {
+            if (!visible)
+                window.onCPlayFileSaved = null;
+        }
     }
     MultiVideoComposer {
         id: multiVideoComposerWindow
@@ -1795,6 +1863,54 @@ Kirigami.ApplicationWindow {
         onRejected: mpv.focus = true
     }
 
+    component UnsavedFileDialog: Dialog {
+        id: unsavedFileDialog
+
+        property string name: ""
+        property string message: ""
+        // What to do once the changes are saved or discarded.
+        property var proceed: null
+
+        title: qsTr("Unsaved changes")
+        modal: true
+        width: 420
+        closePolicy: Popup.CloseOnEscape
+        standardButtons: Dialog.Save | Dialog.Discard | Dialog.Cancel
+
+        Label {
+            width: parent.width
+            text: unsavedFileDialog.message
+            textFormat: Text.PlainText
+            wrapMode: Text.WordWrap
+        }
+
+        onDiscarded: {
+            close();
+            proceed();
+        }
+    }
+
+    UnsavedFileDialog {
+        id: unsavedPlaylistDialog
+        message: name !== "" ? qsTr("The playlist \"%1\" has unsaved changes. Save them first?").arg(name)
+                             : qsTr("The playlist has unsaved changes. Save them first?")
+
+        onAccepted: window.savePlaylist(proceed)
+        onRejected: mpv.focus = true
+    }
+
+    UnsavedFileDialog {
+        id: unsavedCPlayFileDialog
+
+        property bool hasFile: false
+
+        message: hasFile ? qsTr("The C-Play file \"%1\" has unsaved changes. Save them first?").arg(name)
+                         : qsTr("The sections of \"%1\" are not saved in a C-Play file. Save them first?").arg(name)
+
+        onAccepted: window.saveCPlayFileAs(proceed)
+        onRejected: mpv.focus = true
+    }
+
     PdfImportDialog {
         id: pdfImportDialog
         hostWindow: window
@@ -1867,8 +1983,11 @@ Kirigami.ApplicationWindow {
         onAccepted: {
             if (!window.saveCPlayFile(saveCPlayFileDialog.selectedFile.toString()))
                 return;
+            const onSaved = window.onCPlayFileSaved;
             mpv.focus = true;
             saveAsCPlayFileWindow.visible = false;
+            if (onSaved)
+                onSaved();
         }
         onRejected: mpv.focus = true
     }
@@ -1897,8 +2016,10 @@ Kirigami.ApplicationWindow {
         title: "Save C-Playlist"
 
         onAccepted: {
-            window.saveCPlayPlaylist(saveCPlayPlaylistDialog.selectedFile.toString());
+            const saved = window.saveCPlayPlaylist(saveCPlayPlaylistDialog.selectedFile.toString());
             mpv.focus = true;
+            if (saved && window.onPlaylistSaved)
+                window.onPlaylistSaved();
         }
         onRejected: mpv.focus = true
     }

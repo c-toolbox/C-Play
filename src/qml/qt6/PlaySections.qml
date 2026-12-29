@@ -230,6 +230,18 @@ Rectangle {
         }
     ]
 
+    // Orange when the sections or settings are not saved. Enabled by its action, when there is
+    // something to save.
+    component SaveCPlayFileButton: ToolButton {
+        action: sectionsRoot.hostWindow.playerActions.saveAsCPlayFileAction
+        focusPolicy: Qt.NoFocus
+        display: AbstractButton.IconOnly
+
+        ToolTip {
+            text: qsTr("Save sections and settings as a *.cplayfile")
+        }
+    }
+
     ColumnLayout {
         id: sectionsHeader
 
@@ -259,15 +271,21 @@ Rectangle {
                     font.pointSize: 9
                     text: qsTr("Title:")
                 }
-                TextField {
-                    id: sectionTitle
-
+                RowLayout {
                     Layout.columnSpan: 2
-                    Layout.preferredWidth: font.pointSize * 20
-                    font.pointSize: 9
-                    maximumLength: 20
-                    placeholderText: "Section title"
-                    text: ""
+                    Layout.fillWidth: true
+
+                    TextField {
+                        id: sectionTitle
+
+                        Layout.fillWidth: true
+                        Layout.preferredWidth: font.pointSize * 16
+                        font.pointSize: 9
+                        maximumLength: 20
+                        placeholderText: "Section title"
+                        text: ""
+                    }
+                    SaveCPlayFileButton {}
                 }
                 Label {
                     Layout.alignment: Qt.AlignRight
@@ -502,18 +520,7 @@ Rectangle {
                 Layout.preferredHeight: 1
                 Layout.preferredWidth: Kirigami.Units.gridUnit + 10
             }
-            ToolButton {
-                id: saveAsCPlayFileActionButton
-
-                action: sectionsRoot.hostWindow.playerActions.saveAsCPlayFileAction
-                enabled: false
-                focusPolicy: Qt.NoFocus
-                display: AbstractButton.IconOnly
-
-                ToolTip {
-                    text: "Save current media and settings as a *.cplayfile"
-                }
-            }
+            SaveCPlayFileButton {}
         }
     }
     Connections {

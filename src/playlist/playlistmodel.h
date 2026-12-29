@@ -65,6 +65,15 @@ public:
 
     Q_INVOKABLE void setCurrentEditItemIsEdited(bool value);
     Q_INVOKABLE bool getCurrentEditItemIsEdited();
+    // Called when a file was loaded. savedAsPlayFile: its settings are those of a *.cplayfile.
+    // Otherwise it is marked as edited too, but nothing the user did would be lost.
+    void setCurrentEditItemLoaded(bool savedAsPlayFile);
+    // True when the edit item was loaded from or saved to a C-Play file.
+    Q_INVOKABLE bool currentEditItemHasPlayFile() const;
+    // True when closing would lose edits made by the user since the file was loaded or saved.
+    // Edits of a plain media file count once it has sections, as choosing how it is shown is a
+    // part of playing it.
+    Q_INVOKABLE bool currentEditItemNeedsSave() const;
     Q_INVOKABLE QUrl getSuggestedFileURL();
 
     Q_INVOKABLE void addSection(QString name, QString startTime, QString endTime, int eosMode);
@@ -102,6 +111,8 @@ private:
     PlayListItem *m_currentEditItem;
     int m_playingSection = -1;
     bool m_currentEditItemIsEdited = false;
+    // Edited by the user, while m_currentEditItemIsEdited is also set by loading a media file.
+    bool m_currentEditItemHasUserEdits = false;
     // Removed sections of the current edit item, latest step last, highest row first within
     // a step. Cleared when another item is edited.
     QList<QList<RemovedSection>> m_removalUndo;
@@ -177,6 +188,10 @@ public:
     Q_INVOKABLE void refreshItem(int i);
     Q_INVOKABLE void setPlayListIsEdited(bool value);
     Q_INVOKABLE bool getPlayListIsEdited();
+    // True when the playlist has a *.cplaylist to save to. Autosaves and Uniview playlists do not count.
+    Q_INVOKABLE bool hasPlayListFile() const;
+    // True when closing would lose edits of the playlist.
+    Q_INVOKABLE bool playListNeedsSave() const;
     Q_INVOKABLE void setPlayingVideo(int playingVideo);
     Q_INVOKABLE int getPlayingVideo() const;
     Q_INVOKABLE void getVideos(QString path);

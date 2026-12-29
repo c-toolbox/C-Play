@@ -238,7 +238,26 @@ void PlaySectionsModel::updateCurrentEditItem(PlayListItem &item) {
 
 void PlaySectionsModel::setCurrentEditItemIsEdited(bool value) {
     m_currentEditItemIsEdited = value;
+    m_currentEditItemHasUserEdits = value;
     Q_EMIT currentEditItemIsEditedChanged();
+}
+
+void PlaySectionsModel::setCurrentEditItemLoaded(bool savedAsPlayFile) {
+    m_currentEditItemIsEdited = !savedAsPlayFile;
+    m_currentEditItemHasUserEdits = false;
+    Q_EMIT currentEditItemIsEditedChanged();
+}
+
+bool PlaySectionsModel::currentEditItemHasPlayFile() const {
+    if (!m_currentEditItem)
+        return false;
+    const QString ext = QFileInfo(m_currentEditItem->filePath()).suffix().toLower();
+    return ext == QStringLiteral("cplayfile") || ext == QStringLiteral("cplay_file") || ext == QStringLiteral("fdv");
+}
+
+bool PlaySectionsModel::currentEditItemNeedsSave() const {
+    return m_currentEditItem && m_currentEditItemHasUserEdits
+        && (currentEditItemHasPlayFile() || m_currentEditItem->numberOfSections() > 0);
 }
 
 bool PlaySectionsModel::getCurrentEditItemIsEdited() {
@@ -868,6 +887,17 @@ void PlayListModel::setPlayListIsEdited(bool value) {
 
 bool PlayListModel::getPlayListIsEdited() {
     return m_playListEdited;
+}
+
+bool PlayListModel::hasPlayListFile() const {
+    const QString ext = QFileInfo(m_playListPath).suffix().toLower();
+    return !Autosave::isAutosave(m_playListPath)
+        && (ext == QStringLiteral("cplaylist") || ext == QStringLiteral("cplay_playlist") || ext == QStringLiteral("cplay_list"));
+}
+
+bool PlayListModel::playListNeedsSave() const {
+    // Nothing is lost with a list that was emptied again before it was ever saved.
+    return m_playListEdited && (!m_playList.isEmpty() || !m_playListPath.isEmpty());
 }
 
 void PlayListModel::setPlayingVideo(int playingVideo) {

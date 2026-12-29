@@ -471,10 +471,7 @@ Rectangle {
                 icon.color: root.video.playlistModel.playListIsEdited ? "orange" : "lime"
                 icon.name: "system-save-session"
 
-                onClicked: {
-                    root.hostWindow.savePlaylistDialog.currentFile = root.video.playlistModel.getPlayListPathAsURL();
-                    root.hostWindow.savePlaylistDialog.open();
-                }
+                onClicked: root.hostWindow.savePlaylistAs(null)
 
                 ToolTip {
                     text: qsTr("Save playlist")

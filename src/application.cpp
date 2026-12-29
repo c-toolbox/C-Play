@@ -142,6 +142,7 @@
 #include <QtGlobal>
 
 #include <QTimer>
+#include <QWindow>
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -519,6 +520,7 @@ int Application::run() {
     glfwMakeContextCurrent(nullptr);
     renderThread.render();
     int returnCode = m_app->exec();
+    m_eventLoopEnded = true;
     sgct::Log::Info("Qt Application exited");
     // Stop telemetry before SGCT's NetworkManager is destroyed on the render thread;
     // its sweep timer would otherwise keep calling NetworkManager::instance() (null).
@@ -738,13 +740,19 @@ bool Application::beginNodeShutdown() {
 }
 
 void Application::quitApp() {
-    // The main window's onClosing handler closes the nodes: it may first ask whether to turn
-    // logging off for next start, and when the nodes are connected over DataTransfer it holds
-    // the close until they have reported closed (NodeShutdown.finished re-triggers the quit).
-    // quit() closes the windows, so it is cancelled while onClosing holds the close. If no main
-    // window exists (QML failed to load), terminate the nodes as before.
-    if (m_engine->rootObjects().isEmpty()) {
+    // A call that onClosing deferred: quitting again would end the wait for the render thread.
+    if (m_eventLoopEnded)
+        return;
+    // The main window's onClosing handler closes the nodes: it first asks about unsaved changes
+    // and whether to turn logging off for next start, and when the nodes are connected over
+    // DataTransfer it holds the close until they have reported closed (NodeShutdown.finished
+    // re-triggers the quit). The window is closed here, as quit() can end the program without
+    // closing it. If no main window exists (QML failed to load), terminate the nodes as before.
+    const auto roots = m_engine->rootObjects();
+    if (roots.isEmpty()) {
         sendQuitToNodes();
+    } else if (auto *window = qobject_cast<QWindow *>(roots.first()); window && window->isVisible() && !window->close()) {
+        return;
     }
     m_app->quit();
 }
@@ -1514,7 +1522,9 @@ void Application::setupActions(const QString &actionName) {
         auto action = new HAction(this);
         action->setText(QStringLiteral("Quit"));
         action->setIcon(QIcon::fromTheme(QStringLiteral("application-exit")));
-        connect(action, &QAction::triggered, m_engine, &QQmlApplicationEngine::quit);
+        // Not through QQmlApplicationEngine::quit: Qt also connects that to QCoreApplication::quit(),
+        // which ends the program while quitApp() asks about unsaved changes or waits for the nodes.
+        connect(action, &QAction::triggered, this, &Application::quitApp);
         m_collection->setDefaultShortcut(action, QKeySequence(QStringLiteral("Ctrl+Q")));
         m_collection->addAction(actionName, action);
     }
