@@ -14,11 +14,73 @@ Dialog {
     anchors.centerIn: parent
     title: qsTr("Arrange Layers")
     modal: true
+    dim: !inView
     closePolicy: Popup.CloseOnEscape
-    width: Math.min(890, parent.width - 24)
-    height: Math.min(610, parent.height - 24)
+    width: inView ? parent.width : Math.min(890, parent.width - 24)
+    height: inView ? parent.height : Math.min(610, parent.height - 24)
+    readonly property bool canPreview: hostWindow.mainViewMode > 0 && selection.names.length >= 2
+    readonly property bool inView: visible && canPreview && projection.currentIndex === 2
+    readonly property LayerArranger preview: inView && valid ? arranger : null
+    // The layer list is on the side opposite the playlist.
+    readonly property bool dockLeft: PlaylistSettings.position !== "left"
+    readonly property real panelWidth: inView ? Math.min(380, width) : width
+    header: null
+    padding: 12
+    leftPadding: 12 + (dockLeft ? 0 : width - panelWidth)
+    rightPadding: 12 + (dockLeft ? width - panelWidth : 0)
+    background: Item {
+        Rectangle {
+            x: root.dockLeft ? 0 : root.width - width
+            width: root.panelWidth
+            height: root.height
+            color: Kirigami.Theme.backgroundColor
+            border.color: Kirigami.Theme.disabledTextColor
+        }
+        // The modal surface intercepts camera gestures. Only the local pass
+        // receives the offsets, even if the master view is being sent over NDI.
+        MouseArea {
+            id: navigation
+            visible: root.inView
+            x: root.dockLeft ? root.panelWidth : 0
+            width: root.width - root.panelWidth
+            height: root.height
+            property point last
+            cursorShape: root.hostWindow.mainViewMode === 2 ? Qt.ArrowCursor
+                         : pressed ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+            onPressed: mouse => last = Qt.point(mouse.x, mouse.y)
+            onPositionChanged: mouse => {
+                if (!pressed || root.hostWindow.mainViewMode === 2)
+                    return;
+                const delta = arranger.cameraDelta;
+                const direction = root.hostWindow.mainViewMode === 3 ? 1 : -1;
+                arranger.cameraDelta = Qt.vector3d(delta.x + direction * (mouse.y - last.y) * 0.25,
+                    delta.y + direction * (mouse.x - last.x) * 0.25, delta.z);
+                last = Qt.point(mouse.x, mouse.y);
+            }
+            onWheel: wheel => {
+                if (root.hostWindow.mainViewMode !== 1)
+                    return;
+                const delta = arranger.cameraDelta;
+                const fov = root.hostWindow.layersRenderer.fieldOfView;
+                const zoom = Math.max(5, Math.min(170, fov + delta.z - wheel.angleDelta.y / 24));
+                arranger.cameraDelta = Qt.vector3d(delta.x, delta.y, zoom - fov);
+            }
+            onDoubleClicked: arranger.cameraDelta = Qt.vector3d(0, 0, 0)
+        }
+    }
 
-    LayerArranger { id: arranger }
+    LayerArranger {
+        id: arranger
+        viewport: {
+            if (!root.inView)
+                return Qt.rect(0, 0, 0, 0);
+            const view = root.hostWindow.layersRenderer;
+            const area = view.parent.mapToItem(null, view.x, view.y, view.width, view.height);
+            const left = Math.max(area.x, navigation.x);
+            const right = Math.min(area.x + area.width, navigation.x + navigation.width);
+            return Qt.rect(left, area.y, Math.max(0, right - left), area.height);
+        }
+    }
     onClosed: arranger.clear()
 
     property var selection: ({ names: [], skipped: 0, converted: 0, estimated: 0 })
@@ -37,6 +99,8 @@ Dialog {
 
     function showFor(rows) {
         selection = arranger.begin(CPlay.slides, rows);
+        arranger.cameraDelta = Qt.vector3d(0, 0, 0);
+        projection.currentIndex = canPreview ? 2 : 0;
         stale = false;
         focusChoice.currentIndex = 0;
         columns.value = Math.max(1, Math.ceil(Math.sqrt(selection.names.length)));
@@ -103,9 +167,18 @@ Dialog {
     }
 
     contentItem: ColumnLayout {
-        spacing: 10
+        spacing: 8
         RowLayout {
-            Label { text: qsTr("Preset") }
+            Label { text: root.title; font.bold: true; Layout.fillWidth: true }
+            ComboBox {
+                id: projection
+                model: root.canPreview ? [qsTr("Panorama"), qsTr("Dome"), qsTr("3D view")]
+                                       : [qsTr("Panorama"), qsTr("Dome")]
+            }
+        }
+        GridLayout {
+            columns: root.inView ? 2 : 5
+            Label { text: qsTr("Preset"); visible: !root.inView }
             ComboBox {
                 id: presetChoice
                 Layout.fillWidth: true
@@ -132,12 +205,16 @@ Dialog {
             }
         }
 
-        RowLayout {
+        GridLayout {
+            columns: root.inView ? 1 : 2
             Layout.fillHeight: true
-            spacing: 16
+            columnSpacing: 16
+            rowSpacing: 8
             ScrollView {
                 id: controls
                 Layout.preferredWidth: 305
+                Layout.fillWidth: root.inView
+                Layout.preferredHeight: 395
                 Layout.fillHeight: true
                 clip: true
                 contentWidth: availableWidth
@@ -238,18 +315,14 @@ Dialog {
             ColumnLayout {
                 Layout.fillWidth: true
                 Layout.fillHeight: true
-                RowLayout {
-                    Label {
-                        Layout.fillWidth: true
-                        text: qsTr("Live preview · %1 planes").arg(root.selection.names.length)
-                        font.bold: true
-                    }
-                    ComboBox {
-                        id: projection
-                        model: [qsTr("Panorama"), qsTr("Dome")]
-                    }
+                Label {
+                    Layout.fillWidth: true
+                    text: root.inView ? qsTr("Master only · %1 planes").arg(root.selection.names.length)
+                                      : qsTr("Live preview · %1 planes").arg(root.selection.names.length)
+                    font.bold: true
                 }
                 ArrangementPreview {
+                    visible: !root.inView
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     Layout.preferredHeight: 230
@@ -288,6 +361,15 @@ Dialog {
                                 .arg(entry.modelData.width.toFixed(1)).arg(entry.modelData.height.toFixed(1))
                         }
                     }
+                }
+                Label {
+                    Layout.fillWidth: true
+                    wrapMode: Text.Wrap
+                    opacity: 0.8
+                    visible: root.inView || root.hostWindow.mainViewMode === 0
+                    text: !root.inView ? qsTr("Open Arrange Layers from a 3D view to preview the actual media.")
+                        : root.hostWindow.mainViewMode === 2 ? qsTr("Loaded layers appear at full visibility.")
+                        : qsTr("Loaded layers appear at full visibility. Drag to look around. Double-click to reset the preview camera.")
                 }
             }
         }

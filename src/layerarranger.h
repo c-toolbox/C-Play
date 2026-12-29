@@ -3,7 +3,9 @@
 
 #include <QObject>
 #include <QPointer>
+#include <QRectF>
 #include <QVariant>
+#include <QVector3D>
 #include <QtQml/qqmlregistration.h>
 #include <memory>
 #include "utils/layerarrangement.h"
@@ -17,13 +19,27 @@ Q_MOC_INCLUDE("slidesmodel.h")
 class LayerArranger : public QObject {
     Q_OBJECT
     QML_ELEMENT
+    Q_PROPERTY(QRectF viewport MEMBER viewport)
+    Q_PROPERTY(QVector3D cameraDelta MEMBER cameraDelta)
 public:
     using QObject::QObject;
+    QRectF viewport;
+    QVector3D cameraDelta;
 
     Q_INVOKABLE QVariantMap begin(SlidesModel *slides, QList<int> rows);
     Q_INVOKABLE QVariantList preview(const QVariantMap &settings);
     Q_INVOKABLE bool apply();
     Q_INVOKABLE void clear();
+
+    // Copied during Qt Quick synchronization. The renderer never reads the
+    // dialog or owns the sources between frames.
+    struct PreviewPlane {
+        std::weak_ptr<BaseLayer> owner;
+        std::weak_ptr<BaseLayer> layer;
+        cplay::arrangement::Plane plane;
+        double distance;
+    };
+    std::vector<PreviewPlane> previewPlanes() const;
 
 private:
     struct Target {

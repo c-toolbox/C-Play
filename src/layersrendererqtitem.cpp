@@ -25,6 +25,8 @@
 #include <QDebug>
 #include <QOpenGLContext>
 #include <QOpenGLExtraFunctions>
+#include <QScopedValueRollback>
+#include <QSet>
 #include <QSGSimpleTextureNode>
 #include <QtQuick/qsgtexture_platform.h>
 #include <QTimer>
@@ -2069,6 +2071,14 @@ void LayersRendererQtItem::releaseResources() {
     }
 }
 
+void LayersRendererQtItem::setArrangementPreview(LayerArranger *preview) {
+    if (m_arrangementPreview == preview)
+        return;
+    m_arrangementPreview = preview;
+    Q_EMIT arrangementPreviewChanged();
+    update();
+}
+
 void LayersRendererQtItem::sync() {
     if (s_shuttingDown)
         return;
@@ -2105,6 +2115,29 @@ void LayersRendererQtItem::sync() {
         height() * dpr
     );
     m_renderer->setViewportRect(itemRect.toRect());
+
+    // The GUI thread is blocked during sync. Copy the draft and build a
+    // separate camera for the area beside the arrangement controls.
+    if (m_arrangementPreview && m_arrangementPreview->viewport.isValid()) {
+        const QRectF area = m_arrangementPreview->viewport;
+        const QRect viewport = QRectF(area.x() * dpr, (window()->height() - area.bottom()) * dpr,
+                                      area.width() * dpr, area.height() * dpr).toRect();
+        const QVector3D delta = m_arrangementPreview->cameraDelta;
+        QMatrix4x4 view, projection, sphere;
+        if (m_renderAsSphere) {
+            buildSphereCameraMatrices(m_sphereDistance, viewport.width(), viewport.height(), view, projection);
+            sphere.rotate(delta.x(), 1, 0, 0);
+            sphere.rotate(delta.y(), 0, 1, 0);
+            sphere.rotate(m_sphereRotation);
+        } else {
+            const QVector3D euler = m_cameraEulerRotation + QVector3D(delta.x(), delta.y(), 0);
+            buildCameraMatrices(m_cameraPosition, euler, std::clamp(m_fieldOfView + delta.z(), 5.f, 170.f),
+                                viewport.width(), viewport.height(), view, projection);
+        }
+        m_renderer->setArrangementPreview(m_arrangementPreview->previewPlanes(), viewport, view, projection, sphere);
+    } else {
+        m_renderer->setArrangementPreview({});
+    }
 
     // Picks up runtime changes of the configured NDI resolution as well.
     updateNdiTarget();
@@ -2189,6 +2222,15 @@ void LayersRendererQtOpenGLObject::setWindow(QQuickWindow* window) {
 void LayersRendererQtOpenGLObject::setCameraParams(const QMatrix4x4& viewMatrix, const QMatrix4x4& projectionMatrix) {
     m_viewMatrix = viewMatrix;
     m_projectionMatrix = projectionMatrix;
+}
+
+void LayersRendererQtOpenGLObject::setArrangementPreview(Arrangement planes, const QRect &viewport,
+        const QMatrix4x4 &view, const QMatrix4x4 &projection, const QMatrix4x4 &sphere) {
+    m_arrangement = std::move(planes);
+    m_arrangementViewport = viewport;
+    m_arrangementView = view;
+    m_arrangementProjection = projection;
+    m_arrangementSphere = sphere;
 }
 
 void LayersRendererQtOpenGLObject::setRenderAsFisheye(bool value) {
@@ -2945,17 +2987,18 @@ void LayersRendererQtOpenGLObject::renderQuad() {
 }
 
 void LayersRendererQtOpenGLObject::renderLayer(const BaseLayer* layer, int eyeMode, float angle,
-    const QMatrix4x4& viewMatrix, const QMatrix4x4& projectionMatrix, const BaseLayer* fxSource) {
+    const QMatrix4x4& viewMatrix, const QMatrix4x4& projectionMatrix, const BaseLayer* fxSource,
+    const LayerArranger::PreviewPlane* preview) {
     if (!layer || !layer->ready()) {
         return;
     }
 
     // Faded to black like on the nodes (fade to here, see SyncVariables::blackFade).
-    const float alpha = layer->renderAlpha() * std::clamp(SyncHelper::instance().variables.blackFade, 0.f, 1.f);
+    const float alpha = preview ? 1.f : layer->renderAlpha() * std::clamp(SyncHelper::instance().variables.blackFade, 0.f, 1.f);
     const glm::vec3 rot = layer->renderRotate();
     const glm::vec3 trans = layer->renderTranslate();
-    const cplay::anim::LayerAnimState &anim = layer->animState();
-    const bool animActive = layer->animActive();
+    const auto anim = preview ? cplay::anim::LayerAnimState{} : layer->animState();
+    const bool animActive = !preview && layer->animActive();
     const cplay::anim::PostEffects &fx = (fxSource ? fxSource : layer)->postEffects();
     // Layers without post effects use the plain shaders; restore them for the draws that follow.
     struct VariantRestore {
@@ -2966,7 +3009,7 @@ void LayersRendererQtOpenGLObject::renderLayer(const BaseLayer* layer, int eyeMo
     m_sv = &m_shaderVariants[fx.active() ? 1 : 0];
     const float aspect = layer->renderAspectRatio();
 
-    int gridMode = layer->gridMode();
+    int gridMode = preview ? BaseLayer::Plane : layer->gridMode();
     int stereoMode = layer->renderStereoMode();
     // Master UI specific: if grid is 0, we use the default values
     if (gridMode == 0) {
@@ -3276,7 +3319,15 @@ void LayersRendererQtOpenGLObject::renderLayer(const BaseLayer* layer, int eyeMo
             prg->setUniformValue(stereoLoc, 0);
         }
 
-        const glm::vec4 shownRoi = layer->renderRoi();
+        // A draft always uses flat Plane mapping, even for a dome source
+        // whose current mapping supplies a projection-specific crop.
+        glm::vec4 shownRoi;
+        if (preview) {
+            const auto pose = layer->placement();
+            shownRoi = pose.roiEnabled ? pose.roi : glm::vec4(0.f, 0.f, 1.f, 1.f);
+        } else {
+            shownRoi = layer->renderRoi();
+        }
         prg->setUniformValue(roiLoc, shownRoi.x, shownRoi.y, shownRoi.z, shownRoi.w);
 
         prg->setUniformValue(alphaLoc, alpha);
@@ -3284,9 +3335,9 @@ void LayersRendererQtOpenGLObject::renderLayer(const BaseLayer* layer, int eyeMo
         prg->setUniformValue(flipYLoc, layer->renderFlipY());
 
         // A paused sublayer can have a new placement without a new video frame.
-        if (fxSource || layer->circularPlaneActive())
+        if (!preview && (fxSource || layer->circularPlaneActive()))
             const_cast<BaseLayer*>(layer)->updatePlane();
-        if (layer->circularPlaneActive()) {
+        if (!preview && layer->circularPlaneActive()) {
             const auto mapping = layer->circularMapping();
             const auto copies = cplay::circular::copies(layer->circularPlaneModel(), layer->planeActualSize(), mapping.widthCm);
             QMatrix4x4 tilt;
@@ -3317,16 +3368,26 @@ void LayersRendererQtOpenGLObject::renderLayer(const BaseLayer* layer, int eyeMo
             if (!lensProjection())
                 planeTransform.rotate(-angle, 1, 0, 0);
 
-            // Specific plane parameters
-            planeTransform.rotate(float(layer->renderPlaneAzimuth()), 0, -1, 0);    // azimuth
-            planeTransform.rotate(float(layer->renderPlaneElevation()), 1, 0, 0);   // elevation
-            planeTransform.rotate(float(layer->renderPlaneRoll()), 0, 0, 1);        // roll
-            planeTransform.translate(
-                float(layer->renderPlaneHorizontal()) / 100.f,
-                float(layer->renderPlaneVertical()) / 100.f,
-                float(-layer->renderPlaneDistance()) / 100.f);
-            if (animActive && anim.scale != 1.f)
-                planeTransform.scale(anim.scale, anim.scale, 1.f);
+            if (preview) {
+                // Scale a private unit mesh. The live layer may not even be a plane.
+                if (!m_previewPlane)
+                    m_previewPlane = std::make_unique<PlaneGrid>(1.f, 1.f);
+                const auto &p = preview->plane;
+                planeTransform.rotate(float(p.azimuth), 0, -1, 0);
+                planeTransform.rotate(float(p.elevation), 1, 0, 0);
+                planeTransform.translate(0, 0, float(-preview->distance / 100));
+                planeTransform.scale(float(p.width / 100), float(p.height / 100), 1.f);
+            } else {
+                planeTransform.rotate(float(layer->renderPlaneAzimuth()), 0, -1, 0);
+                planeTransform.rotate(float(layer->renderPlaneElevation()), 1, 0, 0);
+                planeTransform.rotate(float(layer->renderPlaneRoll()), 0, 0, 1);
+                planeTransform.translate(
+                    float(layer->renderPlaneHorizontal()) / 100.f,
+                    float(layer->renderPlaneVertical()) / 100.f,
+                    float(-layer->renderPlaneDistance()) / 100.f);
+                if (animActive && anim.scale != 1.f)
+                    planeTransform.scale(anim.scale, anim.scale, 1.f);
+            }
 
             if (lensProjection()) {
                 // The fisheye lens needs the plane in world space, without any camera.
@@ -3340,7 +3401,10 @@ void LayersRendererQtOpenGLObject::renderLayer(const BaseLayer* layer, int eyeMo
                 prg->setUniformValue(matrixLoc, finalMvp);
             }
 
-            layer->drawPlane();
+            if (preview)
+                m_previewPlane->draw();
+            else
+                layer->drawPlane();
 
         }
         prg->release();
@@ -3966,7 +4030,8 @@ void LayersRendererQtOpenGLObject::updateLayers() {
 }
 
 void LayersRendererQtOpenGLObject::renderLayers(float angle,
-    const QMatrix4x4& viewMatrix, const QMatrix4x4& projectionMatrix, bool includeCluxPreview, bool includePointer) {
+    const QMatrix4x4& viewMatrix, const QMatrix4x4& projectionMatrix, bool includeCluxPreview, bool includePointer,
+    const Arrangement *preview) {
     if (m_shuttingDown || LayersRendererQtItem::isShuttingDown())
         return;
 
@@ -3983,6 +4048,14 @@ void LayersRendererQtOpenGLObject::renderLayers(float angle,
     ++m_particleFrame;
 
     applyLensUniforms(viewMatrix, projectionMatrix);
+
+    QSet<const BaseLayer*> replaced;
+    if (preview) {
+        for (const auto &draft : *preview) {
+            if (const auto owner = draft.owner.lock())
+                replaced.insert(owner.get());
+        }
+    }
 
     glm::vec3 rotXYZ = glm::vec3(0.f);
     glm::vec3 translateXYZ = glm::vec3(0.f);
@@ -4050,7 +4123,7 @@ void LayersRendererQtOpenGLObject::renderLayers(float angle,
             std::shared_ptr<BaseLayer> layerPtr = slide->layerShared(l);
             BaseLayer* layer = layerPtr.get();
 
-            if (layer && layer->hierarchy() == hierarchy) {
+            if (layer && layer->hierarchy() == hierarchy && !replaced.contains(layer)) {
                 // Layers that only exist on the master can be hidden from the 3D view.
                 if (UserInterfaceSettings::hideMasterOnlyLayersIn3DView() && layer->existOnMasterOnly())
                     continue;
@@ -4100,7 +4173,7 @@ void LayersRendererQtOpenGLObject::renderLayers(float angle,
         }
         for (const auto& layerPtr : renderStack) {
             BaseLayer* layer = layerPtr.get();
-            if (layer) {
+            if (layer && !replaced.contains(layer)) {
                 // Layers that only exist on the master can be hidden from the 3D view.
                 if (UserInterfaceSettings::hideMasterOnlyLayersIn3DView() && layer->existOnMasterOnly())
                     continue;
@@ -4127,6 +4200,19 @@ void LayersRendererQtOpenGLObject::renderLayers(float angle,
         m_foregroundImageLayer->setGridMode(static_cast<uint8_t>(SyncHelper::instance().variables.gridToMapOnFg));
         m_foregroundImageLayer->setStereoMode(static_cast<uint8_t>(SyncHelper::instance().variables.stereoscopicModeFg));
         renderLayer(m_foregroundImageLayer.get(), eyeMode, angle, viewMatrix, projectionMatrix);
+    }
+
+    // Show even hidden, preloaded layers without fading them up on the show.
+    // A duplicate may not have received the parent's first frame yet.
+    if (preview) {
+        for (auto it = preview->rbegin(); it != preview->rend(); ++it) {
+            const auto owner = it->owner.lock(), layer = it->layer.lock();
+            if (!owner || !layer)
+                continue;
+            const BaseLayer *source = layer->ready() ? layer.get() : owner.get();
+            if (source->ready() && source->shownTextureId())
+                renderLayer(source, eyeMode, angle, viewMatrix, projectionMatrix, owner.get(), &*it);
+        }
     }
 
     // Keep temporary marks out of saved slide thumbnails.
@@ -4297,6 +4383,25 @@ void LayersRendererQtOpenGLObject::renderFrame() {
         renderSnapshot();
 }
 
+void LayersRendererQtOpenGLObject::renderLocalView() {
+    // Only the window framebuffer gets a draft. Restore the normal camera
+    // and viewport before drawing the mirror or taking a slide snapshot.
+    const bool preview = !m_arrangement.empty();
+    QScopedValueRollback viewport(m_viewportRect);
+    QScopedValueRollback rotation(m_sphereRotation);
+    if (preview) {
+        m_viewportRect = m_arrangementViewport;
+        if (m_renderAsSphere)
+            m_sphereRotation = m_arrangementSphere;
+    }
+    const QRect vp = renderViewportRect();
+    glViewport(vp.x(), vp.y(), vp.width(), vp.height());
+    if (preview)
+        renderLayers(m_meshAngle, m_arrangementView, m_arrangementProjection, true, true, &m_arrangement);
+    else
+        renderLayers(m_meshAngle, m_viewMatrix, m_projectionMatrix);
+}
+
 void LayersRendererQtOpenGLObject::renderView() {
     // Remember the framebuffer Qt has bound for this frame, so it can be restored after an
     // offscreen pass and used as the blit destination.
@@ -4309,17 +4414,11 @@ void LayersRendererQtOpenGLObject::renderView() {
         if (!m_ndiCaptureEnabled && m_ndiFbo)
             releaseNdiTarget();
 
-        // Use the anchored item rect instead of the full window size
-        // (a centered square when rendering fulldome fisheye).
-        const QRect vp = renderViewportRect();
-        glViewport(vp.x(), vp.y(), vp.width(), vp.height());
-
-        renderLayers(m_meshAngle, m_viewMatrix, m_projectionMatrix);
+        renderLocalView();
         return;
     }
 
-    // The scene is rendered only once, into the NDI capture target at its configured
-    // resolution, and is then scaled onto the screen below.
+    // Always use committed layers and the program camera for the NDI target.
     glBindFramebuffer(GL_FRAMEBUFFER, m_ndiFbo);
     glViewport(0, 0, m_ndiWidth, m_ndiHeight);
 
@@ -4334,6 +4433,12 @@ void LayersRendererQtOpenGLObject::renderView() {
     // enqueued before any later draw in this context, so it captures the preview-free scene.
     if (NdiSenderModel::instance())
         NdiSenderModel::instance()->renderFrameFrom3D();
+
+    if (!m_arrangement.empty()) {
+        glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(previousFbo));
+        renderLocalView();
+        return;
+    }
 
 #ifdef CLUX_SUPPORT
     // Apply the C-Lux preview on top of everything only now, right before the target is blitted to

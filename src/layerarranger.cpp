@@ -104,6 +104,14 @@ QVariantList LayerArranger::preview(const QVariantMap &settings) {
     return result;
 }
 
+std::vector<LayerArranger::PreviewPlane> LayerArranger::previewPlanes() const {
+    std::vector<PreviewPlane> result;
+    result.reserve(m_planes.size());
+    for (size_t i = 0; i < m_planes.size(); ++i)
+        result.push_back({m_targets[i].owner, m_targets[i].layer, m_planes[i], m_distance});
+    return result;
+}
+
 bool LayerArranger::apply() {
     if (!m_slides || !m_slide || m_slide != m_slides->selectedSlide() || !m_slide->getLayersEnabled()
         || m_planes.empty() || m_planes.size() != m_targets.size())

@@ -35,6 +35,7 @@
 #include <layers/imagelayer.h>
 #include <utils/domegrid.h>
 #include <utils/spheregrid.h>
+#include "layerarranger.h"
 #include "mpvobject.h"
 
 // 3D view output shared with a LayersMirrorQtItem in another window (the floating window).
@@ -77,9 +78,8 @@ public:
     // own aspect ratio (16:9 for the perspective camera, 1:1 for fisheye).
     void setNdiProjectionMatrix(const QMatrix4x4& projectionMatrix);
 
-    // When capture is enabled the scene is rendered once into an offscreen target of the
-    // requested size and that target is then blitted onto the screen, so the layers are
-    // never drawn twice.
+    // The local view normally reuses the NDI target. An arrangement preview
+    // draws separately to the window to keep that target on the live show.
     void setNdiCaptureEnabled(bool enabled);
     void setNdiCaptureSize(int width, int height);
 
@@ -114,7 +114,7 @@ public:
 
     // fxSource: layer whose post effects apply (a sublayer uses its parent's), nullptr = layer.
     void renderLayer(const BaseLayer* layer, int eyeMode, float angle, const QMatrix4x4& viewMatrix, const QMatrix4x4& projectionMatrix,
-                     const BaseLayer* fxSource = nullptr);
+                     const BaseLayer* fxSource = nullptr, const LayerArranger::PreviewPlane* preview = nullptr);
     void renderMpvObject(MpvObject* mpv, int eyeMode, float angle, const QMatrix4x4& viewMatrix, const QMatrix4x4& projectionMatrix);
 
 
@@ -123,8 +123,12 @@ public:
     // path uses it so the broadcast never contains the overlay, and re-applies it on top after
     // publishing (see renderFrame).
     std::vector<std::weak_ptr<BaseLayer>> m_lastRenderStack; // of renderLayers()
+    using Arrangement = std::vector<LayerArranger::PreviewPlane>;
+    void setArrangementPreview(Arrangement planes, const QRect &viewport = {}, const QMatrix4x4 &view = {},
+                               const QMatrix4x4 &projection = {}, const QMatrix4x4 &sphere = {});
     void renderLayers(float angle, const QMatrix4x4& viewMatrix, const QMatrix4x4& projectionMatrix,
-                      bool includeCluxPreview = true, bool includePointer = true);
+                      bool includeCluxPreview = true, bool includePointer = true,
+                      const Arrangement *preview = nullptr);
 
 #ifdef CLUX_SUPPORT
     // C-Lux preview overlay helpers (render thread).
@@ -161,9 +165,9 @@ private:
 
     // Body of paint(): renders the view (when visible) and the mirror output.
     void renderFrame();
-    // Renders the layers either straight to the framebuffer Qt has bound, or into the NDI
-    // capture target followed by a blit.
+    // Publish the unmodified NDI frame if requested, then draw or blit the local view.
     void renderView();
+    void renderLocalView();
     // Renders the layers into the next mirror texture and publishes it, or releases the mirror
     // target when no mirror needs it.
     void renderMirror();
@@ -188,6 +192,12 @@ private:
     // Camera matrices (set from QML camera properties)
     QMatrix4x4 m_viewMatrix;
     QMatrix4x4 m_projectionMatrix;
+    Arrangement m_arrangement;
+    QRect m_arrangementViewport;
+    QMatrix4x4 m_arrangementView;
+    QMatrix4x4 m_arrangementProjection;
+    QMatrix4x4 m_arrangementSphere;
+    std::unique_ptr<PlaneGrid> m_previewPlane;
 
     // Mesh parameters
     double m_meshRadius;
@@ -368,6 +378,7 @@ class LayersRendererQtItem : public QQuickItem {
     Q_PROPERTY(float sphereDistance READ sphereDistance WRITE setSphereDistance NOTIFY cameraChanged)
     Q_PROPERTY(MpvObject* mpvObject READ mpvObject WRITE setMpvObject NOTIFY mpvObjectChanged)
     Q_PROPERTY(int selectedPlaneLayerIndex READ selectedPlaneLayerIndex NOTIFY planeSelectionChanged)
+    Q_PROPERTY(LayerArranger* arrangementPreview READ arrangementPreview WRITE setArrangementPreview NOTIFY arrangementPreviewChanged)
     // When on, Ctrl/Alt/Shift+drag moves the main video (mpvObject) instead of the layer
     // selected in the Layers panel: its plane placement, or its dome/sphere orientation.
     // Main.qml sets it before each drag from UserInterfaceSettings.dragMovesMainVideo.
@@ -382,6 +393,10 @@ class LayersRendererQtItem : public QQuickItem {
 public:
     LayersRendererQtItem();
     ~LayersRendererQtItem() override;
+
+    LayerArranger *arrangementPreview() const { return m_arrangementPreview; }
+    void setArrangementPreview(LayerArranger *preview);
+    Q_SIGNAL void arrangementPreviewChanged();
 
     float fieldOfView() const;
     void setFieldOfView(float fov);
@@ -606,6 +621,7 @@ private:
     double m_planeDragStartDistanceCm = 0.0;
 
     LayersRendererQtOpenGLObject* m_renderer;
+    QPointer<LayerArranger> m_arrangementPreview;
     QTimer* m_timer;
     QPointer<QQuickWindow> m_connectedWindow;
 

@@ -106,7 +106,7 @@ The layers panel toolbar (first and second row):
 | ![](/assets/icons/layer-bottom.svg) | Move selected layer to bottom |
 | ![](/assets/icons/trash-empty-crimson.svg) | Clear all layers |
 | ![](/assets/icons/configure.svg) | Configure grid parameters |
-| **Arrange…** | [Arrange marked layers or duplicates](/media/layer-operations#automatic-layer-arrangement) in an arc, circle, grid or focus layout |
+| Right-click → **Arrange Layers…** | [Arrange marked layers or duplicates](/media/layer-operations#automatic-layer-arrangement) in an arc, circle, grid or focus layout |
 | ![](/assets/icons/layer-new.svg) | Add a new layer |
 | ![](/assets/icons/layer-delete.svg) | Remove selected layer |
 | ![](/assets/icons/layer-raise.svg) | Move selected layer up |

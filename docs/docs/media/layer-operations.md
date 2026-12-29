@@ -15,7 +15,7 @@ After you have added a new layer, you can specify its parameters in more detail 
 
 ### Automatic layer arrangement
 
-In **Layers**, Ctrl-click individual rows or Shift-click a range, then click **Arrange…** beside the slide volume. You can also right-click a marked row and choose **Arrange Layers…**. Selecting one [Duplicate Mode](/playback/presentation#duplicate-mode) layer includes all its copies. Each copy keeps its name and visibility.
+In **Layers**, Ctrl-click individual rows or Shift-click a range. Right-click a marked row and choose **Arrange Layers…**. Right-clicking a single [Duplicate Mode](/playback/presentation#duplicate-mode) layer includes all its copies. Each copy keeps its name and visibility.
 
 | Layout | Placement |
 |---|---|
@@ -24,9 +24,11 @@ In **Layers**, Ctrl-click individual rows or Shift-click a range, then click **A
 | Grid | Fills the chosen number of columns from left to right, starting with the top row. |
 | Focus | Centres the chosen layer and gives it 175% of the common height or width. |
 
-Set the minimum angular gap, elevation and distance in cm. **Equal height** and **Equal width** both preserve source proportions, including the region of interest and stereo packing. C-Play estimates the aspect ratio when the source has no frame yet. If that estimate differs from the actual source, run **Arrange…** again after it loads. **Reverse layer order** changes the placement order and leaves the layer stack intact.
+Set the minimum angular gap, elevation and distance in cm. **Equal height** and **Equal width** both preserve source proportions, including the region of interest and stereo packing. C-Play estimates the aspect ratio when the source has no frame yet. If that estimate differs from the actual source, run **Arrange Layers…** again after it loads. **Reverse layer order** changes the placement order and leaves the layer stack intact.
 
-The **Panorama** and **Dome** previews show numbered plane outlines and a list of the proposed angles and sizes. The live output stays unchanged until **Apply**. The dialog skips locked layers, references, nonvisual layers, shader effects, ImPres and Division Mode. It reports how many selected items will switch to flat Plane mapping.
+Open **Arrange Layers…** while the master is in perspective, fisheye or sphere view to see the actual media. **3D view** docks the controls beside the scene. The preview draws the selected layers over the scene at full visibility using their available frames. It leaves the show, node output and NDI feed unchanged. In perspective and sphere views, drag to look around and double-click to reset the preview camera. The mouse wheel zooms in perspective view.
+
+**Panorama** and **Dome** show numbered outlines even for sources that have no frame yet. These diagrams are also available in the flat main video view. The dialog skips locked layers, references, nonvisual layers, shader effects, ImPres and Division Mode. It reports how many selected items will switch to flat Plane mapping.
 
 **Apply** sets ordinary plane parameters, with roll and horizontal and vertical offsets set to zero. Save the presentation to keep them. **Cancel** or **Esc** discards the preview. **Ctrl + Z** restores the whole arrangement in one step.
 

@@ -757,6 +757,7 @@ Kirigami.ApplicationWindow {
     LayersRendererQtItem {
         id: viewLayersIn3DRenderItem
         visible: window.mainViewMode > 0
+        arrangementPreview: layers.arrangementPreview
 
         anchors.left: (window.hideUI ? parent.left : PlaylistSettings.position === "left" ? (playSections.visible ? playSections.right : playList.right) : (layers.visible ? layers.right : slides.right))
         anchors.right: (window.hideUI ? parent.right : PlaylistSettings.position === "right" ? (playList.visible ? playList.left : playSections.left) : (slides.visible ? slides.left : layers.left))
