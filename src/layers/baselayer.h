@@ -483,6 +483,9 @@ public:
 
     std::string filepath() const;
     void setFilePath(std::string p);
+    bool hasFileSource() const;
+    // A hidden, preloaded layer can still be ready with its previous file.
+    bool consumeSourceChange() { return m_sourceChanged.load() && m_sourceChanged.exchange(false); }
 
     // Loader failure state for the NodeLoaderVerifier: the source path that failed to load and
     // a short human-readable reason. An empty error means no failure. Writers may run on loader
@@ -893,8 +896,8 @@ protected:
     LayerHierarchy m_hierachy;
     SharedValue<std::string> m_title;
     // The path can change (GUI thread) while the layer is encoded for the nodes.
-    mutable std::mutex m_filepathMutex;
-    std::string m_filepath;
+    SharedValue<std::string> m_filepath;
+    std::atomic_bool m_sourceChanged = false;
     int m_volume;
     float m_volumeScaling;
     float m_slideVolumeScaling = 1.f;

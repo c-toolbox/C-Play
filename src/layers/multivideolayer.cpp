@@ -30,11 +30,25 @@ MultiVideoLayer::~MultiVideoLayer() = default;
 
 // ─── Master-side API ─────────────────────────────────────────────────────────
 
-void MultiVideoLayer::setCompositionJson(const std::string& json) {
+void MultiVideoLayer::setCompositionJson(const std::string& json, bool applyDefaults) {
     if (m_compositionJson.change(json)) {
-        m_compositionNeedsMasterApply = true;
+        if (isMaster()) {
+            MultiVideoConfig config;
+            const bool valid = config.loadFromString(json);
+            m_masterFile = valid ? config.masterFile() : std::string();
+            if (applyDefaults && valid && !config.masterFile().empty()) {
+                const auto &params = config.masterParams();
+                setGridMode(params.gridMode);
+                setStereoMode(params.stereoMode);
+                enableAudio(params.audio);
+            }
+        }
         setNeedSync(); // triggers a full sync to nodes
     }
+}
+
+std::string MultiVideoLayer::mediaPath() const {
+    return isMaster() ? m_masterFile.get() : MultiVideoBaseLayer::mediaPath();
 }
 
 std::string MultiVideoLayer::compositionJson() const {
@@ -302,23 +316,6 @@ void MultiVideoLayer::update(bool updateRendering) {
         m_compositionPendingApply = false;
     }
 
-    // On master side (no sub-players active), parse the composition JSON to apply
-    // masterFile parameters for correct preview rendering.
-    if (!hasSubLayers() && m_compositionNeedsMasterApply && !m_compositionJson.empty()) {
-        MultiVideoConfig config;
-        if (config.loadFromString(m_compositionJson)) {
-            const auto& mp = config.masterParams();
-            if (!mp.file.empty()) {
-                // Apply master parameters to this layer for correct preview rendering.
-                // These are only used when hasSubLayers() is false (master side).
-                setGridMode(mp.gridMode);
-                setStereoMode(mp.stereoMode);
-                enableAudio(mp.audio);
-            }
-        }
-        m_compositionNeedsMasterApply = false;
-    }
-
     if (m_handler && m_handler->isActive()) {
         // Sub-players manage their own lifecycle; skip parent mpv file loading.
         // However, we must still apply decoded time/pause state from decodeTypeAlways.
@@ -387,7 +384,6 @@ void MultiVideoLayer::decodeTypeCore(const std::vector<std::byte>& data, unsigne
     std::string newJson;
     sgct::deserializeObject(data, pos, newJson);
     if (m_compositionJson.change(newJson)) {
-        m_compositionNeedsMasterApply = true;
         // Request sub-player rebuild on the next updateFrame() call
         if (!m_compositionJson.empty()) {
             m_compositionPendingApply = true;

@@ -63,6 +63,9 @@ public:
 
     // Master, GUI thread: reads the file again, also when it has not changed.
     void reloadFile();
+    // Keep input values, sound links, effect targets and texture size. Reject an invalid file
+    // before changing either the program source or the file watcher.
+    bool replaceFile(const std::string &path);
     // Takes over another file, with the values in it and nothing that follows the sound.
     void useFile(const std::string &path);
     // Changes when the shader does, and with it the parameters.
@@ -229,7 +232,7 @@ private:
     };
 
     // Master: takes over the content of the file, unless it is unchanged and force is false.
-    void readFile(bool force);
+    bool readFile(bool force, const std::string *replacement = nullptr);
     void rejectFile(const std::string &reason);
     void watchFile();
     void stopWatchingFile();

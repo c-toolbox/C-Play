@@ -36,7 +36,11 @@ To reuse the settings, enter a name and choose **Save preset**. Load a preset fr
 
 ### Source file
 
-For layers that load a file from disk (Image, Video, Audio, PDF and Multi-video), the top left corner of the Inspect view shows the file's path. The folder button next to it opens the file explorer with the file selected. Right-click the path to copy it.
+For layers that load a file from disk, the top left corner of the Inspect view shows the file's path. The folder button next to it opens the file explorer with the file selected. Right-click the path to copy it.
+
+To relink a missing file or swap in a new version, right-click the layer in **Layers** or its file path in **Inspect** and choose **Replace Media Source…**. Choose a file of the same kind. The layer keeps its title, position in the stack, mapping, crop, duplicate settings, effects, animation, visibility and audio settings. The change applies to every slide that references this layer. Press **Ctrl + Z** to restore the previous source.
+
+You can replace files for Image, Video, Audio, PDF, MultiVideo, Shader and file-based DirectShow layers. A shorter PDF opens at its last page if the selected page is beyond the end. For a live show, remember that visible layers update on the nodes as soon as the new source loads.
 
 If the file does not exist on this computer, the path is shown in red as *File not found* with a warning icon. Check that the drive or network share is connected and that the file has not been moved or renamed. The folder button then opens the closest folder that exists. The check is repeated every few seconds, so the warning goes away once the file is available.
 

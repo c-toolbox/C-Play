@@ -9,6 +9,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Dialogs as Dialogs
 import QtQuick.Layouts
 
 import org.kde.kirigami as Kirigami
@@ -524,6 +525,63 @@ Rectangle {
     ArrangeLayersDialog {
         id: arrangeDialog
         hostWindow: layersRoot.hostWindow
+    }
+
+    function replaceMediaSource(row: int, owner: Window) {
+        const info = CPlay.slides.selected.mediaSourceInfo(row);
+        if (!info.id)
+            return;
+        sourceDialog.row = row;
+        sourceDialog.layerId = info.id;
+        sourceDialog.parentWindow = owner;
+        sourceDialog.title = qsTr("Replace %1 source for “%2”").arg(info.type).arg(info.title);
+        sourceDialog.currentFolder = info.folder;
+        const all = qsTr("All files (*)");
+        switch (info.type) {
+        case "Image":
+            sourceDialog.nameFilters = [CPlay.player.supportedImageNameFilters(), all];
+            break;
+        case "Video":
+            sourceDialog.nameFilters = [qsTr("Video files (*.mp4 *.m4v *.mov *.mkv *.webm *.avi *.mxf *.ts *.m2ts *.mts *.mpg *.mpeg *.m2v *.vob *.wmv *.asf *.flv *.ogv *.3gp)"), all];
+            break;
+        case "Audio":
+            sourceDialog.nameFilters = [qsTr("Audio files (*.wav *.mp3 *.m4a *.aac *.flac *.ogg *.opus *.aif *.aiff *.wma *.mka)"), all];
+            break;
+        case "PDF":
+            sourceDialog.nameFilters = [qsTr("PDF files (*.pdf)")];
+            break;
+        case "MultiVideo":
+            sourceDialog.nameFilters = [qsTr("MultiVideo compositions (*.cplaymulti *.json)")];
+            break;
+        case "Shader":
+            sourceDialog.nameFilters = [qsTr("Shader files (*.fs *.isf *.frag *.glsl)")];
+            break;
+        default:
+            sourceDialog.nameFilters = [all];
+        }
+        sourceDialog.open();
+    }
+
+    CPlayFileDialog {
+        id: sourceDialog
+        property int row: -1
+        property double layerId: 0
+        fileMode: CPlayFileDialog.OpenFile
+        onAccepted: {
+            const error = CPlay.slides.replaceMediaSource(row, layerId, selectedFile);
+            if (error !== "") {
+                sourceError.text = error;
+                sourceError.open();
+            } else {
+                layersRoot.hostWindow.layerEditor.layerItem.refreshValues();
+            }
+        }
+    }
+
+    Dialogs.MessageDialog {
+        id: sourceError
+        parentWindow: sourceDialog.parentWindow as Window
+        title: qsTr("Media source unchanged")
     }
 
     Menu {

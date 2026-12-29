@@ -2036,7 +2036,7 @@ static void postSyncPreDraw() {
                     if (!layer->hasInitialized()) {
                         layer->initialize();
                     }
-                    if (!layer->ready()) {
+                    if (layer->consumeSourceChange() || !layer->ready()) {
                         layer->update(false);
                     }
                     else if (layer->ready() && (layer->alpha() > 0.f) && (SyncHelper::instance().variables.alpha < 1.f || mainVideoCropped)) {
@@ -2046,7 +2046,7 @@ static void postSyncPreDraw() {
                             layerRender->addLayer(layer);
                     }
                 }
-                else if ((preLoadLayers || layer->shouldPreLoad()) && !layer->ready()) {
+                else if ((preLoadLayers || layer->shouldPreLoad()) && (layer->consumeSourceChange() || !layer->ready())) {
                     if (!layer->hasInitialized()) {
                         layer->initialize();
                     }
@@ -2181,7 +2181,7 @@ static void postSyncPreDraw() {
                     if (!layer->hasInitialized()) {
                         layer->initialize();
                     }
-                    if (!layer->ready()) {
+                    if (layer->consumeSourceChange() || !layer->ready()) {
                         layer->update(false);
                     }
                     else if (layer->ready() && (layer->alpha() > 0.f)) {
@@ -2191,7 +2191,7 @@ static void postSyncPreDraw() {
                             layerRender->addLayer(layer);
                     }
                 }
-                else if ((preLoadLayers || layer->shouldPreLoad()) && !layer->ready()) {
+                else if ((preLoadLayers || layer->shouldPreLoad()) && (layer->consumeSourceChange() || !layer->ready())) {
                     if (!layer->hasInitialized()) {
                         layer->initialize();
                     }

@@ -2775,25 +2775,8 @@ QString LayerQtItem::layerSourceDescription() const {
 }
 
 QString LayerQtItem::layerFilePath() const {
-    if (!m_layer)
-        return QString();
-    switch (m_layer->type()) {
-    case BaseLayer::IMAGE:
-    case BaseLayer::VIDEO:
-    case BaseLayer::AUDIO:
-#ifdef PDF_SUPPORT
-    case BaseLayer::PDF:
-#endif
-#ifdef MULTI_VIDEO_LAYER
-    case BaseLayer::MULTIVIDEO:
-#endif
-#ifdef SHADER_LAYER
-    case BaseLayer::SHADER:
-#endif
-        return QDir::toNativeSeparators(QString::fromStdString(m_layer->filepath()));
-    default:
-        return QString();
-    }
+    return m_layer && m_layer->hasFileSource()
+        ? QDir::toNativeSeparators(QString::fromStdString(m_layer->filepath())) : QString();
 }
 
 bool LayerQtItem::layerFileMissing() const {

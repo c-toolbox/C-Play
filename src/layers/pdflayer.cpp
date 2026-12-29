@@ -180,7 +180,8 @@ void PdfLayer::update(bool updateRendering) {
 }
 
 bool PdfLayer::ready() const {
-    return !m_pdfData.filepath.empty() && m_pdfData.textureReady && (m_pdfData.page == page());
+    // The last page upload may still be finishing when the source changes.
+    return m_pdfData.textureReady && m_pdfData.page == page() && m_pdfData.filepath == filepath();
 }
 
 bool PdfLayer::hasTexture() const {
@@ -236,6 +237,7 @@ void PdfLayer::decodeTypeCore(const std::vector<std::byte>& data, unsigned int& 
 }
 
 bool PdfLayer::loadDocument(std::string filepath) {
+    m_pdfData.textureReady = false;
     const bool failedBefore = loadFailed() && loadStatusPath() == filepath;
     m_lastLoadTry = std::chrono::steady_clock::now();
     m_pdfData.filepath = filepath;

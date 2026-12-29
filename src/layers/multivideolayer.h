@@ -53,7 +53,8 @@ public:
     // --- Master-side API ---
 
     // Set the full composition JSON content (master calls this before sync).
-    void setCompositionJson(const std::string& json);
+    void setCompositionJson(const std::string& json, bool applyDefaults = true);
+    std::string mediaPath() const override;
 
     // Return the stored composition JSON content.
     std::string compositionJson() const;
@@ -114,8 +115,8 @@ public:
 
 private:
     SharedValue<std::string> m_compositionJson;
+    SharedValue<std::string> m_masterFile;
     bool m_compositionPendingApply = false; // node side: JSON received, sub-players not yet built
-    bool m_compositionNeedsMasterApply = false;
 
     std::unique_ptr<MultiVideoHandler> m_handler;
 

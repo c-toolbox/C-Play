@@ -124,7 +124,7 @@ MpvLayer::LoadProgress VulkanVideoLayer::loadProgress() {
 }
 
 std::string VulkanVideoLayer::requestedPath() const {
-    return m_direct ? m_requestedPath : filepath();
+    return m_direct ? m_requestedPath : mediaPath();
 }
 
 std::string VulkanVideoLayer::effectiveFilePath() const {

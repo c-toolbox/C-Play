@@ -415,7 +415,7 @@ void ImageLayer::initialize() {
 void ImageLayer::update(bool updateRendering) {
     const std::string currentPath = filepath();
     const bool fileChanged = m_ctx ? (m_ctx->filename != currentPath) : !currentPath.empty();
-    if (updateRendering || !ready())
+    if (fileChanged || updateRendering || !ready())
         processImageUpload(currentPath, fileChanged);
     if (updateRendering && ready())
         updateFrame();

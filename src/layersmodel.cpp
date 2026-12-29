@@ -59,6 +59,7 @@
 #endif
 #ifdef MULTI_VIDEO_LAYER
 #include <layers/multivideolayer.h>
+#include "utils/multivideoconfig.h"
 #include <QColor>
 #include <QCoreApplication>
 #include <QFile>
@@ -321,6 +322,8 @@ QVariant LayersModel::data(const QModelIndex &index, int role) const {
         return QVariant(QString::fromStdString(layerItem->filepath()));
     case TypeRole:
         return QVariant(QString::fromStdString(layerItem->typeName()));
+    case HasFileSourceRole:
+        return layerItem->hasFileSource();
     case LockedRole:
         return QVariant(layerItem->isLocked());
     case PageRole:
@@ -402,6 +405,7 @@ QHash<int, QByteArray> LayersModel::roleNames() const {
     roles[TitleRole] = "title";
     roles[PathRole] = "filepath";
     roles[TypeRole] = "type";
+    roles[HasFileSourceRole] = "hasFileSource";
     roles[LockedRole] = "locked";
     roles[PageRole] = "page";
     roles[StereoRole] = "stereoVideo";
@@ -991,19 +995,6 @@ int LayersModel::addLayer(QString title, int type, QString filepath, int stereoM
             newRestLayer->setHttpClientModel(Application::instance().httpClientModel());
             newRestLayer->setUrl(filepath.toStdString());
         }
-#ifdef MULTI_VIDEO_LAYER
-        else if (newLayer->type() == BaseLayer::MULTIVIDEO) {
-            // filepath is the path to the composition JSON
-            newLayer->setFilePath(filepath.toStdString());
-            // Read JSON content and store it for sync to nodes
-            QFile f(filepath);
-            if (f.open(QIODevice::ReadOnly | QIODevice::Text)) {
-                const std::string jsonContent = ShowPackage::compositionForPlayback(TextEncoding::toUtf8(f.readAll()), filepath).toStdString();
-                f.close();
-                static_cast<MultiVideoLayer*>(newLayer)->setCompositionJson(jsonContent);
-            }
-        }
-#endif
 #ifdef DIRECTSHOW_SUPPORT
         else if (type == BaseLayer::DIRECTSHOW) {
             // filepath holds "videoDevice|audioDevice" when capture devices were chosen in the UI,
@@ -1023,6 +1014,15 @@ int LayersModel::addLayer(QString title, int type, QString filepath, int stereoM
         }
         newLayer->setStereoMode(static_cast<uint8_t>(stereoMode));
         newLayer->setGridMode(static_cast<uint8_t>(gridMode));
+#ifdef MULTI_VIDEO_LAYER
+        if (type == BaseLayer::MULTIVIDEO) {
+            QFile file(filepath);
+            if (file.open(QIODevice::ReadOnly)) {
+                const auto json = ShowPackage::compositionForPlayback(TextEncoding::toUtf8(file.readAll()), filepath);
+                static_cast<MultiVideoLayer *>(newLayer)->setCompositionJson(json.toStdString());
+            }
+        }
+#endif
 #ifdef SHADER_LAYER
         if (type == BaseLayer::SHADER) {
             newLayer->setStereoMode(BaseLayer::StereoMode::No_2D);
@@ -1130,6 +1130,103 @@ int LayersModel::getLayerTypeBasedOnMime(QUrl fileUrl) {
 #endif // PDF_SUPPORT
     }
     return BaseLayer::LayerType::INVALID;
+}
+
+QVariantMap LayersModel::mediaSourceInfo(int row) const {
+    const BaseLayer *layer = rowLayer(row);
+    if (!layer || !layer->hasFileSource())
+        return {};
+    return {{QStringLiteral("id"), layer->identifier()},
+            {QStringLiteral("title"), QString::fromStdString(layer->title())},
+            {QStringLiteral("type"), QString::fromStdString(layer->typeName())},
+            {QStringLiteral("folder"), QUrl::fromLocalFile(QFileInfo(QString::fromStdString(layer->filepath())).absolutePath())}};
+}
+
+QString LayersModel::prepareMediaSource(const BaseLayer &layer, const QUrl &file, MediaSource &source) {
+    QFile input(file.toLocalFile());
+    if (!file.isLocalFile() || !QFileInfo(input).isFile() || !input.open(QIODevice::ReadOnly))
+        return tr("The selected file cannot be opened.");
+    source.path = input.fileName().toStdString();
+#ifdef MULTI_VIDEO_LAYER
+    if (layer.type() == BaseLayer::MULTIVIDEO) {
+        source.composition = ShowPackage::compositionForPlayback(TextEncoding::toUtf8(input.readAll()), input.fileName()).toStdString();
+        MultiVideoConfig config;
+        if (!config.loadFromString(source.composition))
+            return tr("Choose a valid MultiVideo composition.");
+        return {};
+    }
+#endif
+    const int type = getLayerTypeBasedOnMime(file);
+#ifdef DIRECTSHOW_SUPPORT
+    if (layer.type() == BaseLayer::DIRECTSHOW && (type == BaseLayer::VIDEO || type == BaseLayer::IMAGE))
+        return {};
+#endif
+    if (type != layer.type())
+        return tr("Choose a file compatible with a %1 layer.").arg(QString::fromStdString(layer.typeName()));
+#ifdef PDF_SUPPORT
+    if (type == BaseLayer::PDF) {
+        source.pages = PdfLayer::pagesInFile(source.path);
+        if (source.pages < 1)
+            return tr("Choose a readable PDF without a password.");
+        source.page = std::min(static_cast<const PdfLayer &>(layer).page(), source.pages);
+    }
+#endif
+    return {};
+}
+
+bool LayersModel::applyMediaSource(int row, const MediaSource &source, MediaSource *previous) {
+    auto *owner = const_cast<LayersModel *>(ownerOfRow(row));
+    if (!owner || (previous && !owner->getLayersEnabled()))
+        return false;
+    const auto layer = owner->rowLayerShared(row);
+    if (!layer || !layer->hasFileSource())
+        return false;
+    {
+        std::lock_guard<std::recursive_mutex> workLock(owner->m_layerWorkMutex);
+        if (previous)
+            previous->path = layer->filepath();
+#ifdef SHADER_LAYER
+        if (layer->type() == BaseLayer::SHADER) {
+            auto *shader = static_cast<ShaderLayer *>(layer.get());
+            if (previous && !shader->replaceFile(source.path))
+                return false;
+            if (!previous) {
+                shader->setFilePath(source.path);
+                shader->reloadFile();
+            }
+        } else
+#endif
+        {
+            layer->setFilePath(source.path);
+        }
+#ifdef MULTI_VIDEO_LAYER
+        if (layer->type() == BaseLayer::MULTIVIDEO) {
+            auto *multi = static_cast<MultiVideoLayer *>(layer.get());
+            if (previous)
+                previous->composition = multi->compositionJson();
+            multi->setCompositionJson(source.composition, false);
+        }
+#endif
+#ifdef PDF_SUPPORT
+        if (layer->type() == BaseLayer::PDF) {
+            auto *pdf = static_cast<PdfLayer *>(layer.get());
+            if (previous) {
+                previous->page = pdf->page();
+                previous->pages = pdf->numPages();
+            }
+            pdf->setNumPages(source.pages);
+            pdf->setPage(source.page);
+        }
+#endif
+        // A drop still waiting for its first frame must never re-map the replacement.
+        std::lock_guard<std::recursive_mutex> layersLock(owner->m_layersMutex);
+        owner->m_draggedLayersAwaitingGridGuess.remove(layer.get());
+    }
+    owner->setLayersNeedsSave(true);
+    owner->updateLayerRow(layer.get());
+    if (owner != this)
+        updateLayerRow(layer.get());
+    return true;
 }
 
 int LayersModel::addLayerBasedOnMime(QUrl fileUrl) {
@@ -2294,6 +2391,13 @@ int LayersModel::decodeLayerFromJSON(const QJsonObject &o, const QStringList &fo
             if (idx < 0)
                 return -1;
 
+#ifdef MULTI_VIDEO_LAYER
+            // A saved layer has its own mapping, even if its new composition suggests another.
+            if (type == BaseLayer::MULTIVIDEO) {
+                m_layers[idx].first->setGridMode(static_cast<uint8_t>(grid));
+                m_layers[idx].first->setStereoMode(static_cast<uint8_t>(stereo));
+            }
+#endif
 #ifdef WEB_LAYER
             if (type == BaseLayer::WEB) {
                 std::shared_ptr<WebLayer> webLayer = std::static_pointer_cast<WebLayer>(m_layers[idx].first);
@@ -2895,18 +2999,7 @@ QJsonObject LayersModel::encodeLayerToJSON(const std::shared_ptr<BaseLayer> &lay
         layerData.insert(QStringLiteral("locked"), QJsonValue(layer->isLocked()));
     }
 
-    if (layer->type() == BaseLayer::IMAGE
-        || layer->type() == BaseLayer::VIDEO
-#ifdef MULTI_VIDEO_LAYER
-        || layer->type() == BaseLayer::MULTIVIDEO
-#endif
-#ifdef  PDF_SUPPORT
-        || layer->type() == BaseLayer::PDF
-#endif //  PDF_SUPPORT
-#ifdef SHADER_LAYER
-        || layer->type() == BaseLayer::SHADER
-#endif
-        || layer->type() == BaseLayer::AUDIO) {
+    if (layer->hasFileSource()) {
         QString checkedFilePath = makePathRelativeTo(QString::fromStdString(layer->filepath()), forRelativePaths);
         layerData.insert(QStringLiteral("path"), QJsonValue(checkedFilePath));
     }
@@ -3616,9 +3709,8 @@ bool LayersModel::runRenderOnLayersThatShouldUpdate(bool updateRendering, bool p
         if (!layer->isEnabled())
             continue;
         if (layer->shouldUpdate()
-            || (preload && !layer->ready())
-            || (layer->shouldPreLoad() && !layer->ready())
-            || ((layer->shouldPreLoad() || preload) && layer->nodeStreamNeedsPreloadFrame())
+            || ((preload || layer->shouldPreLoad())
+                && (layer->consumeSourceChange() || !layer->ready() || layer->nodeStreamNeedsPreloadFrame()))
             || awaitsGridGuess) {
             if (!layer->hasInitialized()) {
                 layer->initialize();

@@ -1358,6 +1358,11 @@ Kirigami.ApplicationWindow {
                     id: layerFileMenu
 
                     MenuItem {
+                        text: qsTr("Replace Media Source…")
+                        enabled: CPlay.slides.selected.layersEnabled
+                        onTriggered: layerWindow.hostWindow.layersPanel.replaceMediaSource(layerViewItem.layerIdx, layerWindow)
+                    }
+                    MenuItem {
                         text: qsTr("Copy file path")
                         onTriggered: CPlay.copyToClipboard(layerViewItem.layerFilePath)
                     }
@@ -2638,17 +2643,15 @@ Kirigami.ApplicationWindow {
                         id: pageNum
 
                         from: 1
-                        to: 200
-                        value: 1
-
-                        onValueChanged: {
-                            if (pageNum.value !== layerViewItem.layerPage)
-                                layerViewItem.layerPage = pageNum.value
+                        onValueModified: layerViewItem.layerPage = value
+                        function syncPage() {
+                            to = Math.max(1, layerViewItem.layerNumPages);
+                            value = layerViewItem.layerPage;
                         }
-
-                        Component.onCompleted: {
-                            pageNum.value = layerViewItem.layerPage
-                            pageNum.to = layerViewItem.layerNumPages
+                        Component.onCompleted: syncPage()
+                        Connections {
+                            target: layerViewItem
+                            function onLayerValueChanged() { pageNum.syncPage(); }
                         }
                     }
                     Rectangle {

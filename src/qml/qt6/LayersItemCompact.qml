@@ -127,6 +127,12 @@ ItemDelegate {
     Menu {
         id: copyLayerMenu
         MenuItem {
+            text: qsTr("Replace Media Source…")
+            visible: root.model.hasFileSource
+            enabled: CPlay.slides.selected.layersEnabled
+            onTriggered: root.panel.replaceMediaSource(root.index, root.panel.hostWindow)
+        }
+        MenuItem {
             text: qsTr("Arrange Layers…")
             enabled: CPlay.slides.selected.layersEnabled
             onTriggered: root.panel.arrangeRows(root.panel.isMarked(root.index) ? root.panel.markedIndices : [root.index])

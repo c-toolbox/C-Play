@@ -1166,10 +1166,10 @@ void BaseLayer::encodeBaseCore(std::vector<std::byte>& data, bool includePath) c
 
 void BaseLayer::decodeBaseCore(const std::vector<std::byte>& data, unsigned int& pos) {
     sgct::deserializeObject(data, pos, m_hierachy);
-    {
-        const std::lock_guard<std::mutex> lock(m_filepathMutex);
-        sgct::deserializeObject(data, pos, m_filepath);
-    }
+    std::string path;
+    sgct::deserializeObject(data, pos, path);
+    if (m_filepath.change(std::move(path)))
+        m_sourceChanged = true;
     sgct::deserializeObject(data, pos, renderData.flipY);
     bool receiveOnNodesOnly = false;
     sgct::deserializeObject(data, pos, receiveOnNodesOnly);
@@ -1553,8 +1553,32 @@ void BaseLayer::setTitle(std::string t) {
 }
 
 std::string BaseLayer::filepath() const {
-    const std::lock_guard<std::mutex> lock(m_filepathMutex);
-    return m_filepath;
+    return m_filepath.get();
+}
+
+bool BaseLayer::hasFileSource() const {
+    switch (type()) {
+    case IMAGE:
+    case VIDEO:
+    case AUDIO:
+#ifdef PDF_SUPPORT
+    case PDF:
+#endif
+#ifdef MULTI_VIDEO_LAYER
+    case MULTIVIDEO:
+#endif
+#ifdef SHADER_LAYER
+    case SHADER:
+#endif
+        return true;
+#ifdef DIRECTSHOW_SUPPORT
+    case DIRECTSHOW:
+        return static_cast<const DirectShowLayer *>(this)->presetKey().empty()
+            && filepath().find('|') == std::string::npos;
+#endif
+    default:
+        return false;
+    }
 }
 
 void BaseLayer::setFilePath(std::string p) {
@@ -1567,10 +1591,8 @@ void BaseLayer::setFilePath(std::string p) {
         p.clear();
     else
         p = p.substr(first, p.find_last_not_of(kWhitespace) - first + 1);
-    {
-        const std::lock_guard<std::mutex> lock(m_filepathMutex);
-        m_filepath = std::move(p);
-    }
+    if (m_filepath.change(std::move(p)))
+        m_sourceChanged = true;
     setNeedSync();
 }
 

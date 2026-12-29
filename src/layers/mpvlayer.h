@@ -214,7 +214,9 @@ public:
     void update(bool updateRendering = true);
 
     // The file path that should actually be loaded on this machine. Defaults to the synced filepath(); StreamLayer overrides it to resolve a per-machine path from its local predefined stream list. An empty return value means no media should be loaded (and any previously loaded media is unloaded).
-    virtual std::string effectiveFilePath() const { return filepath(); }
+    virtual std::string effectiveFilePath() const { return mediaPath(); }
+    // A composition's file on disk and the video played for its preview differ.
+    virtual std::string mediaPath() const { return filepath(); }
 
     // True when this layer resolves its media through mpv's ytdl_hook.lua / the external
     // yt-dlp tool (YoutubeLayer). Drives the ytdl_hook script-opts and the live-stream

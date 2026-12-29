@@ -1472,6 +1472,8 @@ struct SlidesModel::LayerEditStep {
     // Reordered layers: the slide and its layers in the order before.
     QPointer<LayersModel> slide;
     QVector<std::weak_ptr<BaseLayer>> order;
+    std::weak_ptr<BaseLayer> sourceLayer;
+    LayersModel::MediaSource previousSource;
 };
 
 namespace {
@@ -1537,6 +1539,26 @@ void SlidesModel::recordArrangement(const QList<PlacementEdit> &edits) {
     setNeedSync();
 }
 
+QString SlidesModel::replaceMediaSource(int row, uint identifier, const QUrl &file) {
+    LayersModel *slide = selectedSlide();
+    const auto layer = slide ? slide->rowLayerShared(row) : nullptr;
+    if (!layer || layer->identifier() != identifier || !slide->getLayersEnabled() || !layer->hasFileSource())
+        return tr("The layer is no longer available for replacement.");
+    if (file.isLocalFile() && QDir::fromNativeSeparators(QString::fromStdString(layer->filepath())) == file.toLocalFile())
+        return {};
+    LayersModel::MediaSource source;
+    const QString error = slide->prepareMediaSource(*layer, file, source);
+    if (!error.isEmpty())
+        return error;
+    auto step = std::make_shared<LayerEditStep>();
+    step->sourceLayer = layer;
+    if (!slide->applyMediaSource(row, source, &step->previousSource))
+        return tr("Could not replace the source of %1.").arg(QString::fromStdString(layer->title()));
+    pushLayerEditStep(step);
+    setNeedSync();
+    return {};
+}
+
 void SlidesModel::recordLayerOrder() {
     LayersModel *slide = selectedSlide();
     if (!slide || slide->rowCount() < 2)
@@ -1559,7 +1581,7 @@ QString SlidesModel::undoLayerEdit() {
         return tr("Undid the reordering of the layers in %1").arg(step->slide->getLayersName());
     }
 
-    if (step->placements.isEmpty())
+    if (step->placements.isEmpty() && step->sourceLayer.expired())
         return QString();
     // Resolve ownership once for the whole edit. Layers may have moved slides since.
     QHash<BaseLayer *, LayersModel *> owners;
@@ -1572,6 +1594,15 @@ QString SlidesModel::undoLayerEdit() {
     const QList<QSharedPointer<LayersModel>> slides = snapshotSlides();
     for (const auto &slide : slides)
         collect(slide.get());
+    if (const auto layer = step->sourceLayer.lock()) {
+        LayersModel *owner = owners.value(layer.get());
+        if (!owner || !owner->applyMediaSource(owner->rowOfLayer(layer.get()), step->previousSource))
+            return {};
+        if (LayersModel *selected = selectedSlide(); selected && selected != owner)
+            selected->updateLayerRow(layer.get());
+        setNeedSync();
+        return tr("Restored the source of %1").arg(QString::fromStdString(layer->title()));
+    }
     QString message;
     for (const PlacementEdit &edit : step->placements) {
         const auto layer = edit.layer.lock();
@@ -1600,6 +1631,8 @@ QString SlidesModel::undoLayerEdit() {
 
 void SlidesModel::followLayerInUndo(const std::weak_ptr<BaseLayer> &from, const std::shared_ptr<BaseLayer> &to) {
     for (const auto &step : std::as_const(m_layerEditUndo)) {
+        if (sameLayer(step->sourceLayer, from))
+            step->sourceLayer = to;
         for (PlacementEdit &edit : step->placements) {
             if (sameLayer(edit.layer, from))
                 edit.layer = to;

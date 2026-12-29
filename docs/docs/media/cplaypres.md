@@ -53,6 +53,7 @@ When the presentation has unsaved changes, C-Play asks whether to save them befo
 * A layer was moved, resized, rotated or cropped, or got another grid mode. It does not matter whether this was done in the Inspect view, in the grid parameters, by dragging in the 3D view, or from the [Layer view](/remote-control/web-views) or the HTTP server.
 * The layers of a slide were reordered.
 * Several layers or duplicates were [arranged together](/media/layer-operations#automatic-layer-arrangement). One undo restores all their placements.
+* A layer's [source file](/media/layer-operations#source-file) was replaced.
 * Something was changed in the presentation timeline.
 
 One drag is one step, and so are changes to the same value within a second of each other. The main video is not a layer, so moving it is not undone. Neither are changes of visibility, volume or other layer settings. The steps are forgotten when another presentation is opened. Change the shortcut in the shortcut editor, as for other actions.

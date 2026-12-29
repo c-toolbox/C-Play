@@ -164,9 +164,13 @@ void CPlayFileDialog::open() {
 
 void CPlayFileDialog::close() {
     if (m_dialog) {
-        m_dialog->close();
-        m_dialog->deleteLater();
+        // Closing an open picker can emit rejected() and clear m_dialog synchronously.
+        QPointer<QFileDialog> dialog = m_dialog;
         m_dialog = nullptr;
+        m_openingNativeDialog = false;
+        dialog->close();
+        if (dialog)
+            dialog->deleteLater();
     }
 }
 

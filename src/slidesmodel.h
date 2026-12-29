@@ -253,6 +253,8 @@ public:
         BaseLayer::Placement before;
     };
     void recordArrangement(const QList<PlacementEdit> &edits);
+    // Recheck the layer identity after the file picker closes. Returns an error or an empty string.
+    Q_INVOKABLE QString replaceMediaSource(int row, uint identifier, const QUrl &file);
     // Call before the layers of the selected slide are reordered.
     Q_INVOKABLE void recordLayerOrder();
     // Undoes the latest of these edits and returns what was undone, to show to the user. Empty

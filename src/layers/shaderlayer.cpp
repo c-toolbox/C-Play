@@ -355,28 +355,36 @@ void ShaderLayer::useFile(const std::string &path) {
     reloadFile();
 }
 
-void ShaderLayer::readFile(bool force) {
-    QFile file(QString::fromStdString(filepath()));
-    if (!file.open(QIODevice::ReadOnly)) {
-        rejectFile("The shader file cannot be read");
-        return;
-    }
-    if (file.size() > MaxFileSize) {
-        rejectFile("The file is too large to be a shader");
-        return;
-    }
+bool ShaderLayer::replaceFile(const std::string &path) {
+    if (!readFile(true, &path))
+        return false;
+    watchFile();
+    return true;
+}
+
+bool ShaderLayer::readFile(bool force, const std::string *replacement) {
+    const auto fail = [&](const std::string &reason) {
+        if (!replacement)
+            rejectFile(reason);
+        return false;
+    };
+    QFile file(QString::fromStdString(replacement ? *replacement : filepath()));
+    if (!file.open(QIODevice::ReadOnly))
+        return fail("The shader file cannot be read");
+    if (file.size() > MaxFileSize)
+        return fail("The file is too large to be a shader");
     std::string source = TextEncoding::toUtf8(file.readAll()).toStdString();
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         if (!force && m_shader && source == m_source)
-            return;
+            return true;
     }
 
     isf::ParseResult result = isf::parse(source);
-    if (!result.shader) {
-        rejectFile("This shader cannot be used: " + result.error);
-        return;
-    }
+    if (!result.shader)
+        return fail("This shader cannot be used: " + result.error);
+    if (replacement)
+        setFilePath(*replacement);
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         m_source = std::move(source);
@@ -388,6 +396,7 @@ void ShaderLayer::readFile(bool force) {
         clearLoadError();
     }
     setNeedSync();
+    return true;
 }
 
 void ShaderLayer::rejectFile(const std::string &reason) {

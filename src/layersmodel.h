@@ -143,7 +143,8 @@ public:
         // Duplicate mode: the visibility each duplicate shows with (the layer's times its own).
         DuplicateVisibilitiesRole,
         // Duplicate mode: the name of each duplicate (its number unless renamed).
-        DuplicateNamesRole
+        DuplicateNamesRole,
+        HasFileSourceRole
     };
 
     int rowCount(const QModelIndex &parent = QModelIndex()) const override;
@@ -237,6 +238,16 @@ public:
     Q_INVOKABLE int addRestLayer(QString title, QString url, int method, QString parameters, bool ignoreStatus);
     Q_INVOKABLE int getLayerTypeBasedOnMime(QUrl fileUrl);
     Q_INVOKABLE int addLayerBasedOnMime(QUrl fileUrl);
+    Q_INVOKABLE QVariantMap mediaSourceInfo(int row) const;
+    struct MediaSource {
+        std::string path;
+        std::string composition;
+        int page = 0;
+        int pages = 0;
+    };
+    // Contents needed by the loader are prepared before changing the live layer.
+    QString prepareMediaSource(const BaseLayer &layer, const QUrl &file, MediaSource &source);
+    bool applyMediaSource(int row, const MediaSource &source, MediaSource *previous = nullptr);
     // True for an http(s) URL, such as a link or page dragged from a web browser.
     Q_INVOKABLE static bool isWebUrl(const QUrl& url);
     // Adds a layer for a web URL and places it at row insertAt: a YouTube layer for YouTube,
