@@ -1,0 +1,10 @@
+{
+  "name": "@c-play/domutils-compat",
+  "private": true,
+  "type": "module",
+  "exports": "./index.js",
+  "dependencies": {
+    "domhandler": "^6.0.1",
+    "domutils": "^4.1.2"
+  }
+}
