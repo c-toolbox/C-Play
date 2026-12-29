@@ -8,7 +8,7 @@ set(CPLAY_VERSION_MAJOR 2)
 set(CPLAY_VERSION_MINOR 5)
 set(CPLAY_VERSION_PATCH 0)
 set(CPLAY_VERSION_PR_NAME "Beta")
-set(CPLAY_VERSION_PR_VERS 20)
+set(CPLAY_VERSION_PR_VERS 21)
 
 qt_add_executable(${TARGET_NAME})
 set_compile_options(${TARGET_NAME})
@@ -248,9 +248,14 @@ set(SOURCE_FILES
     utils/nodeidentityconfig.cpp
     utils/nodeidentityconfig.h
     utils/nodemediafolder.cpp
+    utils/nodemediafiles.cpp
     utils/nodemediafolder.h
     utils/pathutils.cpp
     utils/pathutils.h
+    utils/showpackage.cpp
+    utils/showpackage.h
+    showpackager.cpp
+    showpackager.h
     utils/textencoding.cpp
     utils/textencoding.h
     utils/utf8path.h
@@ -613,6 +618,7 @@ set(QML_SRC_FILES
     qml/qt6/SaveAsCPlayFile.qml
     qml/qt6/PdfImportDialog.qml
     qml/qt6/PreShowCheckWindow.qml
+    qml/qt6/ShowPackageDialog.qml
     qml/qt6/MultiVideoComposer.qml
     qml/qt6/NodeConfiguration.qml
     qml/qt6/ViewPlaylistItem.qml
@@ -1043,6 +1049,16 @@ if(BUILD_TESTING)
     target_include_directories(cplay-sync-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(cplay-sync-test PRIVATE sgct)
     add_test(NAME cplay-sync-test COMMAND cplay-sync-test)
+
+    add_executable(cplay-package-test ../tests/package.cpp utils/showpackage.cpp utils/pathutils.cpp
+        utils/textencoding.cpp utils/nodemediafiles.cpp)
+    set_target_properties(cplay-package-test PROPERTIES
+        WIN32_EXECUTABLE FALSE AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+    target_include_directories(cplay-package-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(cplay-package-test PRIVATE Qt6::Core)
+    add_test(NAME cplay-package-test COMMAND cplay-package-test)
+    set_tests_properties(cplay-package-test PROPERTIES ENVIRONMENT_MODIFICATION
+        "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
     add_executable(cplay-isf-test ../tests/isfshader.cpp utils/isfshader.cpp utils/isfshader.h)
     set_target_properties(cplay-isf-test PROPERTIES

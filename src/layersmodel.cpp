@@ -19,6 +19,7 @@
 #include "utils/listtext.h"
 #include "utils/fisheyecrop.h"
 #include "utils/pathutils.h"
+#include "utils/showpackage.h"
 #include "utils/textencoding.h"
 #include "utils/texturesubdivision.h"
 #include "utils/utf8path.h"
@@ -997,7 +998,7 @@ int LayersModel::addLayer(QString title, int type, QString filepath, int stereoM
             // Read JSON content and store it for sync to nodes
             QFile f(filepath);
             if (f.open(QIODevice::ReadOnly | QIODevice::Text)) {
-                const std::string jsonContent = TextEncoding::toUtf8(f.readAll()).toStdString();
+                const std::string jsonContent = ShowPackage::compositionForPlayback(TextEncoding::toUtf8(f.readAll()), filepath).toStdString();
                 f.close();
                 static_cast<MultiVideoLayer*>(newLayer)->setCompositionJson(jsonContent);
             }
@@ -2211,6 +2212,12 @@ int LayersModel::decodeLayerFromJSON(const QJsonObject &o, const QStringList &fo
             QString path = o.value(QStringLiteral("path")).toString();
             if (type == BaseLayer::IMAGE
                 || type == BaseLayer::VIDEO
+#ifdef MULTI_VIDEO_LAYER
+                || type == BaseLayer::MULTIVIDEO
+#endif
+#ifdef DIRECTSHOW_SUPPORT
+                || (type == BaseLayer::DIRECTSHOW && !path.contains(QChar(u'|')) && !o.contains(QStringLiteral("directShowPreset")))
+#endif
 #ifdef  PDF_SUPPORT
                 || type == BaseLayer::PDF
 #endif //  PDF_SUPPORT
@@ -2890,6 +2897,9 @@ QJsonObject LayersModel::encodeLayerToJSON(const std::shared_ptr<BaseLayer> &lay
 
     if (layer->type() == BaseLayer::IMAGE
         || layer->type() == BaseLayer::VIDEO
+#ifdef MULTI_VIDEO_LAYER
+        || layer->type() == BaseLayer::MULTIVIDEO
+#endif
 #ifdef  PDF_SUPPORT
         || layer->type() == BaseLayer::PDF
 #endif //  PDF_SUPPORT

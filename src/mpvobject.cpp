@@ -40,6 +40,7 @@
 #include "utils/mediasizeprobe.h"
 #include "utils/nodemediafolder.h"
 #include "utils/pathutils.h"
+#include "utils/showpackage.h"
 #include "utils/textencoding.h"
 #include <algorithm>
 #include <cmath>
@@ -1746,7 +1747,7 @@ void MpvObject::loadMultiVideo(const QString &jsonPath, bool updateLastPlayedFil
                                         path.toStdString()));
         return;
     }
-    const std::string jsonContent = TextEncoding::toUtf8(f.readAll()).toStdString();
+    const std::string jsonContent = ShowPackage::compositionForPlayback(TextEncoding::toUtf8(f.readAll()), path).toStdString();
     f.close();
 
     // Parse to find master.file and optional parameters for the master preview playback
@@ -2737,7 +2738,9 @@ bool MpvObject::loadJSONPlayList(const QString &fileToLoad, bool updateLastPlaye
         }
 
         if (o.contains(QStringLiteral("list_audio_file"))) {
-            filePtr->setListAudioFile(o.value(QStringLiteral("list_audio_file")).toString());
+            const auto audio = o.value(QStringLiteral("list_audio_file")).toString();
+            const auto found = checkAndCorrectPath(audio, fileSearchPaths);
+            filePtr->setListAudioFile(found.isEmpty() ? audio : found);
             filePtr->setUseListAudioFile(true);
         }
 

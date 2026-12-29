@@ -18,7 +18,6 @@
 #include <QSet>
 
 /*static*/ const QString NodeMediaFolder::kDefaultFolder = QStringLiteral("default");
-/*static*/ const QString NodeMediaFolder::kFolderSuffix = QStringLiteral("_NODES");
 
 namespace {
 QString localPath(const QString& file) {
@@ -33,32 +32,6 @@ std::string nodeEntryLog(const NodeMediaEntry& e) {
     return std::format("video + audio ({} file(s))", e.audio.size());
 }
 } // namespace
-
-/*static*/
-bool NodeMediaFolder::isAudioFile(const QString& filePath) {
-    static const QSet<QString> audioExtensions = {
-        QStringLiteral("wav"), QStringLiteral("w64"), QStringLiteral("mp3"), QStringLiteral("flac"),
-        QStringLiteral("aac"), QStringLiteral("ac3"), QStringLiteral("eac3"), QStringLiteral("dts"),
-        QStringLiteral("thd"), QStringLiteral("ogg"), QStringLiteral("oga"), QStringLiteral("opus"),
-        QStringLiteral("m4a"), QStringLiteral("wma"), QStringLiteral("aif"), QStringLiteral("aiff"),
-        QStringLiteral("caf"), QStringLiteral("mka"), QStringLiteral("mp2"), QStringLiteral("ape"),
-        QStringLiteral("wv")
-    };
-    return audioExtensions.contains(QFileInfo(filePath).suffix().toLower());
-}
-
-/*static*/
-QString NodeMediaFolder::folderFor(const QString& mediaFile) {
-    const QString path = localPath(mediaFile);
-    if (path.isEmpty() || path.contains(QStringLiteral("://")))
-        return {};
-
-    const QFileInfo info(path);
-    const QString folder = info.absoluteDir().filePath(info.completeBaseName() + kFolderSuffix);
-    if (!QFileInfo(folder).isDir())
-        return {};
-    return QDir::cleanPath(folder);
-}
 
 /*static*/
 std::string NodeMediaFolder::buildMapJson(const QString& mediaFile) {
@@ -139,9 +112,7 @@ std::string NodeMediaFolder::buildMapJson(const QString& mediaFile) {
 
 /*static*/
 void NodeMediaFolder::filesForNodes(const QString& mediaFile, std::string& file, std::string& map) {
-    const QFileInfo mediaFileInfo(mediaFile);
-    QString nodeSeparateMediaFile = mediaFile;
-    nodeSeparateMediaFile.replace(mediaFileInfo.fileName(), mediaFileInfo.baseName() + QStringLiteral("_NODE.") + mediaFileInfo.completeSuffix());
+    const QString nodeSeparateMediaFile = replacementFor(mediaFile);
     file = (QFileInfo::exists(nodeSeparateMediaFile) ? nodeSeparateMediaFile : mediaFile).toStdString();
     map = buildMapJson(mediaFile);
 }

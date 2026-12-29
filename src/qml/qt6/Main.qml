@@ -50,6 +50,7 @@ Kirigami.ApplicationWindow {
     readonly property alias saveFileWindow: saveAsCPlayFileWindow
     readonly property alias pdfImport: pdfImportDialog
     readonly property alias preShowCheck: preShowCheckWindow
+    readonly property alias showPackage: packageDialog
     readonly property alias layerGrid: layerViewGridParams
     readonly property alias playlistItemWindow: viewPlaylistItemWindow
     readonly property alias floatingLayer: floatingLayerViewItem
@@ -1408,6 +1409,11 @@ Kirigami.ApplicationWindow {
         id: slidesVisView
 
     }
+    ShowPackageDialog {
+        id: packageDialog
+        hostWindow: window
+    }
+
     PreShowCheckWindow {
         id: preShowCheckWindow
         hostWindow: window

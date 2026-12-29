@@ -1266,7 +1266,7 @@ QJsonDocument PlayListModel::asJSONPlaylistDocument(const QStringList &pathsToCo
             item_data.insert(QStringLiteral("list_grid_mode"), QJsonValue(m_playList[i]->listGridMode()));
 
         if (m_playList[i]->useListAudioFile() && !m_playList[i]->listAudioFile().isEmpty())
-            item_data.insert(QStringLiteral("list_audio_file"), QJsonValue(m_playList[i]->listAudioFile()));
+            item_data.insert(QStringLiteral("list_audio_file"), makePathRelativeTo(m_playList[i]->listAudioFile(), pathsToConsider));
 
         playlistArray.push_back(QJsonValue(item_data));
     }

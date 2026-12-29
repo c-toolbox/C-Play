@@ -35,6 +35,19 @@ You can save a media bundle, based on the content specified above, to make C-Pla
  Also, multiple cplayfiles can be ordered in a playlist, through this guide:
  - [CPlaylist](/media/cplaylist)
 
+## Collect and Package Show
+
+*Added in 2.5.0 Beta 21.*
+
+1. Save your changes. Choose **File → Collect and Package Show…**. The list starts with the saved presentation, playlist and C-Play file you have open.
+2. Remove documents you do not need, or choose **Add document…** to include another presentation, playlist, C-Play file or MultiVideo composition. Include the playlist if Control layers select items by number.
+3. Choose **Choose destination…**. C-Play creates a new folder named after the first document, for example `Ocean - Package`. If that folder exists, choose another location. A missing local file stops the export. Cancelling leaves the originals untouched.
+4. Move the entire folder, including `Media`. Open the copied documents and run the [pre-show check](/media/cplaypres#pre-show-check). On a cluster, make the package available at the same path on the master and nodes.
+
+The copies use relative paths. C-Play follows playlist entries, separate audio and overlays, slide thumbnails, file-based layers including shaders, and [node media](/media/node-media-folders). MultiVideo templates containing `{nodeId}` expand into explicit paths for the configured nodes. The master must have the actual media for every node. Replace any placeholders before exporting.
+
+The package uses saved references. Include any extra audio tracks explicitly in your documents. Check live inputs, web pages, fonts, commands, cue lists and machine settings separately at the venue. Review any connection details in the copied documents before sharing them.
+
 ## Presentations and layers
 
 - [Render order and layers](/media/render-order) shows how the background, master layers, main video, slides and foreground fit together.

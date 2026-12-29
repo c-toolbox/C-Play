@@ -253,6 +253,11 @@ Menu {
         onTriggered: root.hostWindow.slidesPanel.savePresentationAs(null)
     }
     MenuItem {
+        text: qsTr("Collect and Package Show...")
+        icon.name: "package-x-generic"
+        onTriggered: root.hostWindow.showPackage.open()
+    }
+    MenuItem {
         visible: CPlay.hasPdf
         height: visible ? implicitHeight : 0
         text: qsTr("Import PDF as Slides...")

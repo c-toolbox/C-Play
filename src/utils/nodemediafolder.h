@@ -47,6 +47,7 @@ public:
 
     // Master: the per-node folder of mediaFile (<dir>/<base name>_NODES), or "" when it does not exist.
     static QString folderFor(const QString& mediaFile);
+    static QString replacementFor(const QString& mediaFile);
 
     // Master: scans the per-node folder of mediaFile and returns the map to send to the nodes:
     //   { "folder": "...", "nodes": { "<nodeId>": { "video": "...", "audio": [ "...", ... ] } } }
