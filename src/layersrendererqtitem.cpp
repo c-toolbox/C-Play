@@ -3283,8 +3283,10 @@ void LayersRendererQtOpenGLObject::renderLayer(const BaseLayer* layer, int eyeMo
         (lensProjection() ? m_sv->fisheyeMaskLocs : m_sv->meshMaskLocs).apply(QtUniformSetter{prg}, anim, aspect, fx);
         prg->setUniformValue(flipYLoc, layer->renderFlipY());
 
-        if (layer->circularPlaneActive()) {
+        // A paused sublayer can have a new placement without a new video frame.
+        if (fxSource || layer->circularPlaneActive())
             const_cast<BaseLayer*>(layer)->updatePlane();
+        if (layer->circularPlaneActive()) {
             const auto mapping = layer->circularMapping();
             const auto copies = cplay::circular::copies(layer->circularPlaneModel(), layer->planeActualSize(), mapping.widthCm);
             QMatrix4x4 tilt;

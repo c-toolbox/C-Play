@@ -8,7 +8,7 @@ set(CPLAY_VERSION_MAJOR 2)
 set(CPLAY_VERSION_MINOR 5)
 set(CPLAY_VERSION_PATCH 0)
 set(CPLAY_VERSION_PR_NAME "Beta")
-set(CPLAY_VERSION_PR_VERS 22)
+set(CPLAY_VERSION_PR_VERS 23)
 
 qt_add_executable(${TARGET_NAME})
 set_compile_options(${TARGET_NAME})
@@ -113,6 +113,10 @@ set(SOURCE_FILES
     layers/multivideolayer.h
     layerqtitem.cpp
     layerqtitem.h
+    layerarranger.cpp
+    layerarranger.h
+    utils/layerarrangement.cpp
+    utils/layerarrangement.h
     shaderlibrarymodel.cpp
     shaderlibrarymodel.h
     shaderpreview.cpp
@@ -597,6 +601,8 @@ set(QML_SRC_FILES
     qml/qt6/VisibilitySlider.qml
     qml/qt6/VisibilityToggle.qml
     qml/qt6/Layers.qml
+    qml/qt6/ArrangeLayersDialog.qml
+    qml/qt6/ArrangementPreview.qml
     qml/qt6/LayersAddNew.qml
     qml/qt6/LayersItemCompact.qml
     qml/qt6/LayerView.qml
@@ -1080,6 +1086,12 @@ if(BUILD_TESTING)
     target_link_libraries(cplay-isf-test PRIVATE nlohmann_json::nlohmann_json)
     # Also reads the shaders that are installed with C-Play.
     add_test(NAME cplay-isf-test COMMAND cplay-isf-test "${PROJECT_SOURCE_DIR}/data/shaders")
+
+    add_executable(cplay-arrangement-test ../tests/layerarrangement.cpp utils/layerarrangement.cpp utils/layerarrangement.h)
+    set_target_properties(cplay-arrangement-test PROPERTIES
+        WIN32_EXECUTABLE FALSE AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+    target_include_directories(cplay-arrangement-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    add_test(NAME cplay-arrangement-test COMMAND cplay-arrangement-test)
 
     add_executable(cplay-sound-test ../tests/soundfeatures.cpp audio/soundfeatures.cpp audio/soundfeatures.h)
     set_target_properties(cplay-sound-test PROPERTIES

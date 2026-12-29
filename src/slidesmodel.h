@@ -247,6 +247,12 @@ public:
     void recordPlacementEdit(const std::shared_ptr<BaseLayer> &layer, int subLayer, const char *what);
     // Records a finished edit: before is the placement it started from.
     void recordPlacementEdited(const std::shared_ptr<BaseLayer> &layer, int subLayer, const BaseLayer::Placement &before);
+    struct PlacementEdit {
+        std::weak_ptr<BaseLayer> layer;
+        int subLayer;
+        BaseLayer::Placement before;
+    };
+    void recordArrangement(const QList<PlacementEdit> &edits);
     // Call before the layers of the selected slide are reordered.
     Q_INVOKABLE void recordLayerOrder();
     // Undoes the latest of these edits and returns what was undone, to show to the user. Empty

@@ -52,6 +52,7 @@ When the presentation has unsaved changes, C-Play asks whether to save them befo
 * Slides or layers were removed, or a layer was moved to another slide.
 * A layer was moved, resized, rotated or cropped, or got another grid mode. It does not matter whether this was done in the Inspect view, in the grid parameters, by dragging in the 3D view, or from the [Layer view](/remote-control/web-views) or the HTTP server.
 * The layers of a slide were reordered.
+* Several layers or duplicates were [arranged together](/media/layer-operations#automatic-layer-arrangement). One undo restores all their placements.
 * Something was changed in the presentation timeline.
 
 One drag is one step, and so are changes to the same value within a second of each other. The main video is not a layer, so moving it is not undone. Neither are changes of visibility, volume or other layer settings. The steps are forgotten when another presentation is opened. Change the shortcut in the shortcut editor, as for other actions.
@@ -105,6 +106,7 @@ The layers panel toolbar (first and second row):
 | ![](/assets/icons/layer-bottom.svg) | Move selected layer to bottom |
 | ![](/assets/icons/trash-empty-crimson.svg) | Clear all layers |
 | ![](/assets/icons/configure.svg) | Configure grid parameters |
+| **Arrange…** | [Arrange marked layers or duplicates](/media/layer-operations#automatic-layer-arrangement) in an arc, circle, grid or focus layout |
 | ![](/assets/icons/layer-new.svg) | Add a new layer |
 | ![](/assets/icons/layer-delete.svg) | Remove selected layer |
 | ![](/assets/icons/layer-raise.svg) | Move selected layer up |

@@ -126,6 +126,11 @@ ItemDelegate {
 
     Menu {
         id: copyLayerMenu
+        MenuItem {
+            text: qsTr("Arrange Layers…")
+            enabled: CPlay.slides.selected.layersEnabled
+            onTriggered: root.panel.arrangeRows(root.panel.isMarked(root.index) ? root.panel.markedIndices : [root.index])
+        }
         MenuItem { 
             action: root.panel.hostWindow.playerActions.layerCopyAction
             visible: root.panel.hostWindow.playerActions.layerCopyAction.enabled

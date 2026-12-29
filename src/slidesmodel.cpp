@@ -24,6 +24,7 @@
 #include "utils/rowmove.h"
 #include "utils/pathutils.h"
 #include "utils/textencoding.h"
+#include "utils/texturesubdivision.h"
 #ifdef CAPTURE_SUPPORT
 #include <chrono>
 #include <thread>
@@ -1464,9 +1465,8 @@ void SlidesModel::clearUndo() {
 struct SlidesModel::LayerEditStep {
     // A placement edit: the layer, its sublayer (1 is the first, 0 is the layer itself), the
     // placement before the edit, which property was edited and when it last was.
-    std::weak_ptr<BaseLayer> layer;
-    int subLayer = 0;
-    BaseLayer::Placement before;
+    QList<PlacementEdit> placements;
+    bool arrangement = false;
     QByteArray what;
     QElapsedTimer lastEdit;
     // Reordered layers: the slide and its layers in the order before.
@@ -1481,11 +1481,11 @@ bool sameLayer(const std::weak_ptr<BaseLayer> &a, const std::weak_ptr<BaseLayer>
 }
 
 // The layer itself for 0, or its sublayer (1 is the first). Null when there is no such sublayer.
-BaseLayer *layerOrSubLayer(const std::shared_ptr<BaseLayer> &layer, int subLayer) {
+std::shared_ptr<BaseLayer> layerOrSubLayer(const std::shared_ptr<BaseLayer> &layer, int subLayer) {
     if (!layer || subLayer <= 0)
-        return layer.get();
+        return layer;
     const auto &subLayers = layer->getSubLayers();
-    return subLayer <= static_cast<int>(subLayers.size()) ? subLayers[subLayer - 1].get() : nullptr;
+    return subLayer <= static_cast<int>(subLayers.size()) ? subLayers[subLayer - 1] : nullptr;
 }
 }
 
@@ -1497,12 +1497,13 @@ void SlidesModel::pushLayerEditStep(const std::shared_ptr<LayerEditStep> &step) 
 }
 
 void SlidesModel::recordPlacementEdit(const std::shared_ptr<BaseLayer> &layer, int subLayer, const char *what) {
-    const BaseLayer *target = layerOrSubLayer(layer, subLayer);
+    const auto target = layerOrSubLayer(layer, subLayer);
     if (!target)
         return;
     if (!m_layerEditUndo.isEmpty()) {
         LayerEditStep &last = *m_layerEditUndo.last();
-        if (!last.slide && last.subLayer == subLayer && sameLayer(last.layer, layer)
+        if (!last.arrangement && !last.placements.isEmpty() && last.placements.first().subLayer == subLayer
+            && sameLayer(last.placements.first().layer, layer)
             && last.lastEdit.elapsed() < (last.what == what ? kSameEditMs : kSameClickMs)) {
             last.what = what;
             last.lastEdit.start();
@@ -1510,24 +1511,30 @@ void SlidesModel::recordPlacementEdit(const std::shared_ptr<BaseLayer> &layer, i
         }
     }
     auto step = std::make_shared<LayerEditStep>();
-    step->layer = layer;
-    step->subLayer = subLayer;
-    step->before = target->placement();
+    step->placements.append(PlacementEdit{layer, subLayer, target->placement()});
     step->what = what;
     step->lastEdit.start();
     pushLayerEditStep(step);
 }
 
 void SlidesModel::recordPlacementEdited(const std::shared_ptr<BaseLayer> &layer, int subLayer, const BaseLayer::Placement &before) {
-    const BaseLayer *target = layerOrSubLayer(layer, subLayer);
+    const auto target = layerOrSubLayer(layer, subLayer);
     if (!target || target->placement() == before)
         return;
     auto step = std::make_shared<LayerEditStep>();
-    step->layer = layer;
-    step->subLayer = subLayer;
-    step->before = before;
+    step->placements.append(PlacementEdit{layer, subLayer, before});
     step->lastEdit.start();
     pushLayerEditStep(step);
+}
+
+void SlidesModel::recordArrangement(const QList<PlacementEdit> &edits) {
+    if (edits.isEmpty())
+        return;
+    auto step = std::make_shared<LayerEditStep>();
+    step->arrangement = true;
+    step->placements = edits;
+    pushLayerEditStep(step);
+    setNeedSync();
 }
 
 void SlidesModel::recordLayerOrder() {
@@ -1552,40 +1559,51 @@ QString SlidesModel::undoLayerEdit() {
         return tr("Undid the reordering of the layers in %1").arg(step->slide->getLayersName());
     }
 
-    const std::shared_ptr<BaseLayer> layer = step->layer.lock();
-    BaseLayer *target = layerOrSubLayer(layer, step->subLayer);
-    if (!target || target->placement() == step->before)
+    if (step->placements.isEmpty())
         return QString();
-    // The slide the layer belongs to; none when it was removed.
-    const auto ownsLayer = [&layer](const LayersModel *slide) {
-        const Layers layers = slide ? slide->getLayers() : Layers();
-        return std::any_of(layers.cbegin(), layers.cend(), [&layer](const auto &l) { return l.first == layer; });
+    // Resolve ownership once for the whole edit. Layers may have moved slides since.
+    QHash<BaseLayer *, LayersModel *> owners;
+    const auto collect = [&owners](LayersModel *slide) {
+        const Layers layers = slide->getLayers();
+        for (const auto &entry : layers)
+            owners.insert(entry.first.get(), slide);
     };
-    LayersModel *owner = ownsLayer(masterSlide()) ? masterSlide() : nullptr;
+    collect(masterSlide());
     const QList<QSharedPointer<LayersModel>> slides = snapshotSlides();
-    for (int i = 0; !owner && i < slides.size(); ++i) {
-        if (ownsLayer(slides[i].get()))
-            owner = slides[i].get();
+    for (const auto &slide : slides)
+        collect(slide.get());
+    QString message;
+    for (const PlacementEdit &edit : step->placements) {
+        const auto layer = edit.layer.lock();
+        LayersModel *owner = owners.value(layer.get());
+        if (!layer || !owner)
+            continue;
+        if (step->arrangement && edit.subLayer > 0 && layer->textureDivisionMode() != TextureSubdivision::Duplicate)
+            continue;
+        const auto target = layerOrSubLayer(layer, edit.subLayer);
+        if (!target || target->placement() == edit.before)
+            continue;
+        target->setPlacement(edit.before);
+        layer->applyTextureDivisionMerge();
+        owner->setLayersNeedsSave(true);
+        owner->updateLayerRow(layer.get());
+        if (LayersModel *selected = selectedSlide(); selected && selected != owner)
+            selected->updateLayerRow(layer.get());
+        message = step->arrangement ? tr("Undid the layer arrangement")
+            : tr("Undid the change of position or size of %1 in %2")
+                .arg(QString::fromStdString(layer->title()), owner->getLayersName());
     }
-    if (!owner)
-        return QString();
-
-    target->setPlacement(step->before);
-    layer->applyTextureDivisionMerge();
-    owner->setLayersNeedsSave(true);
-    // The layer may also be listed in slides it stays visible in.
-    owner->updateLayerRow(layer.get());
-    if (LayersModel *selected = selectedSlide(); selected && selected != owner)
-        selected->updateLayerRow(layer.get());
-    setNeedSync();
-    return tr("Undid the change of position or size of %1 in %2")
-        .arg(QString::fromStdString(layer->title()), owner->getLayersName());
+    if (!message.isEmpty())
+        setNeedSync();
+    return message;
 }
 
 void SlidesModel::followLayerInUndo(const std::weak_ptr<BaseLayer> &from, const std::shared_ptr<BaseLayer> &to) {
     for (const auto &step : std::as_const(m_layerEditUndo)) {
-        if (sameLayer(step->layer, from) && !step->slide)
-            step->layer = to;
+        for (PlacementEdit &edit : step->placements) {
+            if (sameLayer(edit.layer, from))
+                edit.layer = to;
+        }
         for (auto &layer : step->order) {
             if (sameLayer(layer, from))
                 layer = to;

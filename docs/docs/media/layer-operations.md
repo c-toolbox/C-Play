@@ -13,6 +13,25 @@ After you have added a new layer, you can specify its parameters in more detail 
 
 ![Inspect view Video](/assets/ui/layers_view_video.png) &nbsp;&nbsp;&nbsp; ![Inspect view Grid Parameters](/assets/ui/layer_view_grid_parameters.png)
 
+### Automatic layer arrangement
+
+In **Layers**, Ctrl-click individual rows or Shift-click a range, then click **Arrange…** beside the slide volume. You can also right-click a marked row and choose **Arrange Layers…**. Selecting one [Duplicate Mode](/playback/presentation#duplicate-mode) layer includes all its copies. Each copy keeps its name and visibility.
+
+| Layout | Placement |
+|---|---|
+| Horizontal arc | Fits the planes within the span around the centre azimuth. |
+| Full circle | Starts at the first azimuth and leaves a gap between the last and first planes too. |
+| Grid | Fills the chosen number of columns from left to right, starting with the top row. |
+| Focus | Centres the chosen layer and gives it 175% of the common height or width. |
+
+Set the minimum angular gap, elevation and distance in cm. **Equal height** and **Equal width** both preserve source proportions, including the region of interest and stereo packing. C-Play estimates the aspect ratio when the source has no frame yet. If that estimate differs from the actual source, run **Arrange…** again after it loads. **Reverse layer order** changes the placement order and leaves the layer stack intact.
+
+The **Panorama** and **Dome** previews show numbered plane outlines and a list of the proposed angles and sizes. The live output stays unchanged until **Apply**. The dialog skips locked layers, references, nonvisual layers, shader effects, ImPres and Division Mode. It reports how many selected items will switch to flat Plane mapping.
+
+**Apply** sets ordinary plane parameters, with roll and horizontal and vertical offsets set to zero. Save the presentation to keep them. **Cancel** or **Esc** discards the preview. **Ctrl + Z** restores the whole arrangement in one step.
+
+To reuse the settings, enter a name and choose **Save preset**. Load a preset from the list to fit another selection. Presets are stored locally and remember the focus layer by position in the selection. Use **Update preset** to replace the named settings or **Delete** to remove them.
+
 ### Source file
 
 For layers that load a file from disk (Image, Video, Audio, PDF and Multi-video), the top left corner of the Inspect view shows the file's path. The folder button next to it opens the file explorer with the file selected. Right-click the path to copy it.

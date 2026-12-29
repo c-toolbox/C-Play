@@ -2270,9 +2270,13 @@ void BaseLayer::setPlacement(const Placement &p) {
         planeData.circularModeInitialized = p.circularModeInitialized;
         planeData.centreDegrees = p.centreDegrees;
         planeData.widthDegrees = p.widthDegrees;
+        planeData.specifiedSize = p.size;
+        planeData.aspectRatioConsideration = p.aspectRatioConsideration;
         renderData.gridMode = p.gridMode;
     }
-    setPlaneSize(p.size, p.aspectRatioConsideration); // also requests the sync
+    // Apply and Undo run on the GUI thread. setPlaneSize() can build an OpenGL
+    // mesh for a duplicate here, so leave that to the renderer instead.
+    setNeedSync();
 }
 
 bool BaseLayer::fisheyeCropActive() const {
@@ -2678,15 +2682,28 @@ std::optional<glm::vec2> BaseLayer::computedPlaneSizeForTexture(int textureWidth
         || (planeData.specifiedSize.y <= 0 && (!circular || planeData.aspectRatioConsideration != 2)))
         return std::nullopt;
 
+    glm::vec2 calculatedPlaneSize = planeData.specifiedSize;
+    if (circular) calculatedPlaneSize.x = float(circularMapping().widthCm * planeWidthDegrees() / 360.0);
+
+    if (planeData.aspectRatioConsideration == 1)
+        calculatedPlaneSize.x = calculatedPlaneSize.y * planeSizeRatio(textureWidth, textureHeight, sm, true);
+    else if (planeData.aspectRatioConsideration == 2)
+        calculatedPlaneSize.y = calculatedPlaneSize.x * planeSizeRatio(textureWidth, textureHeight, sm, false);
+    return calculatedPlaneSize;
+}
+
+float BaseLayer::planeSourceAspect() const {
+    const int w = width(), h = height();
+    return w > 0 && h > 0 ? planeSizeRatio(w, h, renderStereoMode(), true) : 0.f;
+}
+
+float BaseLayer::planeSizeRatio(int textureWidth, int textureHeight, int sm, bool fromHeight) const {
     float width = float(textureWidth);
     float height = float(textureHeight);
     if (renderData.roiEnabled) {
         width *= renderData.roi.z;
         height *= renderData.roi.w;
     }
-
-    glm::vec2 calculatedPlaneSize = planeData.specifiedSize;
-    if (circular) calculatedPlaneSize.x = float(circularMapping().widthCm * planeWidthDegrees() / 360.0);
 
     float ratioMultiplier = 1.0f;
     if (sm == 1) { // Side-by-side
@@ -2705,23 +2722,8 @@ std::optional<glm::vec2> BaseLayer::computedPlaneSizeForTexture(int textureWidth
         ratioMultiplier = 2.0f;
     }
 
-    if (planeData.aspectRatioConsideration == 1) { // Calculate width from specified height
-        float ratio = width / height;
-        if (sm == 3)
-            ratio = height / width;
-        calculatedPlaneSize.x = planeData.specifiedSize.y * ratio * ratioMultiplier;
-    } else if (planeData.aspectRatioConsideration == 2) { // Calculate height from video
-        float ratio = height / width;
-
-        if (sm == 3) { // Top-bottom-flip
-            ratio = width / height;
-        }
-        ratio *= ratioMultiplier;
-
-        calculatedPlaneSize.y = ratio * calculatedPlaneSize.x;
-    }
-
-    return calculatedPlaneSize;
+    const bool useWidthOverHeight = fromHeight != (sm == 3);
+    return (useWidthOverHeight ? width / height : height / width) * ratioMultiplier;
 }
 
 void BaseLayer::releaseGraphics() {

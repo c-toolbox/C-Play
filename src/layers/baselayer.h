@@ -679,6 +679,8 @@ public:
     void updatePlane();
     // The plane size updatePlane() creates, in cm; empty without texture or size.
     std::optional<glm::vec2> computedPlaneSize() const;
+    // Width per cm of plane height, including ROI and stereo packing. Zero without a frame.
+    float planeSourceAspect() const;
 
     // Timeline animation applied on top of the saved parameters (render only).
     cplay::anim::LayerAnimState animState() const;
@@ -812,6 +814,7 @@ protected:
     void releaseTextureFence();
 
     std::optional<glm::vec2> computedPlaneSizeForTexture(int width, int height, int stereo) const;
+    float planeSizeRatio(int width, int height, int stereo, bool fromHeight) const;
     // Resolved from the local preset; never serialized to the nodes.
     void setMasterPlaceholder(bool enabled);
     bool masterPlaceholderEnabled() const;

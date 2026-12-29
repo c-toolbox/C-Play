@@ -67,6 +67,7 @@ Rectangle {
             .arg(dragLayerActionName(PresentationSettings.altDragLayerAction))
             .arg(dragLayerActionName(PresentationSettings.shiftDragLayerAction)),
         qsTr("Right-click or use Ctrl+C to copy a layer, and Ctrl+V to paste a copy."),
+        qsTr("Ctrl-click or Shift-click layers and choose Arrange to fit them in an arc, circle, grid or focus layout."),
         qsTr("You can drag-and-drop files directly from the file explorer.")
     ]
     property var tipOrder: []
@@ -514,6 +515,15 @@ Rectangle {
         target: layersViewItem.model
     }
 
+    function arrangeRows(rows) {
+        arrangeDialog.showFor(rows);
+    }
+
+    ArrangeLayersDialog {
+        id: arrangeDialog
+        hostWindow: layersRoot.hostWindow
+    }
+
     Menu {
         id: pasteLayerMenu
 
@@ -950,6 +960,14 @@ Rectangle {
                 ToolTip.visible: hovered
 
                 onClicked: CPlay.slides.selected.fadeSlideVolume(true)
+            }
+            Button {
+                text: qsTr("Arrange…")
+                Layout.preferredHeight: 25
+                enabled: CPlay.slides.selected.layersEnabled && layersRoot.targetRows.length > 0
+                onClicked: layersRoot.arrangeRows(layersRoot.targetRows)
+                ToolTip.text: qsTr("Arrange layers marked with Ctrl or Shift, or all copies of a Duplicate Mode layer")
+                ToolTip.visible: hovered
             }
         }
     }
