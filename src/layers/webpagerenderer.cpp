@@ -27,6 +27,7 @@
 #include <QQuickWindow>
 #include <QThread>
 #include <QTimer>
+#include <rhi/qrhi.h>
 #include <QtGui/private/qwindow_p.h>
 #include <QtGui/qopenglcontext_platform.h>
 
@@ -396,6 +397,28 @@ double WebPageBridge::currentPageStart() const {
     return m_renderer->pageStart();
 }
 
+// Making these takes about 0.1 s, so all pages use the same ones.
+struct WebPageRenderer::Shared {
+    // Wraps the native context that context shares with (nodes); not owned natively.
+    std::unique_ptr<QOpenGLContext> adoptedShare;
+    std::unique_ptr<QOffscreenSurface> surface;
+    std::unique_ptr<QOpenGLContext> context;
+    std::unique_ptr<QRhi> rhi;
+    std::unique_ptr<QQmlEngine> engine;
+    // glCopyImageSubData (OpenGL 4.3), resolved from context.
+    void *copyImageSubData = nullptr;
+
+    ~Shared() {
+        engine.reset();
+        if (rhi && context->makeCurrent(surface.get())) {
+            rhi.reset();
+            context->doneCurrent();
+        }
+    }
+};
+
+std::shared_ptr<WebPageRenderer::Shared> WebPageRenderer::s_shared;
+
 WebPageRenderer::WebPageRenderer(std::shared_ptr<WebFrameExchange> exchange, QSize pixelSize, int maxFps, QObject *parent)
     : QObject(parent)
     , m_exchange(std::move(exchange))
@@ -464,6 +487,81 @@ QOpenGLContext *adoptNativeContext(const WebNativeGLContext &native) {
 }
 } // namespace
 
+std::shared_ptr<WebPageRenderer::Shared> WebPageRenderer::shared(const WebNativeGLContext &shareWith) {
+    // Leaves the context current. After the context was lost, a new one is made.
+    if (s_shared && !s_shared->rhi->isDeviceLost() && s_shared->context->makeCurrent(s_shared->surface.get()))
+        return s_shared;
+    s_shared.reset();
+
+    auto made = std::make_shared<Shared>();
+    QOpenGLContext *share = QOpenGLContext::globalShareContext();
+    if (shareWith.valid()) {
+        // A node: the layer copies the frames with the GLFW context, so share with that.
+        made->adoptedShare.reset(adoptNativeContext(shareWith));
+        if (!made->adoptedShare) {
+            sgct::Log::Error("WebLayer: could not use the node's OpenGL context to share the web page with.");
+            return nullptr;
+        }
+        share = made->adoptedShare.get();
+    }
+    if (!share) {
+        sgct::Log::Error("WebLayer: no OpenGL context to share the web page with.");
+        return nullptr;
+    }
+    made->context = std::make_unique<QOpenGLContext>();
+    made->context->setShareContext(share);
+    made->context->setFormat(share->format());
+    if (!made->context->create()) {
+        sgct::Log::Error("WebLayer: could not create the OpenGL context of the web renderer.");
+        return nullptr;
+    }
+    made->surface = std::make_unique<QOffscreenSurface>();
+    made->surface->setFormat(made->context->format());
+    made->surface->create();
+    if (!made->surface->isValid() || !made->context->makeCurrent(made->surface.get())) {
+        sgct::Log::Error("WebLayer: could not make the web renderer's OpenGL context current.");
+        return nullptr;
+    }
+    made->copyImageSubData = reinterpret_cast<void *>(made->context->getProcAddress("glCopyImageSubData"));
+    if (!made->copyImageSubData) {
+        sgct::Log::Error("WebLayer: glCopyImageSubData (OpenGL 4.3) is not available.");
+        return nullptr;
+    }
+    QRhiGles2InitParams params;
+    params.format = made->context->format();
+    params.fallbackSurface = made->surface.get();
+    QRhiGles2NativeHandles handles;
+    handles.context = made->context.get();
+    made->rhi.reset(QRhi::create(QRhi::OpenGLES2, &params, {}, &handles));
+    if (!made->rhi) {
+        sgct::Log::Error("WebLayer: Qt could not use the web renderer's OpenGL context.");
+        return nullptr;
+    }
+    made->engine = std::make_unique<QQmlEngine>();
+    s_shared = made;
+    return made;
+}
+
+void WebPageRenderer::prepare(const WebNativeGLContext &shareWith) {
+    // An empty page that is never shown, until its first picture: that one is slow as well.
+    const auto exchange = std::make_shared<WebFrameExchange>();
+    WebPageRenderer page(exchange, QSize(64, 64), 60);
+    page.setAudioMuted(true);
+    if (!page.initialize(QUrl(QStringLiteral("about:blank")), shareWith))
+        return;
+    QElapsedTimer time;
+    time.start();
+    while (time.elapsed() < 2000 && (exchange->loadState == 0 || exchange->frameCounter < 2)) {
+        exchange->lastDemandMs = WebFrameExchange::nowMs();
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+        QThread::msleep(1);
+    }
+}
+
+void WebPageRenderer::releaseShared() {
+    s_shared.reset();
+}
+
 bool WebPageRenderer::initialize(const QUrl &url, const WebNativeGLContext &shareWith) {
     if (m_initialized)
         return true;
@@ -476,45 +574,11 @@ bool WebPageRenderer::initialize(const QUrl &url, const WebNativeGLContext &shar
         return false;
     }
 
-    QOpenGLContext *share = QOpenGLContext::globalShareContext();
-    if (shareWith.valid()) {
-        // A node: the layer copies the frames with the GLFW context, so share with that.
-        m_adoptedShare = adoptNativeContext(shareWith);
-        if (!m_adoptedShare) {
-            sgct::Log::Error("WebLayer: could not use the node's OpenGL context to share the web page with.");
-            return false;
-        }
-        share = m_adoptedShare;
-    }
-    if (!share) {
-        sgct::Log::Error("WebLayer: no OpenGL context to share the web page with.");
+    m_shared = shared(shareWith);
+    if (!m_shared)
         return false;
-    }
-    m_context = new QOpenGLContext();
-    m_context->setShareContext(share);
-    m_context->setFormat(share->format());
-    if (!m_context->create()) {
-        sgct::Log::Error("WebLayer: could not create the OpenGL context of the web renderer.");
-        releaseGL();
-        return false;
-    }
-    m_surface = new QOffscreenSurface();
-    m_surface->setFormat(m_context->format());
-    m_surface->create();
-    if (!m_surface->isValid() || !m_context->makeCurrent(m_surface)) {
-        sgct::Log::Error("WebLayer: could not make the web renderer's OpenGL context current.");
-        releaseGL();
-        return false;
-    }
 
-    m_copyImageSubData = reinterpret_cast<void *>(m_context->getProcAddress("glCopyImageSubData"));
-    if (!m_copyImageSubData) {
-        sgct::Log::Error("WebLayer: glCopyImageSubData (OpenGL 4.3) is not available.");
-        releaseGL();
-        return false;
-    }
-
-    QOpenGLExtraFunctions *f = m_context->extraFunctions();
+    QOpenGLExtraFunctions *f = m_shared->context->extraFunctions();
     m_renderTexture = createTexture(f, m_pixelSize);
     {
         std::lock_guard<std::mutex> lock(m_exchange->mutex);
@@ -529,7 +593,7 @@ bool WebPageRenderer::initialize(const QUrl &url, const WebNativeGLContext &shar
     m_renderControl = new WebRenderControl();
     m_window = new QQuickWindow(m_renderControl);
     m_window->setColor(Qt::black);
-    m_window->setGraphicsDevice(QQuickGraphicsDevice::fromOpenGLContext(m_context));
+    m_window->setGraphicsDevice(QQuickGraphicsDevice::fromRhi(m_shared->rhi.get()));
     if (!m_renderControl->initialize()) {
         sgct::Log::Error("WebLayer: QQuickRenderControl could not be initialized.");
         releaseGL();
@@ -545,8 +609,7 @@ bool WebPageRenderer::initialize(const QUrl &url, const WebNativeGLContext &shar
     target.setDevicePixelRatio(dpr);
     m_window->setRenderTarget(target);
 
-    m_engine = new QQmlEngine(this);
-    QQmlComponent component(m_engine);
+    QQmlComponent component(m_shared->engine.get());
     component.setData(QByteArray(kViewQml), QUrl(QStringLiteral("qrc:/cplay/WebLayerView.qml")));
     const QString script = bridgeScript(m_isMaster, m_timingSync);
     QObject *object = component.createWithInitialProperties(
@@ -594,7 +657,7 @@ bool WebPageRenderer::initialize(const QUrl &url, const WebNativeGLContext &shar
     connect(m_reloadTimer, &QTimer::timeout, this, &WebPageRenderer::reload);
 
     m_initialized = true;
-    m_context->doneCurrent();
+    m_shared->context->doneCurrent();
 
     setUrl(url);
     sgct::Log::Info(std::format("WebLayer: rendering {} at {}x{} pixels (scale {}).", url.toString().toStdString(),
@@ -834,7 +897,7 @@ void WebPageRenderer::renderFrame() {
         return;
     m_dirty = false;
 
-    if (!m_context->makeCurrent(m_surface))
+    if (!m_shared->context->makeCurrent(m_shared->surface.get()))
         return;
 
     m_renderControl->polishItems();
@@ -843,7 +906,7 @@ void WebPageRenderer::renderFrame() {
     m_renderControl->render();
     m_renderControl->endFrame();
 
-    QOpenGLExtraFunctions *f = m_context->extraFunctions();
+    QOpenGLExtraFunctions *f = m_shared->context->extraFunctions();
 
     int write = -1;
     void *release = nullptr;
@@ -866,7 +929,7 @@ void WebPageRenderer::renderFrame() {
         }
     }
     if (write < 0) {
-        m_context->doneCurrent();
+        m_shared->context->doneCurrent();
         return;
     }
 
@@ -878,7 +941,7 @@ void WebPageRenderer::renderFrame() {
     if (stale)
         f->glDeleteSync(static_cast<GLsync>(stale));
 
-    reinterpret_cast<CopyImageSubDataFn>(m_copyImageSubData)(
+    reinterpret_cast<CopyImageSubDataFn>(m_shared->copyImageSubData)(
         m_renderTexture, GL_TEXTURE_2D, 0, 0, 0, 0,
         target, GL_TEXTURE_2D, 0, 0, 0, 0,
         m_pixelSize.width(), m_pixelSize.height(), 1);
@@ -894,7 +957,7 @@ void WebPageRenderer::renderFrame() {
         m_exchange->fresh = true;
         ++m_exchange->frameCounter;
     }
-    m_context->doneCurrent();
+    m_shared->context->doneCurrent();
 }
 
 void WebPageRenderer::markWindowVisible() {
@@ -916,7 +979,7 @@ void WebPageRenderer::releaseGL() {
         m_reloadTimer->stop();
 
     // Same order as Qt's render control examples, with the context current for the scene graph.
-    const bool current = m_context && m_surface && m_surface->isValid() && m_context->makeCurrent(m_surface);
+    const bool current = m_shared && m_shared->surface->isValid() && m_shared->context->makeCurrent(m_shared->surface.get());
 
     if (m_window) {
         QWindowPrivate *d = QWindowPrivate::get(m_window);
@@ -931,11 +994,9 @@ void WebPageRenderer::releaseGL() {
     m_view = nullptr;
     delete m_window;
     m_window = nullptr;
-    delete m_engine;
-    m_engine = nullptr;
 
     if (current) {
-        QOpenGLExtraFunctions *f = m_context->extraFunctions();
+        QOpenGLExtraFunctions *f = m_shared->context->extraFunctions();
         {
             std::lock_guard<std::mutex> lock(m_exchange->mutex);
             for (int i = 0; i < WebFrameExchange::kBuffers; ++i) {
@@ -956,20 +1017,11 @@ void WebPageRenderer::releaseGL() {
         if (m_renderTexture)
             f->glDeleteTextures(1, &m_renderTexture);
         m_renderTexture = 0;
-        m_context->doneCurrent();
+        m_shared->context->doneCurrent();
     } else {
         std::lock_guard<std::mutex> lock(m_exchange->mutex);
         m_exchange->rendererGone = true;
     }
 
-    delete m_context;
-    m_context = nullptr;
-    // Wraps a context owned by GLFW: deleting the wrapper leaves the native context alone.
-    delete m_adoptedShare;
-    m_adoptedShare = nullptr;
-    if (m_surface) {
-        m_surface->destroy();
-        delete m_surface;
-    }
-    m_surface = nullptr;
+    m_shared.reset();
 }

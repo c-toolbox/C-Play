@@ -58,6 +58,7 @@
 #include <QQuickWindow>
 #include <QSurfaceFormat>
 #include <QtWebEngineQuick/qtwebenginequickglobal.h>
+#include <layers/webpagerenderer.h>
 #endif
 #include <QFileInfo>
 #include <QImage>
@@ -389,6 +390,25 @@ static void trackNodeConnections() {
     }
     nodeRejoins.update(state);
 }
+
+#if defined(WEB_LAYER) && defined(_WIN32)
+// Nodes draw on the thread that has to start the browser of their web pages, so it is started
+// before anything is shown. Not on Linux, where a browser that finds no sandbox (as root, for
+// example) ends the program, also on nodes that never show a page. CPLAY_PREPARE_WEB=0 turns
+// it off.
+static void prepareWebPages() {
+    GLFWwindow *current = glfwGetCurrentContext();
+    if (!current || qEnvironmentVariable("CPLAY_PREPARE_WEB") == QLatin1String("0"))
+        return;
+    const auto start = std::chrono::steady_clock::now();
+    WebPageRenderer::prepare(WebPageRenderer::currentNativeContext());
+    glfwMakeContextCurrent(current);
+    // Qt asks SGCT's context for values that a core profile does not have. mpv would report that.
+    for (int i = 0; i < 16 && glGetError() != GL_NO_ERROR; ++i) {}
+    Log::Info(std::format("Prepared for web pages in {:.0f} ms", std::chrono::duration<double, std::milli>(
+        std::chrono::steady_clock::now() - start).count()));
+}
+#endif
 
 static void preSync() {
     if (Engine::instance().isServer()) {
@@ -3118,6 +3138,9 @@ int main(int argc, char *argv[]) {
         NodeShutdownCoordinator::instance();
         // Same rule; the master repeats its request while the check is open.
         PreShowCheck::instance();
+#if defined(WEB_LAYER) && defined(_WIN32)
+        prepareWebPages();
+#endif
 
         const int nodeReturnCode = runEngineLoop() ? EXIT_SUCCESS : EXIT_FAILURE;
         NodeCaptureInventory::instance().shutdown();
@@ -3126,6 +3149,9 @@ int main(int argc, char *argv[]) {
         waitForBackgroundTasks();
 
         QCoreApplication::processEvents();
+#ifdef WEB_LAYER
+        WebPageRenderer::releaseShared();
+#endif
 #ifdef NDI_SUPPORT
         NdiFinder::destroy();
 #endif

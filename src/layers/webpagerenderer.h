@@ -16,9 +16,6 @@
 #include <memory>
 
 struct WebFrameExchange;
-class QOffscreenSurface;
-class QOpenGLContext;
-class QQmlEngine;
 class QQuickItem;
 class QQuickRenderControl;
 class QQuickWindow;
@@ -69,8 +66,8 @@ struct WebNativeGLContext {
 
 // Renders a web page offscreen with Qt WebEngine (a WebEngineView in a QQuickWindow driven by a
 // QQuickRenderControl) into OpenGL textures that are handed to a WebLayer through a
-// WebFrameExchange. Lives on, and must only be used from, the GUI thread; it renders with its
-// own OpenGL context that shares objects with Qt's global share context (master), or with the
+// WebFrameExchange. Lives on, and must only be used from, the GUI thread; all pages render with
+// one OpenGL context that shares objects with Qt's global share context (master), or with the
 // given native context (nodes, where the layers render with GLFW's context).
 class WebPageRenderer : public QObject {
     Q_OBJECT
@@ -78,7 +75,7 @@ public:
     WebPageRenderer(std::shared_ptr<WebFrameExchange> exchange, QSize pixelSize, int maxFps, QObject *parent = nullptr);
     ~WebPageRenderer() override;
 
-    // Creates the OpenGL context, the textures and the web view. False when anything failed.
+    // Creates the textures and the web view. False when anything failed.
     bool initialize(const QUrl &url, const WebNativeGLContext &shareWith = {});
 
     void setUrl(const QUrl &url);
@@ -119,6 +116,12 @@ public:
     // The page has loaded or failed to load (from the view).
     Q_INVOKABLE void pageLoadEnded();
 
+    // Starts the browser and what all pages share, which takes about half a second, so that
+    // the first page does not hold up the thread. Runs the application's events meanwhile.
+    static void prepare(const WebNativeGLContext &shareWith);
+    // At the end of the program, while the GUI application still exists.
+    static void releaseShared();
+
     static bool isAvailable();
     // The native OpenGL context current on this thread (to share with), if any.
     static WebNativeGLContext currentNativeContext();
@@ -149,17 +152,17 @@ private:
     QSize m_pixelSize;
     int m_maxFps = 60;
 
-    QOpenGLContext *m_context = nullptr;
-    // Wraps the native context m_context shares with (nodes); not owned natively.
-    QOpenGLContext *m_adoptedShare = nullptr;
+    // The OpenGL context, the QML engine and more: one for all pages.
+    struct Shared;
+    static std::shared_ptr<Shared> shared(const WebNativeGLContext &shareWith);
+    static std::shared_ptr<Shared> s_shared;
+    std::shared_ptr<Shared> m_shared;
     bool m_audioMuted = false;
     bool m_inputFocus = false;
     // Timestamps of the input events (Chromium counts double clicks with them).
     QElapsedTimer m_inputClock;
-    QOffscreenSurface *m_surface = nullptr;
     QQuickRenderControl *m_renderControl = nullptr;
     QQuickWindow *m_window = nullptr;
-    QQmlEngine *m_engine = nullptr;
     QQuickItem *m_view = nullptr;
     WebPageBridge *m_bridge = nullptr;
     bool m_isMaster = true;
@@ -177,8 +180,6 @@ private:
     bool m_initialized = false;
     int m_lastLoggedLoadState = -2;
     bool m_sawLoading = false;
-    // glCopyImageSubData (OpenGL 4.3), resolved from m_context.
-    void *m_copyImageSubData = nullptr;
 };
 
 #endif // WEBPAGERENDERER_H

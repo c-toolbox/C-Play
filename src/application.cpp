@@ -130,6 +130,7 @@
 #endif
 #ifdef WEB_LAYER
 #include <QtWebEngineQuick/qtwebenginequickglobal.h>
+#include "layers/webpagerenderer.h"
 #endif
 #include <QQuickView>
 #include <QQuickWindow>
@@ -541,6 +542,9 @@ int Application::run() {
         loop.exec();
     const bool renderThreadFinished = renderThread.isFinished();
     waitForBackgroundTasks();
+#ifdef WEB_LAYER
+    WebPageRenderer::releaseShared();
+#endif
 
     // Release the last NDI library user (the NDI sender) while the process is still
     // fully alive. Otherwise the NDI runtime is only torn down during process exit
