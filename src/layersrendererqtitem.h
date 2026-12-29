@@ -30,6 +30,7 @@
 #include <mutex>
 #include <vector>
 #include <layers/baselayer.h>
+#include <layers/domepointerlayer.h>
 #include <animation/maskglsl.h>
 #include <layers/imagelayer.h>
 #include <utils/domegrid.h>
@@ -122,7 +123,8 @@ public:
     // path uses it so the broadcast never contains the overlay, and re-applies it on top after
     // publishing (see renderFrame).
     std::vector<std::weak_ptr<BaseLayer>> m_lastRenderStack; // of renderLayers()
-    void renderLayers(float angle, const QMatrix4x4& viewMatrix, const QMatrix4x4& projectionMatrix, bool includeCluxPreview = true);
+    void renderLayers(float angle, const QMatrix4x4& viewMatrix, const QMatrix4x4& projectionMatrix,
+                      bool includeCluxPreview = true, bool includePointer = true);
 
 #ifdef CLUX_SUPPORT
     // C-Lux preview overlay helpers (render thread).
@@ -281,6 +283,7 @@ private:
     void resetAnimUniforms();
     // Meshes
     std::unique_ptr<DomeGrid> m_domeMesh;
+    DomePointerLayer m_pointerLayer;
     // Wider dome mesh for fisheye-crop layers (BaseLayer::FisheyeCropMeshFov).
     std::unique_ptr<DomeGrid> m_cropMesh;
     std::unique_ptr<DomeGrid> m_domeMaskMesh;

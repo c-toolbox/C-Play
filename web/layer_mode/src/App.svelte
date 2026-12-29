@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import LayerCanvas from './components/LayerCanvas.svelte';
+  import DomePointer from './components/DomePointer.svelte';
   import LayerDetails from './components/LayerDetails.svelte';
   import LayerList from './components/LayerList.svelte';
   import SlideList from './components/SlideList.svelte';
@@ -26,6 +27,7 @@
   let message = $state<{ text: string; error: boolean } | null>(null);
   let messageTimer: ReturnType<typeof setTimeout> | undefined;
   let fullscreen = $state(false);
+  let pointing = $state(false);
   // Slide picked in the list; null follows the slide selected in C-Play.
   let picked = $state<number | null>(null);
   // The selected layer, by id so it stays selected when the layers are reordered.
@@ -147,6 +149,7 @@
   }
 
   function onkeydown(event: KeyboardEvent) {
+    if (pointing) return;
     const target = event.target as HTMLElement | null;
     if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
     if (target?.closest('textarea, input, select, [contenteditable="true"]')) return;
@@ -171,12 +174,17 @@
 
 <svelte:window {onkeydown} />
 
+{#if pointing}
+  <DomePointer close={() => (pointing = false)} />
+{/if}
+
 <div class="app">
   <header class="top">
     <div class="title">
       <ViewSwitcher current="layerview" />
       <span class="name" title={s?.name}>{s?.name || 'C-Play layers'}</span>
       {#if s?.needsSave}<span class="unsaved" title="The presentation has unsaved changes in C-Play">Unsaved</span>{/if}
+      <button type="button" class="pointer" onclick={() => (pointing = true)} disabled={!live.connected} title="Open the live dome pointer">Pointer</button>
     </div>
 
     <div class="tools">
@@ -264,11 +272,16 @@
     flex: 1;
   }
   .name {
+    flex: 1;
     font-weight: 600;
     font-size: 1.1rem;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  .pointer {
+    flex: none;
+    color: var(--accent);
   }
   .unsaved {
     flex: none;

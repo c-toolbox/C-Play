@@ -9,6 +9,7 @@
 #define LAYERSRENDERER_H
 
 #include <layers/baselayer.h>
+#include <layers/domepointerlayer.h>
 #include <animation/maskglsl.h>
 #include <animation/particlecompositor.h>
 #include <array>
@@ -90,6 +91,7 @@ private:
     ShaderVariant *sv = &variants[0];
 
     std::unique_ptr<DomeGrid> domeMesh;
+    DomePointerLayer pointerLayer;
     // Wider dome mesh for fisheye-crop layers (BaseLayer::FisheyeCropMeshFov).
     std::unique_ptr<DomeGrid> cropMesh;
     std::unique_ptr<SphereGrid> sphereMesh;

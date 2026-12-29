@@ -85,6 +85,7 @@
 #include <utils/synctestpattern.h>
 #include <utils/syncframe.h>
 #include <utils/syncversion.h>
+#include <utils/domepointer.h>
 #include <configmodel.h>
 
 #ifdef MDK_SUPPORT
@@ -485,6 +486,7 @@ static std::vector<std::byte> encode() {
         return data;
     }
     cplay::sync::writeSyncVersion(data, ownVersion);
+    DomePointer::State::instance().encode(data);
 
     // Fallback clock sample and UDP port for audio to master. Fill the stamp
     // last so serialization time does not count as network delay.
@@ -988,6 +990,7 @@ static void decodeFrame(const std::vector<std::byte> &data) {
     }
     if (!sameVersionAsMaster(cplay::sync::readSyncVersion(data, pos)))
         return;
+    DomePointer::State::instance().decode(data, pos);
 
     // Audio to master clock reference. Decoded on the render thread, not as the data arrives, so
     // this is only a fallback for the clock packets on the data transfer connection (see

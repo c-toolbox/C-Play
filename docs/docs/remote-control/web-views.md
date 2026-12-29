@@ -204,7 +204,7 @@ C-Play encodes with `ffmpeg.exe` next to `C-Play.exe` (otherwise the one on the 
 
 ## Layer view
 
-The layer view is for preparing a presentation, not for running it: it lists the master and the slides with their layers, and places the layers. Picking a slide does not trigger it in C-Play. Each change goes to C-Play at once, as if made in the layer's grid parameters, and is saved with the presentation (**Save**).
+The layer view lists the master and the slides with their layers. Picking a slide does not trigger it in C-Play. Layer edits go to C-Play at once and are saved with the presentation (**Save**). The **Pointer** button opens a separate control for pointing at the live dome.
 
 ![Layer view with a layer of the slide on air selected](/assets/ui/web_layer_view.png)
 
@@ -214,6 +214,19 @@ The layer view is for preparing a presentation, not for running it: it lists the
 * **Layers** — every layer of the slide, top first, with its grid mode and type. **On** / **Off** fades the layer in or out as double-clicking it in C-Play does (with its entrance or exit effects); a partly visible layer shows its visibility in percent. Layers with sound have a **volume** slider (0–100). Layers kept visible from an earlier slide are marked *From &lt;slide&gt;*; changing them changes them in that slide.
 
 Dome and sphere layers and 2D layers have no position on the canvas; their visibility and volume are set in the list.
+
+### Dome pointer
+
+*Added in 2.5.0 Beta 22. Update the master, its web views and all nodes together. This version changes the cluster sync format.*
+
+Open **Views → Layer view** or visit `http://<master>:7007/layerview/` on a phone or tablet. Choose **Pointer**. The centre of the disc is overhead. The front of the dome is at the bottom. The disc follows the configured dome tilt and field of view.
+
+* **Laser** shows a red dot with a white centre while you press and drag.
+* **Highlight** puts a yellow ring around the area. Release to hide it.
+* **Draw** traces a single yellow stroke. A new stroke replaces it. It disappears six seconds after you lift your finger.
+* **Clear** removes the mark immediately. **Done** closes the pointer and clears your mark.
+
+One shared mark appears on the nodes and in the master's 3D views, including their NDI output. It works even when playback sync is off. The flat main-video view and saved slide thumbnails do not include it. If the controller disconnects, a laser or ring expires after one second.
 
 ### What layers are moved on
 
@@ -267,5 +280,6 @@ The views use the [HTTP API](/remote-control/api) and the [event feed](/remote-c
 | GET | `/movie_recent` | `{playlists: [{path, name}], media: [{path, name}]}`: the recently loaded playlists and media files, the newest first |
 | POST | `/movie_open_recent?path=` | Loads the playlist or media file at `path` in C-Play, as *File → Open Recent* does. `path` has to be one of `/movie_recent` (400 otherwise) |
 | GET | `/layerview_state` | The layer view state: the slides (index -1 is the master) and their layers with grid mode, visibility, volume and plane values (a layer in Duplicate Mode is listed as its duplicates, with the layer's `row` and `sub` from 1; other layers have `sub` 0); the canvas chosen in C-Play and the dome, flat range and circular mapping settings it is drawn with |
+| POST | `/layerview_pointer` | JSON body such as `{"mode":"laser","points":[[500,500]]}`. Use one integer coordinate pair for `laser` or `ring`, or 1–256 for `draw`. The disc has radius 500, with the front at (500,1000). Refresh held marks every 300 ms. Send `{"mode":"off"}` to clear. Returns 204 on success or 400 for invalid input. |
 | POST | `/layerview_layer?slide=S&row=R[&sub=D]&...` | Sets plane values of the layer in row R of slide S, or of its duplicate D (1-based, Duplicate Mode) (`azimuth`, `elevation`, `roll`, `distance`, `horizontal`, `vertical`, `width`, `height`, `centreDegrees`, `widthDegrees`; flat layers only) and/or `volume` (0–100, a duplicate sets the layer's volume). Nothing changes when one value is invalid (400). Answers the layer |
 | POST | `/layerview_fade?slide=S&row=R[&sub=D]&on=0\|1` | Fades the layer, or its duplicate D, in (1) or out (0), as double-clicking it in C-Play does |

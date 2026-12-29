@@ -2554,7 +2554,7 @@ void LayersRendererQtOpenGLObject::renderSnapshot() {
         // As for the mirror: renderViewportRect() describes the target, and no C-Lux preview.
         const QRect viewportRect = m_viewportRect;
         m_viewportRect = QRect(0, 0, width, height);
-        renderLayers(m_meshAngle, m_viewMatrix, m_snapshotProjectionMatrix, /*includeCluxPreview=*/false);
+        renderLayers(m_meshAngle, m_viewMatrix, m_snapshotProjectionMatrix, /*includeCluxPreview=*/false, /*includePointer=*/false);
         m_viewportRect = viewportRect;
 
         GLint packAlignment = 4, packRowLength = 0, packBuffer = 0;
@@ -3964,7 +3964,7 @@ void LayersRendererQtOpenGLObject::updateLayers() {
 }
 
 void LayersRendererQtOpenGLObject::renderLayers(float angle,
-    const QMatrix4x4& viewMatrix, const QMatrix4x4& projectionMatrix, bool includeCluxPreview) {
+    const QMatrix4x4& viewMatrix, const QMatrix4x4& projectionMatrix, bool includeCluxPreview, bool includePointer) {
     if (m_shuttingDown || LayersRendererQtItem::isShuttingDown())
         return;
 
@@ -4126,6 +4126,10 @@ void LayersRendererQtOpenGLObject::renderLayers(float angle,
         m_foregroundImageLayer->setStereoMode(static_cast<uint8_t>(SyncHelper::instance().variables.stereoscopicModeFg));
         renderLayer(m_foregroundImageLayer.get(), eyeMode, angle, viewMatrix, projectionMatrix);
     }
+
+    // Keep temporary marks out of saved slide thumbnails.
+    if (includePointer && m_pointerLayer.refresh())
+        renderLayer(&m_pointerLayer, eyeMode, angle, viewMatrix, projectionMatrix);
 
 #ifdef CLUX_SUPPORT
     // Render the C-Lux preview overlay on top of all content layers (if enabled). It uses the same

@@ -44,6 +44,7 @@ pnpm check        # svelte-check / TypeScript
 | --- | --- | --- |
 | GET | `/events?topics=layerview[&since=&wait=]` | Snapshot, then long polling of the layer view state |
 | GET | `/layerview_state` | Slides and their layers, the canvas and its settings |
+| POST | `/layerview_pointer` | Temporary dome mark. Send JSON such as `{"mode":"laser","points":[[500,500]]}` or `{"mode":"off"}`. |
 | POST | `/layerview_layer?slide=S&row=R&...` | Sets `azimuth`, `elevation`, `roll`, `distance`, `horizontal`, `vertical`, `width`, `height`, `centreDegrees`, `widthDegrees` and/or `volume` (0-100) of a layer; answers the layer |
 | POST | `/layerview_fade?slide=S&row=R&on=0\|1` | Fades a layer in or out, as double-clicking it in C-Play |
 | POST | `/presentation_save` | Saves the presentation to its file |

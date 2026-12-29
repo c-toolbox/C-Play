@@ -18,6 +18,7 @@
 #include "tcp/tcpcontrolrestapi.h"
 #ifdef WEB_VIEWS_SUPPORT
 #include "layerviewcontroller.h"
+#include "utils/domepointer.h"
 #include "moviecontroller.h"
 #include "presentercontroller.h"
 #include "utils/seekpreview.h"
@@ -1861,6 +1862,15 @@ void HttpServerThread::setupMovieRoutes() {
 
 // The layer view (web/layer_mode) and the API it uses, through runOnThreadOf like the presenter view.
 void HttpServerThread::setupLayerViewRoutes() {
+    registerPost("/layerview_pointer", [](const httplib::Request &req, httplib::Response &res) {
+        if (!DomePointer::State::instance().submit(req.body)) {
+            res.status = 400;
+            res.set_content("Invalid dome pointer mark", "text/plain");
+            return;
+        }
+        res.status = 204;
+    });
+
     // The slide (-1 is the master), row and duplicate (optional "sub", 0 = the layer itself)
     // of the layer a request is about.
     const auto layerOf = [](const httplib::Request &req, int &slide, int &row, int &sub) {

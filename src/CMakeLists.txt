@@ -8,7 +8,7 @@ set(CPLAY_VERSION_MAJOR 2)
 set(CPLAY_VERSION_MINOR 5)
 set(CPLAY_VERSION_PATCH 0)
 set(CPLAY_VERSION_PR_NAME "Beta")
-set(CPLAY_VERSION_PR_VERS 21)
+set(CPLAY_VERSION_PR_VERS 22)
 
 qt_add_executable(${TARGET_NAME})
 set_compile_options(${TARGET_NAME})
@@ -79,6 +79,8 @@ set(SOURCE_FILES
     layers/audiolayer.h
     layers/baselayer.cpp
     layers/baselayer.h
+    layers/domepointerlayer.cpp
+    layers/domepointerlayer.h
     layers/layergraveyard.cpp
     layers/layergraveyard.h
     layers/controllayer.cpp
@@ -178,6 +180,8 @@ set(SOURCE_FILES
     utils/rowmove.h
     utils/stereotag.h
     utils/domegrid.cpp
+    utils/domepointer.cpp
+    utils/domepointer.h
     utils/domegrid.h
     utils/synctestpattern.cpp
     utils/catchup.h
@@ -1049,6 +1053,15 @@ if(BUILD_TESTING)
     target_include_directories(cplay-sync-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     target_link_libraries(cplay-sync-test PRIVATE sgct)
     add_test(NAME cplay-sync-test COMMAND cplay-sync-test)
+
+    add_executable(cplay-pointer-test ../tests/pointer.cpp utils/domepointer.cpp)
+    set_target_properties(cplay-pointer-test PROPERTIES
+        WIN32_EXECUTABLE FALSE AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+    target_include_directories(cplay-pointer-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(cplay-pointer-test PRIVATE sgct Qt6::Gui)
+    add_test(NAME cplay-pointer-test COMMAND cplay-pointer-test)
+    set_tests_properties(cplay-pointer-test PROPERTIES ENVIRONMENT_MODIFICATION
+        "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
     add_executable(cplay-package-test ../tests/package.cpp utils/showpackage.cpp utils/pathutils.cpp
         utils/textencoding.cpp utils/nodemediafiles.cpp)

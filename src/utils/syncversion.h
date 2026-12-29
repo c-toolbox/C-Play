@@ -18,7 +18,7 @@ namespace cplay::sync {
 // The order and types of everything the master sends to the nodes: encode() in main.cpp and the
 // encode functions of the layers. Raise it with every change of those. A node only reads the
 // data of a master with the same number.
-constexpr uint32_t SyncFormat = 1;
+constexpr uint32_t SyncFormat = 2;
 
 struct SyncVersion {
     uint32_t format = 0; // 0: from before the version was sent

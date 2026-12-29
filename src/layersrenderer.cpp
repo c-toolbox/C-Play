@@ -841,5 +841,7 @@ void LayersRenderer::renderLayers(const sgct::RenderData &data, int viewMode, fl
                 renderLayer(data, layer.get(), currentEye, angle);
         }
     }
+    if (pointerLayer.refresh())
+        renderLayer(data, &pointerLayer, currentEye, angle);
     particles.endFrame(&data.window);
 }
