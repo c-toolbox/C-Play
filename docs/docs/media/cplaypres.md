@@ -76,6 +76,17 @@ Layers normally load shortly before their slide is shown, so a large presentatio
 
 The nodes answer over the [data transfer connection](/setup/sgct), and need the same version of C-Play as the master.
 
+#### Start presentation from a slide
+
+Right-click a slide in the **Slides** panel and choose **Start presentation from here…**. Review the estimated show time and choose **Start live**. This changes the live output on all nodes. A double-click still triggers a slide from the current live state.
+
+C-Play reconstructs the end of the preceding slide, including carried layers, media positions and animation poses. It then runs the chosen slide's entrance and commands with the previous slide's exit. Starting from the current live slide restarts it. Earlier skipped slides are omitted. You can explicitly start on a skipped slide without changing its skip setting. **Next** and automatic advance continue as usual.
+
+The time estimate uses the saved automatic holds and the **Manual hold** and **Wait per click** estimates shared with [Show rehearsal](#show-rehearsal). Earlier one-shot commands are never replayed. A live input cannot be rewound.
+
+* **Restore main player** applies the estimated position, speed and play state to the loaded item. If the required playlist item is different, **Cue playlist item paused** loads it immediately. This cue takes effect even if you later cancel the start.
+* **Restore C-Lux scene switches** is available with a live connection to the show's light server. It reconciles the show's scenes and leaves unrelated scenes alone. Newly applied lighting timelines start at zero. The chosen slide still runs its own lighting commands.
+
 #### Duplicate a slide
 
 Select a slide and click ![](/assets/icons/edit-duplicate.svg), or right-click the slide and choose **Duplicate slide**. The copy is placed after the slide and selected. It has the same layers, timeline, effects, notes and other slide settings, but starts hidden and unlocked.
@@ -398,6 +409,17 @@ A slide can move on to the next slide by itself after its intro. Right-click the
 The hold of such a slide is drawn to scale as a green bar in the ruler, and the header shows the time. Drag the end of the bar to change it. Slides advance on their own only while **Auto-advance** in the toolbar is on; turn it off to rehearse by hand. The hold time is saved in the *.cplaypres* file.
 
 ![Slide 1 set to advance after 5 seconds](/assets/ui/presentation_timeline_auto_advance.png)
+
+#### Show rehearsal
+
+Choose **Rehearse…** on the presentation timeline to inspect the selected slide, or right-click the ruler and choose **Rehearse here…** to start at that point. Drag the show-time slider, pick a slide, or type a time in seconds, *mm:ss.sss* or *hh:mm:ss.sss*. You can jump backward and forward without playing earlier slides. The window leaves the live slide, players, nodes and lighting rig alone. It sends no commands.
+
+The rehearsal follows the slides in order, omits skipped slides and overlaps each exit with the next intro. It uses saved automatic hold times. **Manual hold** gives every manually advanced slide an estimated hold of 5 seconds by default. **Click wait** adds a wait before each click step, initially 0 seconds. A click wait freezes the slide animation while media and lighting clocks continue. The last slide has a simulated exit after its hold.
+
+* **Layers** shows opacity after fades, visibility limits and animation, including outgoing layers. **All layers** also lists hidden layers. The master starts with its current visibility. Carried layers keep their playback position across slides.
+* **Media position** includes in/out points, looping, pauses at the end and restarts when a layer becomes visible again. For media with no known end the position is an estimate. Main player commands start from a paused player at zero and normal speed. Playlist autoplay, section offsets and changes made manually during the show cannot be inferred.
+* **Animation and placement** shows active effects, keyframes and their effect on the layer's scale, rotation, position or reveal.
+* **C-Lux** starts with no scenes active and follows scene apply, unapply and replace cues. With the scene library and light count cached locally, the strip estimates the light colors from supported patterns and timeline clips. **Refresh** picks up new local data. External lighting changes, work lights and server transitions are outside this preview. The window flags missing scenes, unsupported patterns and other commands it cannot model.
 
 #### Playing and rehearsing
 

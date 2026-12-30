@@ -72,6 +72,18 @@ public:
 
     Q_INVOKABLE void rebuild();
 
+    // Sample the forward cue order without selecting, starting or seeking anything.
+    Q_INVOKABLE QVariantMap rehearsalState(qint64 showMs, int manualHoldMs, int clickWaitMs, bool includeHidden) const;
+    // The boundary immediately before a slide enters. The incoming slide's own
+    // commands and animation are left to the normal live trigger.
+    struct StartLayer {
+        std::shared_ptr<BaseLayer> layer;
+        LayersModel::RehearsalSample sample;
+        qint64 elapsedMs;
+    };
+    Q_INVOKABLE QVariantMap slideStartInfo(int slide, int manualHoldMs, int clickWaitMs) const;
+    QList<StartLayer> startLayers(int slide, int manualHoldMs, int clickWaitMs) const;
+
     // ---- Editing ---------------------------------------------------------------
     // phase 0: fade-in in the slide's intro, 1: fade-out in its outro (ms in that part).
     Q_INVOKABLE bool setFade(int slideIdx, int row, int phase, int startMs, int endMs);
@@ -112,6 +124,8 @@ Q_SIGNALS:
     void undoStepAdded();
 
 private:
+    QVariantMap sampleShow(qint64 showMs, int manualHoldMs, int clickWaitMs, bool includeHidden,
+                           int beforeSlide, QList<StartLayer> *restore) const;
     struct Lane {
         QString title;
         QString type;

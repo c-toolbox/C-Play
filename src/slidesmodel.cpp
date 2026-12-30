@@ -638,7 +638,42 @@ int SlidesModel::triggeredSlideIdx() {
     return m_triggeredSlideIdx;
 }
 
+bool SlidesModel::startFromSlide(int index, int manualHoldMs, int clickWaitMs) {
+    const auto slides = snapshotSlides();
+    if (index < 0 || index >= slides.size() || !slides[index])
+        return false;
+
+    const int previous = previousNotSkippedSlideIdx(index);
+    const auto restore = m_timelineModel->startLayers(index, manualHoldMs, clickWaitMs);
+    // Detach the old trigger while clearing fades. Visibility notifications
+    // must not run a crossfade or start any of the old slide's commands.
+    m_triggeredSlideIdx = -1;
+    setPauseLayerUpdate(false);
+    for (const auto &slide : slides) {
+        if (slide)
+            slide->resetForShowStart();
+    }
+    for (const auto &item : restore) {
+        if (!m_masterSlide->containsLayer(item.layer.get()))
+            item.layer->setAnimState(item.sample.animation);
+        item.layer->restoreShowState(item.sample.alpha, item.elapsedMs);
+    }
+    if (previous >= 0)
+        slides[previous]->setLayersVisibility(100, false);
+
+    m_triggeredSlideIdx = previous;
+    setSelectedSlideIdx(index);
+    setSlideFadeTime(PresentationSettings::fadeDurationToNextSlide());
+    setNeedSync();
+    triggerSlide(index, true);
+    return true;
+}
+
 void SlidesModel::setTriggeredSlideIdx(int value) {
+    triggerSlide(value, false);
+}
+
+void SlidesModel::triggerSlide(int value, bool directStart) {
     m_previousTriggeredSlideIdx = m_triggeredSlideIdx;
     m_triggeredSlideIdx = std::max(value, -1);
 
@@ -649,7 +684,7 @@ void SlidesModel::setTriggeredSlideIdx(int value) {
         && m_slides[m_previousTriggeredSlideIdx])
         m_slides[m_previousTriggeredSlideIdx]->stopTimeline();
 
-    updateTimelineSuppression();
+    updateTimelineSuppression(directStart);
     // Same for shows/hides of single layers started on another slide (needs the suppression above).
     if (m_previousTriggeredSlideIdx != m_triggeredSlideIdx) {
         for (int i = 0; i < m_slides.size(); ++i) {
@@ -1000,7 +1035,7 @@ void SlidesModel::updateMovePoses() {
         slides[t]->applyCarriedPoses();
 }
 
-void SlidesModel::updateTimelineSuppression() {
+void SlidesModel::updateTimelineSuppression(bool directStart) {
     const QList<QSharedPointer<LayersModel>> slides = snapshotSlides();
     const int t = m_triggeredSlideIdx;
 
@@ -1013,16 +1048,26 @@ void SlidesModel::updateTimelineSuppression() {
     for (int i = 0; i < slides.size(); ++i) {
         if (!slides[i])
             continue;
-        if (i == t) {
-            slides[i]->setTimelineSuppressedLayers(QSet<const BaseLayer*>(), true);
-            continue;
-        }
         QSet<const BaseLayer*> suppressed;
-        for (const auto& l : slides[i]->renderOrderShared()) {
-            if (live.contains(l.get()))
+        if (i != t || directStart) {
+            for (const auto& l : slides[i]->renderOrderShared()) {
+                if (i != t && live.contains(l.get()))
+                    suppressed.insert(l.get());
+                // Even a keyframe on the outgoing slide must never replay a
+                // previous command. A carried command is already visible to the
+                // crossfade, while the incoming slide's own commands run normally.
+                if (!directStart || !l || (i != t && i != m_previousTriggeredSlideIdx)
+                    || (l->type() != BaseLayer::REST && l->type() != BaseLayer::CONTROL && l->type() != BaseLayer::TCP))
+                    continue;
+                if (i == t) {
+                    if (!slides[i]->isReference(slides[i]->rowOfLayer(l.get())))
+                        continue;
+                    l->restoreShowState(1.f, 0);
+                }
                 suppressed.insert(l.get());
+            }
         }
-        slides[i]->setTimelineSuppressedLayers(suppressed, false);
+        slides[i]->setTimelineSuppressedLayers(suppressed, i == t);
     }
 }
 
@@ -2473,9 +2518,10 @@ void SlidesModel::onSlideVisibilityChanged(int slideIdx) {
         int localIdx = layers[i].second;
 
         if (localIdx == 0) {
-            // Layers animated by keyframes or entrance effects get their alpha from
-            // the timeline; the rest follow the slide visibility envelope.
-            if (slide(slideIdx)->isLayerTimelineDriven(layers[i].first))
+            // The intro just applied every own layer at full precision. A
+            // first frame below 1% rounds down to zero in the slide envelope;
+            // writing it back would stop media and fire commands a second time.
+            if (slide(slideIdx)->timelineRunning() || slide(slideIdx)->isLayerTimelineDriven(layers[i].first))
                 continue;
             layers[i].first->setAlpha(valF * layers[i].first->maximumAlpha());
             continue;

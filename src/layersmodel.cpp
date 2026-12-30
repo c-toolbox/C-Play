@@ -4611,13 +4611,33 @@ void LayersModel::clearAllAnimStates() {
     }
 }
 
+float LayersModel::introAlpha(int row, int timeMs) const {
+    const LayerTimeline *track = timelineAt(row);
+    if (track && !activeKeyframes(*track).isEmpty())
+        return evaluateAlphaAt(row, timeMs);
+    // An effect shapes the picture independently of the layer's running state.
+    if (track && hasVisibilityEffects(*track, cplay::anim::EffectPhase::Intro))
+        return timeMs > 0 ? 1.f : 0.f;
+    if (ownIndexOfRow(row) < 0 || (hasOutro() && timeMs >= m_timelineOutroStart))
+        return 1.f;
+    const int fade = plainFadeInMs();
+    return fade > 0 ? std::min(1.f, float(timeMs) / fade) : 1.f;
+}
+
+float LayersModel::exitAlpha(int row, int exitMs) const {
+    const LayerTimeline *track = timelineAt(row);
+    if (track && !activeKeyframes(*track).isEmpty())
+        return evaluateAlphaAt(row, m_timelineOutroStart + exitMs);
+    if (track && hasVisibilityEffects(*track, cplay::anim::EffectPhase::Outro))
+        return 1.f;
+    return 1.f - std::min(1.f, float(exitMs) / std::max(1, plainFadeOutMs()));
+}
+
 void LayersModel::applyTimelineAt(int timeMs, bool skipReferences) {
-    const bool inOutro = hasOutro() && timeMs >= m_timelineOutroStart;
     for (int l = 0; l < m_order.size(); ++l) {
         BaseLayer *layer = rowLayer(l);
         if (!layer || isTimelineSuppressed(layer))
             continue;
-        const LayerTimeline *track = timelineAt(l);
         const bool isRef = ownIndexOfRow(l) < 0;
         if (isRef && skipReferences)
             continue;
@@ -4627,30 +4647,7 @@ void LayersModel::applyTimelineAt(int timeMs, bool skipReferences) {
             layer->setAnimState(evaluateAnimState(l, timeMs));
             continue;
         }
-        const bool hasKfs = track && !activeKeyframes(*track).isEmpty();
-        const bool hasIntroEffects = track && hasVisibilityEffects(*track, cplay::anim::EffectPhase::Intro);
-
-        if (hasKfs) {
-            layer->setAlpha(evaluateAlphaAt(l, timeMs) * layer->maximumAlpha());
-        }
-        else if (hasIntroEffects) {
-            // Visibility is shaped by the effects; keep the layer running once the intro started.
-            layer->setAlpha(timeMs > 0 ? 1.f : 0.f);
-        }
-        else if (isRef) {
-            // Only exit effects or moves: already visible when this slide starts.
-            layer->setAlpha(1.f);
-        }
-        else {
-            // No keyframes: fade in linearly, hold 1.0 afterwards
-            const int introEnd = plainFadeInMs();
-            if (introEnd > 0 && timeMs < introEnd && !inOutro) {
-                float t = static_cast<float>(timeMs) / static_cast<float>(introEnd);
-                layer->setAlpha(t * layer->maximumAlpha());
-            } else {
-                layer->setAlpha(1.f);
-            }
-        }
+        layer->setAlpha(introAlpha(l, timeMs) * layer->maximumAlpha());
         layer->setAnimState(evaluateAnimState(l, timeMs));
     }
     updateRowVisibilities();
@@ -4665,23 +4662,8 @@ void LayersModel::applyTimelineOutroAt(int outroTimeMs, const QVector<float> &ta
         // Layers that continue in the live slide do not run this slide's exit.
         if (!layer || isTimelineSuppressed(layer))
             continue;
-        const LayerTimeline *track = timelineAt(l);
         float targetAlpha = (l < targetAlphaPerLayer.size()) ? targetAlphaPerLayer[l] : layer->alpha();
-        const bool hasOutroEffects = track && hasVisibilityEffects(*track, cplay::anim::EffectPhase::Outro);
-        if (track && !activeKeyframes(*track).isEmpty()) {
-            layer->setAlpha(evaluateAlphaAt(l, absTimeMs) * targetAlpha);
-        }
-        else if (hasOutroEffects) {
-            layer->setAlpha(targetAlpha);
-        }
-        else {
-            // No keyframes: layer is fully visible at the outro boundary, fades to 0
-            const int dur = plainFadeOutMs();
-            if (dur > 0) {
-                float ft = static_cast<float>(std::min(outroTimeMs, dur)) / static_cast<float>(dur);
-                layer->setAlpha((1.f - ft) * targetAlpha);
-            }
-        }
+        layer->setAlpha(exitAlpha(l, absTimeMs - m_timelineOutroStart) * targetAlpha);
         layer->setAnimState(evaluateAnimState(l, absTimeMs));
     }
     updateRowVisibilities();
@@ -5750,6 +5732,17 @@ void LayersModel::stopOutro() {
     Q_EMIT outroStopped();
 }
 
+void LayersModel::resetForShowStart() {
+    stopAllTimelines();
+    m_timelineSuppressed.clear();
+    m_layerFades.clear();
+    m_timelinePositionMs = 0;
+    m_timelineStopAtMs = -1;
+    setLayersVisibility(0);
+    stopTimerIfIdle();
+    Q_EMIT timelinePositionChanged(0);
+}
+
 void LayersModel::stopAllTimelines() {
     bool wasRunning = m_timelineRunning || m_outroRunning;
     m_timelineRunning = false;
@@ -5889,6 +5882,64 @@ int LayersModel::viewOutroMs() const {
     if (m_hasTimeline)
         return hasOutro() ? outroDuration() : slideFadeMs();
     return std::max(slideFadeMs(), m_outroEffectsSpan);
+}
+
+float LayersModel::rehearsalFade(int localMs) const {
+    const int fade = hasTimelineKeyframes() ? plainFadeInMs() : slideFadeMs();
+    return std::clamp(float(localMs) / std::max(1, fade), 0.f, 1.f);
+}
+
+LayersModel::RehearsalSample LayersModel::rehearsalSample(int row, int localMs, int exitMs) const {
+    using namespace cplay::anim;
+    RehearsalSample sample;
+    const BaseLayer *layer = rowLayer(row);
+    if (!layer)
+        return sample;
+    const bool animated = hasTimelineKeyframes();
+    const bool exiting = exitMs >= 0 && animated && hasOutro();
+    const int time = exiting ? m_timelineOutroStart + exitMs : localMs;
+    sample.alpha = layer->maximumAlpha() * (animated ? introAlpha(row, localMs)
+        : ownIndexOfRow(row) < 0 ? 1.f : rehearsalFade(localMs));
+    if (exiting)
+        sample.alpha *= exitAlpha(row, exitMs);
+    if (exiting && exitMs >= outroDuration()) {
+        sample.alpha = 0.f;
+        sample.pauseMs = time;
+    }
+    sample.animation = evaluateAnimState(row, time);
+    const auto *track = timelineAt(row);
+    if (!track)
+        return sample;
+    const auto &keys = activeKeyframes(*track);
+    sample.keyframes = !keys.isEmpty();
+    // At a zero-to-positive keyframe interval the player restarts from its in
+    // point. A Hold stays at zero until the *next* keyframe.
+    for (int i = 1; i < keys.size() && keys[i - 1].timeMs <= time; ++i) {
+        const auto &from = keys[i - 1];
+        const auto &to = keys[i];
+        if (from.alpha <= 0.f && to.alpha > 0.f) {
+            const bool held = from.easing == int(Easing::Hold);
+            const int start = held ? to.timeMs : from.timeMs;
+            if (start <= time) {
+                sample.restartMs = start;
+                sample.restartOnArrival = held;
+            }
+        } else if (from.alpha > 0.f && to.alpha <= 0.f && to.timeMs <= time) {
+            sample.pauseMs = to.timeMs;
+        }
+    }
+    const int phaseTime = exiting ? exitMs : localMs;
+    const auto &schedule = exiting ? m_outroSchedule : m_introSchedule;
+    for (const ScheduledEffect &s : schedule) {
+        if (s.layer != layer || s.effectIdx < 0 || s.effectIdx >= track->effects.size()
+            || phaseTime < s.startMs || phaseTime >= s.endMs)
+            continue;
+        const auto &effect = track->effects[s.effectIdx];
+        const double progress = double(phaseTime - s.startMs) / std::max(1, s.endMs - s.startMs);
+        sample.effects.append(QStringLiteral("%1 %2%").arg(QString::fromUtf8(effectPresetName(effect.preset)))
+                              .arg(qRound(progress * 100)));
+    }
+    return sample;
 }
 
 QVariantMap LayersModel::timelineViewOfLayer(const BaseLayer *layer, bool leavesHere) const {

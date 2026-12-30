@@ -8,7 +8,7 @@ set(CPLAY_VERSION_MAJOR 2)
 set(CPLAY_VERSION_MINOR 5)
 set(CPLAY_VERSION_PATCH 0)
 set(CPLAY_VERSION_PR_NAME "Beta")
-set(CPLAY_VERSION_PR_VERS 24)
+set(CPLAY_VERSION_PR_VERS 25)
 
 qt_add_executable(${TARGET_NAME})
 set_compile_options(${TARGET_NAME})
@@ -147,6 +147,8 @@ set(SOURCE_FILES
     screensmodel.h
     presentationtimelinemodel.cpp
     presentationtimelinemodel.h
+    utils/showrehearsal.cpp
+    utils/showrehearsal.h
     slidesmodel.cpp
     slidesmodel.h
     slidesqtitem.cpp
@@ -616,9 +618,11 @@ set(QML_SRC_FILES
     qml/qt6/CLuxPreview.qml
     qml/qt6/LoggingWindow.qml
     qml/qt6/Slides.qml
+    qml/qt6/StartPresentationDialog.qml
     qml/qt6/SlidesItemCompact.qml
     qml/qt6/SlidesVisibilityView.qml
     qml/qt6/PresentationTimeline.qml
+    qml/qt6/ShowRehearsal.qml
     qml/qt6/SlideTimeline.qml
     qml/qt6/LayerEffectsPane.qml
     qml/qt6/ShaderBrowser.qml
@@ -1092,6 +1096,20 @@ if(BUILD_TESTING)
         WIN32_EXECUTABLE FALSE AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
     target_include_directories(cplay-arrangement-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     add_test(NAME cplay-arrangement-test COMMAND cplay-arrangement-test)
+
+    add_executable(cplay-rehearsal-test ../tests/showrehearsal.cpp utils/showrehearsal.cpp)
+    set_target_properties(cplay-rehearsal-test PROPERTIES
+        WIN32_EXECUTABLE FALSE AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+    target_include_directories(cplay-rehearsal-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(cplay-rehearsal-test PRIVATE Qt6::Core)
+    if(BUILD_CPLAY_WITH_CLUX)
+        set_target_properties(cplay-rehearsal-test PROPERTIES AUTOMOC ON)
+        target_sources(cplay-rehearsal-test PRIVATE clux/cluxpreviewrenderer.cpp clux/cluxpatterns.cpp)
+        target_compile_definitions(cplay-rehearsal-test PRIVATE CLUX_SUPPORT)
+    endif()
+    add_test(NAME cplay-rehearsal-test COMMAND cplay-rehearsal-test)
+    set_tests_properties(cplay-rehearsal-test PROPERTIES ENVIRONMENT_MODIFICATION
+        "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
 
     add_executable(cplay-sound-test ../tests/soundfeatures.cpp audio/soundfeatures.cpp audio/soundfeatures.h)
     set_target_properties(cplay-sound-test PROPERTIES

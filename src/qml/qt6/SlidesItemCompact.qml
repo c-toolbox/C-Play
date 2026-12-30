@@ -112,6 +112,13 @@ ItemDelegate {
         id: slideMenu
 
         MenuItem {
+            text: qsTr("Start presentation from here…")
+            icon.name: "media-playback-start"
+            enabled: root.index >= 0 && !root.panel.busyIndicator
+            onTriggered: root.panel.offerStartFromSlide(root.index)
+        }
+        MenuSeparator {}
+        MenuItem {
             text: qsTr("Duplicate slide")
             icon.name: "edit-duplicate"
             onTriggered: root.panel.duplicateSlide(root.index)

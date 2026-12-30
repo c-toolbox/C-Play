@@ -41,7 +41,7 @@ MpvObject {
         CPlay.player.slides = CPlay.slides;
         root.gridToMapOnChanged();
     }
-    function cuePlaylistItem(index, automatic) {
+    function cuePlaylistItem(index, automatic, cueOnly = false) {
         if (index < 0 || index >= playlistModel.getPlayListSize())
             return;
         playItem.stop();
@@ -49,7 +49,7 @@ MpvObject {
         if (!automatic)
             root.hostWindow.loadingNotice.expectPlaylistItem(index);
         playItem.manualLoad = !automatic;
-        autoPlayPending = automatic ? PlaylistSettings.autoPlayNext : root.autoPlay;
+        autoPlayPending = !cueOnly && (automatic ? PlaylistSettings.autoPlayNext : root.autoPlay);
         root.loadItem(index);
         playlistModel.setPlayingVideo(index);
     }

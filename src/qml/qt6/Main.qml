@@ -1421,6 +1421,7 @@ Kirigami.ApplicationWindow {
     }
     PresentationTimeline {
         id: presentationTimelineView
+        timing: slides
         playerActions: actions
         visible: false
 

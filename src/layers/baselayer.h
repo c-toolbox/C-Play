@@ -263,6 +263,9 @@ public:
     // render loop calling fulfillPendingStart() each frame, so a play signal that
     // arrives before the load finished is not lost.
     void requestStart();
+    // Prime the outgoing slide for a direct start. Command layers are marked
+    // as already shown, media seeks once it is ready (including a deferred load).
+    void restoreShowState(float alpha, int64_t elapsedMs);
     // Called from the render loop: starts a layer whose start() was deferred by
     // requestStart() (or setAlpha() on a visibility change) until ready() turned
     // true. Only fires for a visible, updating master layer. Returns true if started.
@@ -934,6 +937,8 @@ protected:
     // Written by the GUI thread (requestStart/setAlpha/setShouldUpdate), read and
     // consumed by the render thread (fulfillPendingStart) - hence atomic.
     std::atomic_bool m_pendingStart{false};
+    std::atomic<int64_t> m_resumeStartMs{0};
+    void startForVisibility();
 
     mutable std::mutex m_updateMutex;
     mutable std::mutex m_updateFrameMutex;

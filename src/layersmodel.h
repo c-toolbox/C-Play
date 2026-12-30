@@ -600,6 +600,7 @@ public:
     Q_INVOKABLE void stopTimeline();
     Q_INVOKABLE void stopOutro();
     Q_INVOKABLE void stopAllTimelines();
+    void resetForShowStart();
 
     Q_INVOKABLE bool timelineRunning() const;
     Q_INVOKABLE bool timelineReversed() const;
@@ -622,6 +623,19 @@ public:
     // A slide that animates nothing crossfades over the slide fade.
     int viewIntroMs() const;
     int viewOutroMs() const;
+    // Read-only samples for show rehearsal. The media clock starts on raw alpha,
+    // even when an entrance effect still masks the picture.
+    struct RehearsalSample {
+        float alpha = 0.f;
+        int restartMs = -1;
+        bool restartOnArrival = false;
+        int pauseMs = -1;
+        bool keyframes = false;
+        QStringList effects;
+        cplay::anim::LayerAnimState animation;
+    };
+    float rehearsalFade(int localMs) const;
+    RehearsalSample rehearsalSample(int row, int localMs, int exitMs = -1) const;
     // How the layer shows in this slide, as the presentation timeline draws it:
     // intro / outro: visibility envelopes, lists of {t, a} (t in ms from the start of that
     // part, a in 0..1), mirroring applyTimelineAt() / applyTimelineOutroAt(); the outro is
@@ -756,6 +770,8 @@ private:
     const LayerTimeline *timelineAt(int layerIdx) const;
     // Evaluates keyframes and effects of one layer at absolute timeline time.
     cplay::anim::LayerAnimState evaluateAnimState(int layerIdx, int timeMs) const;
+    float introAlpha(int row, int timeMs) const;
+    float exitAlpha(int row, int exitMs) const;
     struct ScheduledEffect;
     // Applies the layer's non-move effects of a schedule at localMs (time in the phase).
     void applyScheduledEffects(const BaseLayer *layer, const LayerTimeline &track,

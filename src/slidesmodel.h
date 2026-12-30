@@ -154,6 +154,7 @@ public:
 
     Q_INVOKABLE int triggeredSlideIdx();
     Q_INVOKABLE void setTriggeredSlideIdx(int value);
+    Q_INVOKABLE bool startFromSlide(int index, int manualHoldMs, int clickWaitMs);
 
     Q_PROPERTY(int triggeredSlideVisibility
         READ triggeredSlideVisibility
@@ -439,7 +440,8 @@ private:
     // Hands every slide the layers of earlier slides that are still visible in it.
     void rebuildReferences();
     // Shared layers are driven by the triggered slide only; tell the other slides to leave them.
-    void updateTimelineSuppression();
+    void triggerSlide(int index, bool directStart);
+    void updateTimelineSuppression(bool directStart = false);
     // Hands every slide the plane poses that Move effects of earlier slides leave its layers in.
     void scheduleMovePoseUpdate();
     void updateMovePoses();

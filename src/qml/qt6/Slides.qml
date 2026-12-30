@@ -28,6 +28,9 @@ Rectangle {
     property alias slidesScrollView: slidesScrollView
     property alias slidesView: slidesViewItem
     property bool busyIndicator: false
+    // Shared with Show rehearsal. These estimates never change the saved show.
+    property int manualHoldSeconds: 5
+    property int clickWaitSeconds: 0
     property bool shouldBeVisible: true
     // True while the initial startup presentation (if one is configured in the settings) is being
     // loaded, so onPresentationHasLoaded() can apply the "show at startup" visibility settings.
@@ -270,6 +273,31 @@ Rectangle {
         function onModelReset() { slidesRoot.clearMarked(); }
 
         target: slidesViewItem.model
+    }
+
+    function offerStartFromSlide(index) {
+        if (!busyIndicator && index >= 0)
+            startDialog.openFor(index, manualHoldSeconds, clickWaitSeconds);
+    }
+
+    StartPresentationDialog {
+        id: startDialog
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        deck: CPlay.slides
+        video: slidesRoot.hostWindow.video
+        controller: CPlay.player
+        lighting: CPlay.hasClux ? CPlay.cluxClient : null
+        onStartRequested: (index, hold, wait) => {
+            resetPresentationTimer.stop();
+            resetPresentationTimer.resetCount = 0;
+            startAfterLoad.stop();
+            slideFade.stop();
+            slidesRoot.clearMarked();
+            slidesRoot.manualHoldSeconds = hold;
+            slidesRoot.clickWaitSeconds = wait;
+            CPlay.slides.startFromSlide(index, hold * 1000, wait * 1000);
+        }
     }
 
     // Ends a running plain slide fade at once, so Next and Previous can step on from it.

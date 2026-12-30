@@ -37,6 +37,7 @@ Window {
     id: root
 
     required property Actions playerActions
+    required property Slides timing
 
     // The undo button was clicked. Ctrl+Z is handled by the undo action of the main window.
     signal undoRequested()
@@ -413,6 +414,14 @@ Window {
             tlModel.active = visible;
         if (visible)
             relayout();
+        else
+            rehearsal.close();
+    }
+    ShowRehearsal {
+        id: rehearsal
+        timeline: root.tlModel
+        timing: root.timing
+        transientParent: root
     }
     onPxPerMsChanged: relayout()
     onScrubXChanged: ruler.requestPaint()
@@ -474,12 +483,19 @@ Window {
     Menu {
         id: slideMenu
         property int slide: -1
+        property int localMs: 0
+        property real holdFraction: -1
         MenuItem {
             enabled: false
             text: slideMenu.slide >= 0 && slideMenu.slide < root.slideInfo.length
                   ? (slideMenu.slide + 1) + ". " + root.slideInfo[slideMenu.slide].name : ""
         }
         MenuSeparator {}
+        MenuItem {
+            text: qsTr("Rehearse here…")
+            enabled: !!root.slideInfo[slideMenu.slide] && !root.slideInfo[slideMenu.slide].skipped
+            onTriggered: rehearsal.showFor(slideMenu.slide, slideMenu.localMs, slideMenu.holdFraction)
+        }
         MenuItem {
             text: slideMenu.slide >= 0 && slideMenu.slide === root.liveSlide ? qsTr("Fade out slide") : qsTr("Trigger slide")
             icon.name: "media-playback-start"
@@ -776,6 +792,13 @@ Window {
                 ToolTip.visible: hovered
                 ToolTip.text: qsTr("Refresh")
             }
+            ToolButton {
+                text: qsTr("Rehearse…")
+                enabled: root.slideInfo.some(s => !s.skipped)
+                onClicked: rehearsal.showFor(CPlay.slides.selectedSlideIdx, 0, -1)
+                ToolTip.visible: hovered
+                ToolTip.text: qsTr("Inspect the expected state at any show time without triggering cues")
+            }
 
             ToolSeparator {}
 
@@ -809,6 +832,7 @@ Window {
             }
             Label {
                 id: liveLabel
+                Layout.minimumWidth: 0
                 Layout.maximumWidth: 260
                 elide: Text.ElideRight
                 font.pointSize: 8
@@ -836,6 +860,7 @@ Window {
                 ]
                 delegate: RowLayout {
                     id: rowDelegate
+                    visible: root.width >= 1050
                     required property var modelData
                     spacing: 3
                     Rectangle {
@@ -1036,6 +1061,10 @@ Window {
                             return;
                         if (mouse.button === Qt.RightButton) {
                             slideMenu.slide = s;
+                            const hold = root.holdStartX(s);
+                            slideMenu.localMs = mouse.y < 20 ? 0 : Math.min(root.slideInfo[s].introMs, root.timeAtX(s, 0, cx));
+                            slideMenu.holdFraction = mouse.y >= 20 && cx >= hold
+                                    ? (cx - hold) / Math.max(1, root.slideStartX[s + 1] - hold) : -1;
                             slideMenu.popup();
                             return;
                         }

@@ -10,6 +10,8 @@
 #include "baselayer.h"
 #include <capture/nodecaptureinventory.h>
 #include <utils/stereotag.h>
+#include <utils/showrehearsal.h>
+#include <chrono>
 #include <utils/texturesubdivision.h>
 #include <layers/imagelayer.h>
 #ifdef VIDEO_LAYER
@@ -498,6 +500,40 @@ void BaseLayer::stop() {
     // Overwrite in derived class
 }
 
+namespace {
+int64_t showClockMs() {
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+}
+
+void BaseLayer::restoreShowState(float a, int64_t elapsedMs) {
+    if (type() == REST || type() == TCP || type() == CONTROL) {
+        // Never send an earlier slide's commands, including on the first
+        // tick of its outro or when a reference keeps the layer visible.
+        m_pendingStart = false;
+        renderData.alpha = maximumAlpha();
+        return;
+    }
+    if (a > 0.f && eofMode() >= 0 && isMaster()) {
+        m_resumeStartMs = showClockMs() - std::max<int64_t>(0, elapsedMs);
+        if (alpha() > 0.f)
+            requestStart(); // already-visible master media has no rising edge
+    }
+    setAlpha(a);
+}
+
+void BaseLayer::startForVisibility() {
+    const auto since = m_resumeStartMs.exchange(0);
+    start();
+    if (since != 0) {
+        const auto time = cplay::rehearsal::mediaTime(showClockMs() - since, duration(),
+            loopTimeEnabled() ? loopTimeA() : 0., loopTimeEnabled() ? loopTimeB() : 0., eofMode() != 0);
+        setPosition(time.seconds);
+        setPause(time.paused);
+    }
+}
+
 void BaseLayer::requestStart() {
     // Start now when possible; otherwise remember the request so the render loop
     // can fulfil it once a slow load (e.g. a stream) finally completes. Without
@@ -507,13 +543,12 @@ void BaseLayer::requestStart() {
         m_pendingStart = true;
         return;
     }
-    start();
+    startForVisibility();
 }
 
 bool BaseLayer::fulfillPendingStart() {
-    if (m_pendingStart && isMaster() && shouldUpdate() && alpha() > 0.f && ready()) {
-        m_pendingStart = false;
-        start();
+    if (m_pendingStart && isMaster() && shouldUpdate() && alpha() > 0.f && ready() && m_pendingStart.exchange(false)) {
+        startForVisibility();
         return true;
     }
     return false;
@@ -1969,20 +2004,20 @@ void BaseLayer::setAlpha(float a) {
     if (isMaster()) {
         if (alpha() <= 0.f && a > 0.f) {
             if (ready()) {
-                start();
+                startForVisibility();
             } else {
                 m_pendingStart = true;
             }
         }
         else if (alpha() > 0.f && a <= 0.f) {
             m_pendingStart = false;
+            m_resumeStartMs = 0;
             stop();
         }
 
         // Check if a deferred start can now be fulfilled
-        if (m_pendingStart && a > 0.f && ready()) {
-            m_pendingStart = false;
-            start();
+        if (m_pendingStart && a > 0.f && ready() && m_pendingStart.exchange(false)) {
+            startForVisibility();
         }
 
        //Alpha controls volume level as well, from 0 to desired value (100%)
@@ -2018,9 +2053,8 @@ void BaseLayer::setShouldUpdate(bool value) {
         Loading release = Loading::Release;
         m_loading.compare_exchange_strong(release, Loading::OnDemand);
     }
-    if (value && m_pendingStart && isMaster() && ready()) {
-        m_pendingStart = false;
-        start();
+    if (value && m_pendingStart && isMaster() && ready() && m_pendingStart.exchange(false)) {
+        startForVisibility();
     }
 }
 

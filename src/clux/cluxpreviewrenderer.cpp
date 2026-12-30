@@ -237,6 +237,10 @@ void CLuxPreviewRenderer::onTick() {
     if (m_solidColor)
         m_solidColor->tick(dt);
 
+    Q_EMIT frameReady(composite());
+}
+
+QVariantList CLuxPreviewRenderer::composite() const {
     // compositeStack(): the solid color layer under the enabled patterns, each by its own
     // blend mode.
     QVector<double> accum(m_nLights * 3, 0.0);
@@ -251,5 +255,76 @@ void CLuxPreviewRenderer::onTick() {
     frame.reserve(m_nLights * 3);
     for (double v : accum)
         frame.append(qRound(v));
-    Q_EMIT frameReady(frame);
+    return frame;
+}
+
+// onTick advances a pattern only while its gate is open. Measure the union
+// of the clip intervals in one cycle and in the current partial cycle.
+double CLuxPreviewRenderer::patternSeconds(const QString& name, double age) const {
+    const Playback* clock = nullptr;
+    for (const Playback& playback : m_playbacks) {
+        if (!playback.tracks.contains(name))
+            continue;
+        if (clock)
+            return age; // approximate a pattern shared between independent clocks
+        clock = &playback;
+    }
+    if (!clock)
+        return age;
+    auto clips = clock->tracks.value(name);
+    std::sort(clips.begin(), clips.end(), [](const Clip& a, const Clip& b) { return a.start < b.start; });
+    const auto litTime = [&](double until) {
+        double end = 0, seconds = 0;
+        for (const Clip& clip : clips) {
+            const double start = std::max(end, clip.start);
+            end = std::max(end, std::min(until, clip.end));
+            seconds += std::max(0., end - start);
+        }
+        return seconds;
+    };
+    if (!clock->loop)
+        return litTime(clock->time) + std::max(0., age - clock->duration);
+    return std::floor(age / clock->duration) * litTime(clock->duration) + litTime(clock->time);
+}
+
+QVariantMap CLuxPreviewRenderer::sceneSnapshot(const QVariantList &library, const QMap<QString, qint64> &starts,
+                                             qint64 showMs, int lights) {
+    using namespace Qt::StringLiterals;
+    CLuxPreviewRenderer sample;
+    sample.setLightCount(std::clamp(lights, 1, 4096));
+    QStringList missing = starts.keys(), unsupported, lit;
+    QVariantList timelines;
+    QHash<QString, double> ages;
+    // Composite in library order. A shared pattern has only one running instance.
+    for (const auto &v : library) {
+        const auto scene = v.toMap();
+        const QString name = scene.value(u"name"_s).toString();
+        if (!starts.contains(name))
+            continue;
+        missing.removeAll(name);
+        const double age = (showMs - starts.value(name)) / 1000.0;
+        timelines.append(QVariantMap{{u"scene"_s, name}, {u"time"_s, age},
+                                     {u"timeline"_s, scene.value(u"timeline"_s)}});
+        const auto patterns = scene.value(u"patterns"_s).toList();
+        for (const auto &item : patterns) {
+            const auto params = item.toMap();
+            const QString key = params.value(u"name"_s).toString();
+            if (!ages.contains(key)) {
+                if (auto pattern = createLuxPattern(params, sample.m_nLights))
+                    sample.m_patterns.push_back(std::move(pattern));
+                else
+                    unsupported.append(key);
+            }
+            ages[key] = std::max(ages.value(key), age);
+        }
+    }
+    sample.setTimelines(timelines);
+    for (auto &pattern : sample.m_patterns) {
+        if (!pattern->enabled() || pattern->timelineGate() <= 0)
+            continue;
+        pattern->tick(sample.patternSeconds(pattern->name(), ages.value(pattern->name())));
+        lit.append(pattern->name());
+    }
+    return {{u"frame"_s, sample.composite()}, {u"lit"_s, lit}, {u"missing"_s, missing},
+            {u"unsupported"_s, unsupported}};
 }

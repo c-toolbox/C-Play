@@ -9,6 +9,13 @@
 #include "layersmodel.h"
 #include "slidesmodel.h"
 #include <layers/baselayer.h>
+#include <layers/controllayer.h>
+#include <layers/restlayer.h>
+#include "utils/showrehearsal.h"
+#ifdef CLUX_SUPPORT
+#include "application.h"
+#include "clux/cluxpreviewrenderer.h"
+#endif
 
 #include <QTimer>
 #include <algorithm>
@@ -122,6 +129,34 @@ void PresentationTimelineModel::reconnectSlides() {
     }
 }
 
+namespace {
+QVariantList describeSlides(const QList<QSharedPointer<LayersModel>> &slides) {
+    QVariantList result;
+    for (const auto &slide : slides) {
+        QVariantMap info;
+        info[QStringLiteral("name")] = slide ? slide->getLayersName() : QString();
+        const int introMs = slide ? slide->viewIntroMs() : 0;
+        info[QStringLiteral("introMs")] = introMs;
+        info[QStringLiteral("outroMs")] = slide ? slide->viewOutroMs() : 0;
+        info[QStringLiteral("hasTimeline")] = slide && slide->getHasTimeline();
+        info[QStringLiteral("animated")] = slide && slide->hasTimelineKeyframes();
+        info[QStringLiteral("skipped")] = !slide || slide->slideSkipped();
+        info[QStringLiteral("autoAdvanceMs")] = slide ? slide->autoAdvanceMs() : 0;
+        QVariantList steps;
+        if (slide && slide->hasTimelineKeyframes()) {
+            const QVariantList starts = slide->introStepStarts();
+            for (const QVariant &v : starts) {
+                if (v.toInt() < introMs)
+                    steps.append(v);
+            }
+        }
+        info[QStringLiteral("steps")] = steps;
+        result.append(info);
+    }
+    return result;
+}
+}
+
 void PresentationTimelineModel::rebuild() {
     m_rebuildTimer->stop();
     reconnectSlides();
@@ -134,28 +169,7 @@ void PresentationTimelineModel::rebuild() {
         const QList<QSharedPointer<LayersModel>> slides = m_slides->snapshotSlides();
         const int slideCount = static_cast<int>(slides.size());
 
-        for (int s = 0; s < slideCount; ++s) {
-            const LayersModel *slide = slides.at(s).get();
-            QVariantMap info;
-            info[QStringLiteral("name")] = slide ? slide->getLayersName() : QString();
-            info[QStringLiteral("introMs")] = slide ? slide->viewIntroMs() : 0;
-            info[QStringLiteral("outroMs")] = slide ? slide->viewOutroMs() : 0;
-            info[QStringLiteral("hasTimeline")] = slide && slide->getHasTimeline();
-            info[QStringLiteral("animated")] = slide && slide->hasTimelineKeyframes();
-            info[QStringLiteral("skipped")] = slide && slide->slideSkipped();
-            info[QStringLiteral("autoAdvanceMs")] = slide ? slide->autoAdvanceMs() : 0;
-            QVariantList steps;
-            if (slide && slide->hasTimelineKeyframes()) {
-                const int introMs = slide->viewIntroMs();
-                const QVariantList starts = slide->introStepStarts();
-                for (const QVariant &v : starts) {
-                    if (v.toInt() < introMs)
-                        steps.append(v);
-                }
-            }
-            info[QStringLiteral("steps")] = steps;
-            slideInfo.append(info);
-        }
+        slideInfo = describeSlides(slides);
 
         if (LayersModel *master = m_slides->masterSlide()) {
             const Layers masterLayers = master->getLayers();
@@ -222,6 +236,283 @@ void PresentationTimelineModel::rebuild() {
     }
     m_slideInfo = slideInfo;
     Q_EMIT slidesChanged();
+}
+
+namespace {
+using namespace Qt::StringLiterals;
+
+bool isCommand(const BaseLayer &layer) {
+    return layer.type() == BaseLayer::REST || layer.type() == BaseLayer::TCP || layer.type() == BaseLayer::CONTROL;
+}
+
+void readCue(cplay::rehearsal::Cues &cues, const BaseLayer &layer, qint64 at) {
+    if (layer.type() == BaseLayer::REST) {
+        const auto &rest = static_cast<const RestLayer &>(layer);
+        cues.rest(rest.method(), QString::fromStdString(rest.url()), at);
+    } else if (layer.type() == BaseLayer::CONTROL) {
+        const auto &control = static_cast<const ControlLayer &>(layer);
+        cues.control(QString::fromStdString(control.operation()), QString::fromStdString(control.parameter()), at);
+    } else {
+        ++cues.unmodelled;
+    }
+}
+
+// Keep both layer opacity (which drives playback) and the render-time modifiers.
+QVariantMap layerReport(BaseLayer &layer, int owner, const LayersModel::RehearsalSample &sample,
+                        qint64 elapsedMs, bool exiting, bool inSpan) {
+    using namespace cplay::rehearsal;
+    const auto &a = sample.animation;
+    QVariantMap report{{u"title"_s, QString::fromStdString(layer.title())},
+                       {u"type"_s, QString::fromStdString(layer.typeName())},
+                       {u"owner"_s, owner}, {u"exiting"_s, exiting}, {u"inSpan"_s, inSpan},
+                       {u"alpha"_s, sample.alpha}, {u"visibility"_s, sample.alpha * a.alphaMul},
+                       {u"effects"_s, sample.effects}, {u"keyframes"_s, sample.keyframes}};
+    if (layer.eofMode() >= 0 && inSpan) {
+        const bool section = layer.loopTimeEnabled();
+        const auto time = mediaTime(elapsedMs, layer.duration(), section ? layer.loopTimeA() : 0.,
+                                    section ? layer.loopTimeB() : 0., layer.eofMode() != 0);
+        report[u"playing"_s] = sample.alpha > 0 && !time.paused;
+        report[u"position"_s] = time.seconds;
+        report[u"elapsedOnly"_s] = !time.lengthKnown;
+    }
+    if (a.hasMask())
+        report[u"mask"_s] = a.maskProgress;
+    if (a.hasParticles())
+        report[u"particles"_s] = a.particleProgress;
+    if (a.scale != 1.f)
+        report[u"scale"_s] = a.scale;
+    if (a.spin != 0.f)
+        report[u"spin"_s] = a.spin;
+    if (a.move != glm::vec2(0.f))
+        report[u"move"_s] = QVariantList{a.move.x, a.move.y};
+    if (a.rotateOffset != glm::vec3(0.f)) {
+        const auto v = layer.rotate() + a.rotateOffset;
+        report[u"rotation"_s] = QVariantList{v.x, v.y, v.z};
+    }
+    if (a.translateOffset != glm::vec3(0.f)) {
+        const auto v = layer.translate() + a.translateOffset;
+        report[u"translation"_s] = QVariantList{v.x, v.y, v.z};
+    }
+    if (a.planeAngleOffset != glm::vec3(0.f) || a.planePosOffset != glm::vec3(0.f)) {
+        report[u"angles"_s] = QVariantList{layer.planeAzimuth() + a.planeAngleOffset.x,
+            layer.planeElevation() + a.planeAngleOffset.y, layer.planeRoll() + a.planeAngleOffset.z};
+        const auto horizontal = layer.planeCircular() ? layer.planeCentreDegrees() : layer.planeHorizontal();
+        report[u"plane"_s] = QVariantList{horizontal + a.planePosOffset.x, layer.planeVertical() + a.planePosOffset.y,
+                                         layer.planeDistance() + a.planePosOffset.z};
+        report[u"circular"_s] = layer.planeCircular();
+    }
+    return report;
+}
+}
+
+QVariantMap PresentationTimelineModel::rehearsalState(qint64 showMs, int manualHoldMs, int clickWaitMs,
+                                                       bool includeHidden) const {
+    return sampleShow(showMs, manualHoldMs, clickWaitMs, includeHidden, -1, nullptr);
+}
+
+QVariantMap PresentationTimelineModel::slideStartInfo(int slide, int manualHoldMs, int clickWaitMs) const {
+    if (slide < 0)
+        return {};
+    return sampleShow(0, manualHoldMs, clickWaitMs, false, slide, nullptr);
+}
+
+QList<PresentationTimelineModel::StartLayer> PresentationTimelineModel::startLayers(
+        int slide, int manualHoldMs, int clickWaitMs) const {
+    QList<StartLayer> layers;
+    sampleShow(0, manualHoldMs, clickWaitMs, false, slide, &layers);
+    return layers;
+}
+
+QVariantMap PresentationTimelineModel::sampleShow(qint64 showMs, int manualHoldMs, int clickWaitMs,
+        bool includeHidden, int beforeSlide, QList<StartLayer> *restore) const {
+    using namespace Qt::StringLiterals;
+    using namespace cplay::rehearsal;
+    if (!m_slides)
+        return {};
+    const auto slides = m_slides->snapshotSlides();
+    const auto info = describeSlides(slides);
+    const bool entry = beforeSlide >= 0;
+    if (beforeSlide >= slides.size() || (entry && !slides[beforeSlide]))
+        return {};
+    const auto clocks = schedule(entry ? info.first(beforeSlide) : info, manualHoldMs, clickWaitMs);
+    if (clocks.isEmpty() && !entry)
+        return {};
+
+    const qint64 end = clocks.isEmpty() ? 0 : clocks.last().end();
+    const qint64 duration = entry ? end : end + slides[clocks.last().slide]->viewOutroMs();
+    const qint64 now = entry ? end : std::clamp<qint64>(showMs, 0, duration);
+    int current = -1;
+    QVariantList plan;
+    for (int i = 0; i < clocks.size(); ++i) {
+        const auto &clock = clocks[i];
+        if (clock.start <= now)
+            current = i;
+        if (entry)
+            continue;
+        plan.append(QVariantMap{{u"slide"_s, clock.slide}, {u"start"_s, clock.start},
+            {u"holdStart"_s, clock.holdStart()}, {u"end"_s, clock.end()},
+            {u"steps"_s, info[clock.slide].toMap().value(u"steps"_s)},
+            {u"label"_s, u"%1. %2"_s.arg(clock.slide + 1).arg(slides[clock.slide]->getLayersName())}});
+    }
+    int waiting = 0;
+    const int local = current < 0 ? 0 : clocks[current].animationTime(now, &waiting);
+    const bool finalExit = !entry && now >= end;
+    const auto *incoming = current < 0 ? nullptr : slides[clocks[current].slide].get();
+    const float fade = incoming ? incoming->rehearsalFade(local) : 0.f;
+    Cues cues;
+    QVariantList layers;
+    QSet<const BaseLayer *> seen;
+    QHash<const BaseLayer *, qint64> starts;
+    QHash<const BaseLayer *, int> owners;
+
+    // Master layers are independent of slide triggers. Use their configured
+    // visibility as the initial condition, with a skipped master suppressed.
+    const auto *master = m_slides->masterSlide();
+    for (const auto &layer : master->renderOrderShared()) {
+        if (!layer)
+            continue;
+        LayersModel::RehearsalSample sample;
+        sample.alpha = master->slideSkipped() ? 0.f : layer->alpha();
+        if (isCommand(*layer)) {
+            if (sample.alpha > 0)
+                readCue(cues, *layer, 0);
+        } else if (includeHidden || sample.alpha > 0) {
+            if (restore && layer->eofMode() >= 0)
+                restore->append({layer, sample, now});
+            layers.append(layerReport(*layer, -1, sample, now, false, sample.alpha > 0));
+        }
+    }
+    for (int i = 0; i < slides.size(); ++i) {
+        if (slides[i]) {
+            for (const auto &owned : slides[i]->getLayers())
+                owners.insert(owned.first.get(), i);
+        }
+    }
+
+    // Only the active slide and its predecessor can still have running layers.
+    // Avoid evaluating the animation tracks of unrelated media on every seek.
+    QSet<const BaseLayer *> players;
+    for (int i = std::max(0, current - 1); i <= current; ++i) {
+        for (const auto &layer : slides[clocks[i].slide]->renderOrderShared()) {
+            if (layer && layer->eofMode() >= 0)
+                players.insert(layer.get());
+        }
+    }
+
+    // Visit the cue boundaries only. Earlier slides contribute scene actions,
+    // transport changes and the last start of a carried player. No frames are run.
+    for (int i = 0; i <= current; ++i) {
+        const auto &cue = clocks[i];
+        const auto &slide = slides[cue.slide];
+        const bool previous = !entry && i == current - 1 && !finalExit;
+        const bool leaving = previous || (i == current && finalExit);
+        const qint64 exitTime = now - cue.end();
+        const bool hasExit = slide->hasTimelineKeyframes() && slide->hasOutro();
+        const int time = i == current ? local : cue.intro;
+        const auto at = [&](int ms, bool afterClick) {
+            return ms > cue.intro ? cue.end() + ms - cue.intro : cue.timeOf(ms, afterClick);
+        };
+        const auto order = slide->renderOrderShared();
+        for (const auto &layer : order) {
+            if (!layer)
+                continue;
+            const auto *key = layer.get();
+            if (isCommand(*layer)) {
+                if (!seen.contains(key) && layer->maximumAlpha() > 0)
+                    readCue(cues, *layer, cue.start);
+                seen.insert(key);
+                continue;
+            }
+            const bool carried = previous && incoming->containsLayer(key);
+            const bool draw = i == current || (previous && !carried && (hasExit ? exitTime < slide->viewOutroMs() : fade < 1.f));
+            if (!draw && !players.contains(key))
+                continue;
+            const int exitMs = draw && leaving && hasExit ? int(exitTime) : -1;
+            auto sample = slide->rehearsalSample(slide->rowOfLayer(key), time, exitMs);
+            if (draw && leaving && !hasExit) {
+                const float mix = finalExit ? float(exitTime) / slide->viewOutroMs() : fade;
+                sample.alpha = std::min(sample.alpha, layer->maximumAlpha() * (1.f - mix));
+            }
+            qint64 elapsedMs = 0;
+            if (players.contains(key)) {
+                qint64 start = starts.value(key, cue.start);
+                if (sample.restartMs >= 0)
+                    start = at(sample.restartMs, !sample.restartOnArrival);
+                if (sample.alpha > 0.f) {
+                    starts.insert(key, start);
+                    elapsedMs = now - start;
+                } else {
+                    // A player pauses on the first zero frame. Its position
+                    // stays there until it starts again from the in point.
+                    const qint64 paused = sample.pauseMs > sample.restartMs ? at(sample.pauseMs, false)
+                        : leaving ? now : cue.start;
+                    elapsedMs = paused - start;
+                    starts.remove(key);
+                }
+            }
+            if (draw) {
+                if (restore)
+                    restore->append({layer, sample, elapsedMs});
+                seen.insert(key);
+                layers.append(layerReport(*layer, owners.value(key), sample, elapsedMs, leaving, true));
+            }
+        }
+    }
+    if (includeHidden) {
+        for (int i = 0; i < slides.size(); ++i) {
+            if (!slides[i])
+                continue;
+            for (const auto &owned : slides[i]->getLayers()) {
+                if (owned.first && !seen.contains(owned.first.get()) && !isCommand(*owned.first))
+                    layers.append(layerReport(*owned.first, i, {}, 0, false, false));
+            }
+        }
+    }
+    QVariantMap result{{u"plan"_s, plan}, {u"current"_s, current}, {u"now"_s, now},
+        {u"duration"_s, duration}, {u"local"_s, local}, {u"waiting"_s, waiting},
+        {u"finalExit"_s, finalExit}, {u"layers"_s, layers}, {u"unmodelled"_s, cues.unmodelled},
+        {u"lightingCues"_s, cues.lightingCues}, {u"scenes"_s, cues.scenes.keys()}};
+    if (cues.hasPlayer) {
+        result[u"player"_s] = QVariantMap{{u"playing"_s, cues.playing}, {u"source"_s, cues.source}, {u"section"_s, cues.section},
+            {u"known"_s, cues.positionKnown}, {u"position"_s, cues.positionAt(now)}, {u"speed"_s, cues.speed}};
+    }
+    if (entry) {
+        // A scene explicitly set on the incoming slide must not race a restore
+        // request for that scene. Keep unrelated lighting outside the show alone.
+        Cues target;
+        for (const auto &layer : slides[beforeSlide]->getLayers()) {
+            if (layer.first && isCommand(*layer.first) && layer.first->maximumAlpha() > 0)
+                readCue(target, *layer.first, now);
+        }
+        // Jumping back must also turn off scenes first introduced later in
+        // this show. Never take ownership of another show's light settings.
+        Cues future;
+        for (int i = beforeSlide + 1; i < slides.size(); ++i) {
+            if (!slides[i] || slides[i]->slideSkipped())
+                continue;
+            for (const auto &owned : slides[i]->getLayers()) {
+                if (owned.first && owned.first->type() == BaseLayer::REST && owned.first->maximumAlpha() > 0)
+                    readCue(future, *owned.first, 0);
+            }
+        }
+        cues.sceneNames.unite(future.sceneNames);
+        cues.servers.unite(future.servers);
+        if (target.replacedScenes)
+            cues.sceneNames.clear();
+        else
+            cues.sceneNames.subtract(target.sceneNames);
+        result[u"sceneNames"_s] = cues.sceneNames.values();
+        result[u"servers"_s] = cues.servers.values();
+        result[u"previous"_s] = current < 0 ? -1 : clocks[current].slide;
+        return result;
+    }
+#ifdef CLUX_SUPPORT
+    if (!cues.scenes.isEmpty() && Application::isCreated()) {
+        if (const auto *client = Application::instance().cluxClient(); client && client->nLights() > 0)
+            result[u"lights"_s] = CLuxPreviewRenderer::sceneSnapshot(client->scenes(), cues.scenes, now, client->nLights());
+    }
+#endif
+    return result;
 }
 
 // ---- Editing ---------------------------------------------------------------------

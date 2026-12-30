@@ -10,6 +10,7 @@
 #include <QObject>
 #include <QElapsedTimer>
 #include <QHash>
+#include <QMap>
 #include <QSet>
 #include <QTimer>
 #include <QVariantList>
@@ -54,6 +55,11 @@ public:
     // server does when a scene replaces the whole stack.
     void restartTimelines();
 
+    // Sample a private pattern stack at a show time, without starting a preview or
+    // touching the editor's pattern clocks, pending commands or server connection.
+    static QVariantMap sceneSnapshot(const QVariantList &library, const QMap<QString, qint64> &starts,
+                                     qint64 showMs, int lights);
+
     // Start or stop ticking at the server's tick rate (~30 fps).
     Q_INVOKABLE void start();
     Q_INVOKABLE void stop();
@@ -67,6 +73,7 @@ private:
     // patterns in place when they keep their name, as the server's stacks do.
     void rebuild();
     void onTick();
+    QVariantList composite() const;
 
     // shared/timeline.ts: a stretch during which a pattern is lit, easing in and out.
     struct Clip {
@@ -88,6 +95,7 @@ private:
     // pattern as its timelines have it (the brightest where several time the same one).
     void advancePlaybacks(double dt);
     void updateGates();
+    double patternSeconds(const QString& name, double age) const;
 
     QTimer m_timer;
     QElapsedTimer m_elapsed;
