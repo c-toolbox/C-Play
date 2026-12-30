@@ -87,6 +87,14 @@ The time estimate uses the saved automatic holds and the **Manual hold** and **W
 * **Restore main player** applies the estimated position, speed and play state to the loaded item. If the required playlist item is different, **Cue playlist item paused** loads it immediately. This cue takes effect even if you later cancel the start.
 * **Restore C-Lux scene switches** is available with a live connection to the show's light server. It reconciles the show's scenes and leaves unrelated scenes alone. Newly applied lighting timelines start at zero. The chosen slide still runs its own lighting commands.
 
+#### Default slide transition
+
+Right-click the **destination slide** in the Slides panel or its header in the Presentation timeline. Choose **Default slide transition…** and select **Fade** or one of the seven spatial effects. Set the duration and, where available, the direction and edge feathering. Choose **OK** to save the choice with that slide. **Fade** restores the usual presentation timing.
+
+The incoming and outgoing layers share one transition. A spherical wipe, for example, reveals the incoming panorama as it conceals the outgoing one. A planet with a Zoom entrance still zooms, a title with an explicit Fade still fades, and a logo kept across both slides stays visible. Entrance and exit choices are checked separately. Keyframes take priority. Audio still follows the slide's volume ramp.
+
+An unedited **Automatic fade** created by a timeline can use the slide default. Editing that fade gives it priority. Presentations saved before Beta 27 keep their existing Fade effects because those files do not distinguish generated fades from ones you added. A transition finishes by the first click stop or the end of the intro, whichever comes first.
+
 #### Duplicate a slide
 
 Select a slide and click ![](/assets/icons/edit-duplicate.svg), or right-click the slide and choose **Duplicate slide**. The copy is placed after the slide and selected. It has the same layers, timeline, effects, notes and other slide settings, but starts hidden and unlocked.

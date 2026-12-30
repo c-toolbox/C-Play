@@ -211,7 +211,8 @@ void PresentationTimelineModel::rebuild() {
                     const LayersModel *slide = slides.at(s).get();
                     if (!slide)
                         continue;
-                    QVariantMap segment = slide->timelineViewOfLayer(layer, s == lane.lastSlide);
+                    const auto *next = s + 1 < slideCount ? slides.at(s + 1).get() : nullptr;
+                    QVariantMap segment = slide->timelineViewOfLayer(layer, s == lane.lastSlide, next);
                     if (segment.isEmpty())
                         continue;
                     segment[QStringLiteral("slide")] = s;
@@ -275,8 +276,10 @@ QVariantMap layerReport(BaseLayer &layer, int owner, const LayersModel::Rehearsa
         report[u"position"_s] = time.seconds;
         report[u"elapsedOnly"_s] = !time.lengthKnown;
     }
-    if (a.hasMask())
+    if (a.hasMask()) {
         report[u"mask"_s] = a.maskProgress;
+        report[u"maskInverted"_s] = a.maskInvert != 0;
+    }
     if (a.hasParticles())
         report[u"particles"_s] = a.particleProgress;
     if (a.scale != 1.f)
@@ -358,7 +361,7 @@ QVariantMap PresentationTimelineModel::sampleShow(qint64 showMs, int manualHoldM
     const int local = current < 0 ? 0 : clocks[current].animationTime(now, &waiting);
     const bool finalExit = !entry && now >= end;
     const auto *incoming = current < 0 ? nullptr : slides[clocks[current].slide].get();
-    const float fade = incoming ? incoming->rehearsalFade(local) : 0.f;
+    const float fade = incoming ? incoming->transitionProgress(local) : 0.f;
     Cues cues;
     QVariantList layers;
     QSet<const BaseLayer *> seen;
@@ -424,14 +427,21 @@ QVariantMap PresentationTimelineModel::sampleShow(qint64 showMs, int manualHoldM
                 continue;
             }
             const bool carried = previous && incoming->containsLayer(key);
-            const bool draw = i == current || (previous && !carried && (hasExit ? exitTime < slide->viewOutroMs() : fade < 1.f));
+            const bool paired = previous && !carried && incoming->transition().spatial()
+                && slide->acceptsTransition(key, cplay::anim::EffectPhase::Outro);
+            const bool ownExit = hasExit && !paired;
+            const bool draw = i == current || (previous && !carried && (ownExit ? exitTime < slide->viewOutroMs() : fade < 1.f));
             if (!draw && !players.contains(key))
                 continue;
-            const int exitMs = draw && leaving && hasExit ? int(exitTime) : -1;
+            const int exitMs = draw && leaving && ownExit ? int(exitTime) : -1;
             auto sample = slide->rehearsalSample(slide->rowOfLayer(key), time, exitMs);
-            if (draw && leaving && !hasExit) {
+            if (draw && leaving && !ownExit) {
                 const float mix = finalExit ? float(exitTime) / slide->viewOutroMs() : fade;
                 sample.alpha = std::min(sample.alpha, layer->maximumAlpha() * (1.f - mix));
+                if (paired) {
+                    incoming->transition().apply(mix, true, sample.animation);
+                    sample.effects = {QString::fromUtf8(cplay::anim::effectPresetName(incoming->transition().preset))};
+                }
             }
             qint64 elapsedMs = 0;
             if (players.contains(key)) {

@@ -69,6 +69,8 @@ struct LayerEffect {
     int direction = static_cast<int>(EffectDirection::Left);
     float feather = 0.1f;
     float amount = 1.f;
+    // Generated timeline fades yield to a slide default until the user edits them.
+    bool automaticFade = false;
     // Particles: particle columns across the texture.
     int particles = 32;
     // Move: where the plane ends up; it starts from wherever earlier moves left it,
@@ -81,6 +83,18 @@ struct LayerEffect {
 // Applies one effect at linear progress p in [0,1] of its own time span.
 // Move effects depend on the pose before them and are evaluated by the timeline instead.
 void applyEffect(const LayerEffect &effect, float progress, LayerAnimState &state);
+
+// The destination slide owns both sides of a transition. A regular fade uses
+// the existing presentation timing, with no extra render state.
+struct SlideTransition {
+    int preset = static_cast<int>(EffectPreset::Fade);
+    int durationMs = 1000;
+    int direction = static_cast<int>(EffectDirection::Left);
+    float feather = 0.1f;
+
+    bool spatial() const;
+    void apply(float progress, bool leaving, LayerAnimState &state) const;
+};
 
 const char *effectPresetName(int preset);
 int effectPresetCount();

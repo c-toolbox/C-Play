@@ -605,7 +605,8 @@ Window {
                                                 elide: Text.ElideRight
                                                 font.pointSize: 8
                                                 opacity: 0.7
-                                                text: row.modelData.presetName + " • " + (row.modelData.durationMs / 1000).toFixed(2) + " s"
+                                                text: (row.modelData.automaticFade ? qsTr("Automatic fade") : row.modelData.presetName)
+                                                      + " • " + (row.modelData.durationMs / 1000).toFixed(2) + " s"
                                                       + (row.modelData.delayMs > 0 ? " • " + qsTr("delay %1 s").arg((row.modelData.delayMs / 1000).toFixed(2)) : "")
                                             }
                                         }

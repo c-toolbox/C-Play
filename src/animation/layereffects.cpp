@@ -160,6 +160,32 @@ bool effectPresetIsSpatial(int preset) {
     return preset >= static_cast<int>(EffectPreset::SphericalWipe) && preset <= static_cast<int>(EffectPreset::Vortex);
 }
 
+bool SlideTransition::spatial() const {
+    return effectPresetIsSpatial(preset);
+}
+
+void SlideTransition::apply(float progress, bool leaving, LayerAnimState &state) const {
+    if (!spatial() || progress <= 0.f || progress >= 1.f)
+        return;
+    LayerEffect effect;
+    effect.preset = preset;
+    effect.direction = direction;
+    effect.feather = feather;
+    effect.easing = static_cast<int>(Easing::Linear);
+    const bool rotation = preset == static_cast<int>(EffectPreset::DomeRotation);
+    if (rotation && leaving)
+        effect.phase = static_cast<int>(EffectPhase::Outro);
+    applyEffect(effect, progress, state);
+    if (rotation && leaving)
+        state.maskAngle += glm::radians(180.f);
+    else if (!rotation)
+        state.maskInvert = leaving ? 1 : 0;
+
+    // The visibility envelope still controls media transport and volume. Cancel
+    // it for masked pixels only. Rotation uses the envelope as its single fade.
+    state.alphaMul = rotation ? 1.f : 1.f / (leaving ? 1.f - progress : progress);
+}
+
 int effectPresetCategory(int preset) {
     if (effectPresetIsSpatial(preset))
         return 6;

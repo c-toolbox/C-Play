@@ -1882,6 +1882,52 @@ void LayersModel::setAutoAdvanceMs(int ms) {
     Q_EMIT timelineChanged();
 }
 
+QVariantMap LayersModel::slideTransition() const {
+    return {{QStringLiteral("preset"), m_transition.preset},
+            {QStringLiteral("durationMs"), m_transition.durationMs},
+            {QStringLiteral("direction"), m_transition.direction},
+            {QStringLiteral("feather"), m_transition.feather}};
+}
+
+void LayersModel::setSlideTransition(const QVariantMap &values) {
+    using namespace cplay::anim;
+    SlideTransition next;
+    const int preset = values.value(QStringLiteral("preset"), next.preset).toInt();
+    if (effectPresetIsSpatial(preset)) {
+        next.preset = preset;
+        next.durationMs = std::clamp(values.value(QStringLiteral("durationMs"), 1000).toInt(), 1, 60000);
+        next.direction = std::clamp(values.value(QStringLiteral("direction")).toInt(), 0, effectDirectionCount() - 1);
+        const float feather = values.value(QStringLiteral("feather"), 0.1).toFloat();
+        if (std::isfinite(feather))
+            next.feather = std::clamp(feather, 0.f, 1.f);
+    }
+    if (m_transition.preset == next.preset && m_transition.durationMs == next.durationMs
+        && m_transition.direction == next.direction && m_transition.feather == next.feather)
+        return;
+    m_transition = next;
+    if (!m_decodingLayers) {
+        rebuildEffectSchedule();
+        setLayersNeedsSave(true);
+    }
+    Q_EMIT slideTransitionChanged();
+    Q_EMIT timelineChanged();
+}
+
+bool LayersModel::acceptsTransition(const BaseLayer *layer, cplay::anim::EffectPhase phase) const {
+    if (!layer || !layer->hasTexture() || (phase == cplay::anim::EffectPhase::Intro && ownIndexOf(layer) < 0))
+        return false;
+    const auto it = m_layerTimelines.find(layer);
+    if (it == m_layerTimelines.end())
+        return true;
+    if (!activeKeyframes(it->second).isEmpty())
+        return false;
+    for (const auto &effect : it->second.effects) {
+        if (effect.phase == static_cast<int>(phase) && !effect.automaticFade)
+            return false;
+    }
+    return true;
+}
+
 int LayersModel::slideVolume() const {
     return m_slideVolume;
 }
@@ -2894,6 +2940,7 @@ void LayersModel::decodeFromJSON(QJsonObject &obj, const QStringList &forRelativ
     const bool skipped = obj.value(QStringLiteral("skipped")).toBool(false);
     setSlideSkipped(false);
     setAutoAdvanceMs(obj.value(QStringLiteral("autoAdvanceMs")).toInt(0));
+    setSlideTransition(obj.value(QStringLiteral("transition")).toObject().toVariantMap());
     // Set before the layers are added, which then pick it up.
     setSlideVolume(obj.value(QStringLiteral("slideVolume")).toInt(100));
     m_slideVolumeFadeUpTo = 100;
@@ -3442,6 +3489,8 @@ void LayersModel::encodeToJSON(QJsonObject &obj, const QStringList &forRelativeP
         obj.insert(QStringLiteral("skipped"), QJsonValue(true));
     if (m_autoAdvanceMs > 0)
         obj.insert(QStringLiteral("autoAdvanceMs"), QJsonValue(m_autoAdvanceMs));
+    if (m_transition.spatial())
+        obj.insert(QStringLiteral("transition"), QJsonObject::fromVariantMap(slideTransition()));
     if (m_savedSlideVolume != 100)
         obj.insert(QStringLiteral("slideVolume"), QJsonValue(m_savedSlideVolume));
 
@@ -3559,6 +3608,8 @@ QJsonObject LayersModel::encodeTrack(const LayerTimeline &track) const {
             eo.insert(QStringLiteral("order"), e.order);
             eo.insert(QStringLiteral("phase"), e.phase);
             eo.insert(QStringLiteral("preset"), e.preset);
+            if (e.automaticFade)
+                eo.insert(QStringLiteral("automaticFade"), true);
             eo.insert(QStringLiteral("trigger"), e.trigger);
             eo.insert(QStringLiteral("delayMs"), e.delayMs);
             eo.insert(QStringLiteral("durationMs"), e.durationMs);
@@ -3631,6 +3682,8 @@ void LayersModel::decodeTrack(const QJsonObject &o, LayerTimeline &track) const 
         e.order      = eo.value(QStringLiteral("order")).toInt(0);
         e.phase      = std::clamp(eo.value(QStringLiteral("phase")).toInt(0), 0, 1);
         e.preset     = std::clamp(eo.value(QStringLiteral("preset")).toInt(1), 0, cplay::anim::effectPresetCount() - 1);
+        e.automaticFade = e.preset == static_cast<int>(cplay::anim::EffectPreset::Fade)
+            && eo.value(QStringLiteral("automaticFade")).toBool();
         e.trigger    = std::clamp(eo.value(QStringLiteral("trigger")).toInt(1), 0, 2);
         e.delayMs    = std::max(0, eo.value(QStringLiteral("delayMs")).toInt(0));
         e.durationMs = std::max(1, eo.value(QStringLiteral("durationMs")).toInt(500));
@@ -3966,6 +4019,7 @@ void LayersModel::addDefaultFadeEffects(LayerTimeline &track, bool intro, bool o
         LayerEffect e;
         e.phase = phase;
         e.preset = static_cast<int>(EffectPreset::Fade);
+        e.automaticFade = true;
         e.trigger = static_cast<int>(EffectTrigger::WithPrevious);
         e.easing = static_cast<int>(phase == 0 ? Easing::OutCubic : Easing::InCubic);
         e.durationMs = std::max(1, phase == 0 ? introDuration() : outroDuration());
@@ -4143,6 +4197,7 @@ QVariantMap effectToMap(const cplay::anim::LayerEffect &e) {
     m[QStringLiteral("phase")]      = e.phase;
     m[QStringLiteral("preset")]     = e.preset;
     m[QStringLiteral("presetName")] = QString::fromLatin1(cplay::anim::effectPresetName(e.preset));
+    m[QStringLiteral("automaticFade")] = e.automaticFade;
     m[QStringLiteral("trigger")]    = e.trigger;
     m[QStringLiteral("delayMs")]    = e.delayMs;
     m[QStringLiteral("durationMs")] = e.durationMs;
@@ -4359,6 +4414,12 @@ cplay::anim::LayerAnimState LayersModel::evaluateAnimState(int layerIdx, int tim
     if (evaluateMovePose(layer, timeMs, pose))
         setPoseOffsets(layer, pose, state);
 
+    const bool intro = !hasOutro() || timeMs < m_timelineOutroStart;
+    if (intro && m_transition.spatial() && acceptsTransition(layer, EffectPhase::Intro)) {
+        m_transition.apply(float(timeMs) / plainFadeInMs(), false, state);
+        return state;
+    }
+
     const LayerTimeline *track = timelineAt(layerIdx);
     if (!track)
         return state;
@@ -4391,11 +4452,10 @@ cplay::anim::LayerAnimState LayersModel::evaluateAnimState(int layerIdx, int tim
     }
 
     // Effects: intro effects run within [0, outroStart), exit effects from outroStart.
-    const int outroStart = hasOutro() ? m_timelineOutroStart : m_timelineDuration;
-    if (timeMs < outroStart || !hasOutro())
+    if (intro)
         applyScheduledEffects(layer, *track, m_introSchedule, timeMs, true, state);
     else
-        applyScheduledEffects(layer, *track, m_outroSchedule, timeMs - outroStart, false, state);
+        applyScheduledEffects(layer, *track, m_outroSchedule, timeMs - m_timelineOutroStart, false, state);
 
     return state;
 }
@@ -4612,6 +4672,8 @@ void LayersModel::clearAllAnimStates() {
 }
 
 float LayersModel::introAlpha(int row, int timeMs) const {
+    if (m_transition.spatial() && acceptsTransition(rowLayer(row), cplay::anim::EffectPhase::Intro))
+        return std::clamp(float(timeMs) / plainFadeInMs(), 0.f, 1.f);
     const LayerTimeline *track = timelineAt(row);
     if (track && !activeKeyframes(*track).isEmpty())
         return evaluateAlphaAt(row, timeMs);
@@ -4718,7 +4780,9 @@ void LayersModel::rebuildEffectSchedule() {
             int start = 0;
             if (trigger == static_cast<int>(EffectTrigger::OnClick)) {
                 // A leading click step leaves room for the regular slide fade first.
-                const int stepStart = k == 0 ? std::max(1, PresentationSettings::fadeDurationToNextSlide()) : maxEnd;
+                const int firstFade = m_transition.spatial() && !m_hasTimeline ? m_transition.durationMs
+                    : std::max(1, PresentationSettings::fadeDurationToNextSlide());
+                const int stepStart = k == 0 ? firstFade : maxEnd;
                 ++step;
                 m_introStepStarts.append(stepStart);
                 start = stepStart + e.delayMs;
@@ -4773,7 +4837,7 @@ void LayersModel::fitTimelineToEffects() {
 
 void LayersModel::fitEffectsOnlyTiming() {
     const int fadeMs = std::max(1, PresentationSettings::fadeDurationToNextSlide());
-    const int intro = std::max(fadeMs, m_introEffectsSpan);
+    const int intro = std::max(m_transition.spatial() ? m_transition.durationMs : fadeMs, m_introEffectsSpan);
     const int outro = std::max(fadeMs, m_outroEffectsSpan);
     m_timelineOutroStart = intro;
     m_timelineDuration = intro + outro;
@@ -4797,6 +4861,11 @@ const QVector<LayerKeyframe> &LayersModel::activeKeyframes(const LayerTimeline &
 }
 
 int LayersModel::plainFadeInMs() const {
+    if (m_transition.spatial()) {
+        // Never run past a click stop or into the authored exit.
+        const int limit = !m_introStepStarts.isEmpty() ? m_introStepStarts.first() : introDuration();
+        return std::clamp(m_transition.durationMs, 1, std::max(1, limit));
+    }
     // Regular slides fade in over the slide fade; timeline slides over the first intro step.
     if (!m_hasTimeline)
         return std::min(std::max(1, PresentationSettings::fadeDurationToNextSlide()), introDuration());
@@ -4900,6 +4969,7 @@ void LayersModel::updateEffect(int layerIdx, int effectIdx, const QVariantMap &v
     if (!track || effectIdx < 0 || effectIdx >= track->effects.size())
         return;
     LayerEffect &e = track->effects[effectIdx];
+    e.automaticFade = false;
     const bool wasMove = effectPresetIsMove(e.preset);
     const bool wasParticles = effectPresetIsParticles(e.preset);
     auto readInt = [&values](const char *key, int &out, int lo, int hi) {
@@ -4976,6 +5046,7 @@ void LayersModel::moveEffect(int layerIdx, int effectIdx, int newPos) {
     newPos = std::clamp(newPos, 0, static_cast<int>(ordered.size()) - 1);
     if (newPos == current)
         return;
+    track->effects[effectIdx].automaticFade = false;
     ordered.move(current, newPos);
     for (int i = 0; i < ordered.size(); ++i) {
         auto it = m_layerTimelines.find(ordered[i].first);
@@ -5869,10 +5940,10 @@ QVariantList rampEnvelope(int lengthMs, int startMs, int endMs, float from, floa
 int LayersModel::viewIntroMs() const {
     // Same rules as the slide items use to pick a crossfade or the animation (hasTimelineKeyframes).
     if (!hasTimelineKeyframes())
-        return slideFadeMs();
+        return m_transition.spatial() ? m_transition.durationMs : slideFadeMs();
     if (m_hasTimeline)
         return std::max(1, introDuration());
-    return std::max(slideFadeMs(), m_introEffectsSpan);
+    return std::max(m_transition.spatial() ? m_transition.durationMs : slideFadeMs(), m_introEffectsSpan);
 }
 
 int LayersModel::viewOutroMs() const {
@@ -5884,9 +5955,12 @@ int LayersModel::viewOutroMs() const {
     return std::max(slideFadeMs(), m_outroEffectsSpan);
 }
 
-float LayersModel::rehearsalFade(int localMs) const {
-    const int fade = hasTimelineKeyframes() ? plainFadeInMs() : slideFadeMs();
-    return std::clamp(float(localMs) / std::max(1, fade), 0.f, 1.f);
+int LayersModel::transitionDurationMs() const {
+    return std::max(1, hasTimelineKeyframes() ? plainFadeInMs() : viewIntroMs());
+}
+
+float LayersModel::transitionProgress(int localMs) const {
+    return std::clamp(float(localMs) / transitionDurationMs(), 0.f, 1.f);
 }
 
 LayersModel::RehearsalSample LayersModel::rehearsalSample(int row, int localMs, int exitMs) const {
@@ -5899,14 +5973,22 @@ LayersModel::RehearsalSample LayersModel::rehearsalSample(int row, int localMs, 
     const bool exiting = exitMs >= 0 && animated && hasOutro();
     const int time = exiting ? m_timelineOutroStart + exitMs : localMs;
     sample.alpha = layer->maximumAlpha() * (animated ? introAlpha(row, localMs)
-        : ownIndexOfRow(row) < 0 ? 1.f : rehearsalFade(localMs));
+        : ownIndexOfRow(row) < 0 ? 1.f : transitionProgress(localMs));
     if (exiting)
         sample.alpha *= exitAlpha(row, exitMs);
     if (exiting && exitMs >= outroDuration()) {
         sample.alpha = 0.f;
         sample.pauseMs = time;
     }
-    sample.animation = evaluateAnimState(row, time);
+    if (!animated && m_transition.spatial() && acceptsTransition(layer, EffectPhase::Intro))
+        m_transition.apply(transitionProgress(localMs), false, sample.animation);
+    else
+        sample.animation = evaluateAnimState(row, time);
+    if (!exiting && m_transition.spatial() && acceptsTransition(layer, EffectPhase::Intro)) {
+        if (localMs < transitionDurationMs())
+            sample.effects.append(QString::fromUtf8(effectPresetName(m_transition.preset)));
+        return sample;
+    }
     const auto *track = timelineAt(row);
     if (!track)
         return sample;
@@ -5942,7 +6024,7 @@ LayersModel::RehearsalSample LayersModel::rehearsalSample(int row, int localMs, 
     return sample;
 }
 
-QVariantMap LayersModel::timelineViewOfLayer(const BaseLayer *layer, bool leavesHere) const {
+QVariantMap LayersModel::timelineViewOfLayer(const BaseLayer *layer, bool leavesHere, const LayersModel *next) const {
     using namespace cplay::anim;
     QVariantMap result;
     const int row = layer ? rowOfLayer(layer) : -1;
@@ -5956,6 +6038,9 @@ QVariantMap LayersModel::timelineViewOfLayer(const BaseLayer *layer, bool leaves
     const int introMs = viewIntroMs();
     const int outroMs = viewOutroMs();
     const bool outroPlays = animated && hasOutro();
+    const bool spatialIn = m_transition.spatial() && acceptsTransition(layer, EffectPhase::Intro);
+    const bool spatialOut = leavesHere && next && next->transition().spatial()
+        && acceptsTransition(layer, EffectPhase::Outro);
 
     // The first visibility (non-Move) effect of a phase in the schedule, as {start, end}.
     auto firstVisibilityEffect = [&](int phase, int &startMs, int &endMs) {
@@ -5999,7 +6084,11 @@ QVariantMap LayersModel::timelineViewOfLayer(const BaseLayer *layer, bool leaves
     QString inSource;
     int effStart = 0;
     int effEnd = 0;
-    if (!animated) {
+    if (spatialIn) {
+        inSource = QStringLiteral("transition");
+        intro = rampEnvelope(introMs, 0, transitionDurationMs(), 0.f, 1.f);
+    }
+    else if (!animated) {
         inSource = isRef ? QStringLiteral("carried") : QStringLiteral("slideFade");
         intro = isRef ? rampEnvelope(introMs, 0, 0, 1.f, 1.f) : rampEnvelope(introMs, 0, introMs, 0.f, 1.f);
     }
@@ -6029,7 +6118,12 @@ QVariantMap LayersModel::timelineViewOfLayer(const BaseLayer *layer, bool leaves
     QVariantList outro;
     QString outSource;
     if (leavesHere) {
-        if (!outroPlays) {
+        if (spatialOut) {
+            outSource = QStringLiteral("transition");
+            const int duration = next->transitionDurationMs();
+            outro = rampEnvelope(duration, 0, duration, 1.f, 0.f);
+        }
+        else if (!outroPlays) {
             outSource = QStringLiteral("slideFade");
             outro = rampEnvelope(outroMs, 0, slideFadeMs(), 1.f, 0.f);
         }
@@ -6062,8 +6156,21 @@ QVariantMap LayersModel::timelineViewOfLayer(const BaseLayer *layer, bool leaves
     }
 
     QVariantList effects;
+    auto addTransition = [&effects](int phase, const LayersModel *destination) {
+        effects.append(QVariantMap{
+            {QStringLiteral("phase"), phase}, {QStringLiteral("startMs"), 0},
+            {QStringLiteral("endMs"), destination->transitionDurationMs()},
+            {QStringLiteral("name"), QString::fromUtf8(effectPresetName(destination->transition().preset))}
+        });
+    };
+    if (spatialIn)
+        addTransition(0, this);
+    if (spatialOut)
+        addTransition(1, next);
     if (animated && track) {
         for (int phase = 0; phase < 2; ++phase) {
+            if (phase == 0 ? spatialIn : spatialOut)
+                continue;
             const auto &schedule = phase == 0 ? m_introSchedule : m_outroSchedule;
             for (const ScheduledEffect &s : schedule) {
                 if (s.layer != layer || s.effectIdx < 0 || s.effectIdx >= track->effects.size())
@@ -6102,9 +6209,9 @@ QVariantMap LayersModel::timelineViewOfLayer(const BaseLayer *layer, bool leaves
         return m;
     };
     FadeRamp ramp;
-    if (fadeRamp(layer, 0, ramp))
+    if (!spatialIn && fadeRamp(layer, 0, ramp))
         result[QStringLiteral("inRamp")] = rampToMap(ramp);
-    if (leavesHere && fadeRamp(layer, 1, ramp))
+    if (leavesHere && !spatialOut && fadeRamp(layer, 1, ramp))
         result[QStringLiteral("outRamp")] = rampToMap(ramp);
     return result;
 }

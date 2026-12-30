@@ -425,6 +425,9 @@ private:
     void onWebPageSlideStep(quint64 webLayerId, bool forward);
     void updateRecentLoadedPresentations(QString path);
     void onSlideVisibilityChanged(int slideIdx);
+    // Outgoing layers using the destination's clock instead of an independent outro.
+    QHash<const BaseLayer *, std::weak_ptr<BaseLayer>> m_transitionExits;
+    void advanceTransitionExits(float progress);
     // True while the slide that was left runs its own exit over this layer: the incoming
     // slide's fade must then leave the layer's alpha to that exit.
     bool previousSlideExitDrivesLayer(const BaseLayer *layer) const;

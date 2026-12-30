@@ -250,6 +250,7 @@ Window {
     function sourceText(src) {
         switch (src) {
         case "slideFade": return qsTr("slide fade");
+        case "transition": return qsTr("slide transition");
         case "effects": return qsTr("effects");
         case "keyframes": return qsTr("keyframes");
         case "carried": return qsTr("already visible");
@@ -260,6 +261,7 @@ Window {
     function sourceColor(src, fallback) {
         switch (src) {
         case "slideFade": return colorSlideFade;
+        case "transition": return colorEffects;
         case "effects": return colorEffects;
         case "keyframes": return colorKeyframes;
         }
@@ -479,6 +481,10 @@ Window {
     }
 
 
+    SlideTransitionDialog {
+        id: transitionDialog
+    }
+
     // Context menu of a slide header.
     Menu {
         id: slideMenu
@@ -504,6 +510,10 @@ Window {
         MenuItem {
             text: qsTr("Select slide")
             onTriggered: CPlay.slides.selectedSlideIdx = slideMenu.slide
+        }
+        MenuItem {
+            text: qsTr("Default slide transition…")
+            onTriggered: transitionDialog.openFor(CPlay.slides.slide(slideMenu.slide))
         }
         Menu {
             id: autoAdvanceMenu

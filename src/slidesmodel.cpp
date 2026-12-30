@@ -645,6 +645,7 @@ bool SlidesModel::startFromSlide(int index, int manualHoldMs, int clickWaitMs) {
 
     const int previous = previousNotSkippedSlideIdx(index);
     const auto restore = m_timelineModel->startLayers(index, manualHoldMs, clickWaitMs);
+    m_transitionExits.clear();
     // Detach the old trigger while clearing fades. Visibility notifications
     // must not run a crossfade or start any of the old slide's commands.
     m_triggeredSlideIdx = -1;
@@ -674,6 +675,8 @@ void SlidesModel::setTriggeredSlideIdx(int value) {
 }
 
 void SlidesModel::triggerSlide(int value, bool directStart) {
+    // Finish a previous wipe before switching clocks, even on an interrupted cue.
+    advanceTransitionExits(1.f);
     m_previousTriggeredSlideIdx = m_triggeredSlideIdx;
     m_triggeredSlideIdx = std::max(value, -1);
 
@@ -684,6 +687,19 @@ void SlidesModel::triggerSlide(int value, bool directStart) {
         && m_slides[m_previousTriggeredSlideIdx])
         m_slides[m_previousTriggeredSlideIdx]->stopTimeline();
 
+    if (m_previousTriggeredSlideIdx != m_triggeredSlideIdx
+        && m_previousTriggeredSlideIdx >= 0 && m_previousTriggeredSlideIdx < m_slides.size()
+        && m_triggeredSlideIdx >= 0 && m_triggeredSlideIdx < m_slides.size()) {
+        const auto &incoming = m_slides[m_triggeredSlideIdx];
+        const auto &previous = m_slides[m_previousTriggeredSlideIdx];
+        if (incoming->transition().spatial()) {
+            for (const auto &layer : previous->renderOrderShared()) {
+                if (layer && !incoming->containsLayer(layer.get())
+                    && previous->acceptsTransition(layer.get(), cplay::anim::EffectPhase::Outro))
+                    m_transitionExits.insert(layer.get(), layer);
+            }
+        }
+    }
     updateTimelineSuppression(directStart);
     // Same for shows/hides of single layers started on another slide (needs the suppression above).
     if (m_previousTriggeredSlideIdx != m_triggeredSlideIdx) {
@@ -732,6 +748,14 @@ void SlidesModel::setTriggeredSlideVisibility(int value) {
             int localIdx = layers[i].second;
 
             if (localIdx == 0) { // Exact
+                const auto &incoming = m_slides[m_triggeredSlideIdx];
+                if ((incoming->transition().spatial() || layers[i].first->animState().hasSpatialEffect())
+                    && incoming->acceptsTransition(layers[i].first, cplay::anim::EffectPhase::Intro)) {
+                    cplay::anim::LayerAnimState state;
+                    if (m_previousTriggeredSlideIdx != m_triggeredSlideIdx)
+                        incoming->transition().apply(valF, false, state);
+                    layers[i].first->setAnimState(state);
+                }
                 layers[i].first->setAlpha(valF * layers[i].first->maximumAlpha());
                 continue;
             }
@@ -1051,7 +1075,7 @@ void SlidesModel::updateTimelineSuppression(bool directStart) {
         QSet<const BaseLayer*> suppressed;
         if (i != t || directStart) {
             for (const auto& l : slides[i]->renderOrderShared()) {
-                if (i != t && live.contains(l.get()))
+                if (i != t && (live.contains(l.get()) || m_transitionExits.contains(l.get())))
                     suppressed.insert(l.get());
                 // Even a keyframe on the outgoing slide must never replay a
                 // previous command. A carried command is already visible to the
@@ -1797,6 +1821,7 @@ void SlidesModel::updateSelectedSlide() {
 }
 
 void SlidesModel::clearSlides() {
+    advanceTransitionExits(1.f);
     clearUndo();
     {
         std::lock_guard<std::recursive_mutex> lock(m_slidesMutex);
@@ -2481,7 +2506,35 @@ void SlidesModel::updateRecentLoadedPresentations(QString path) {
     PresentationSettings::self()->save();
 }
 
+void SlidesModel::advanceTransitionExits(float progress) {
+    if (m_transitionExits.isEmpty())
+        return;
+    if (m_triggeredSlideIdx < 0 || m_triggeredSlideIdx >= m_slides.size()) {
+        m_transitionExits.clear();
+        return;
+    }
+    const auto &transition = m_slides[m_triggeredSlideIdx]->transition();
+    for (const auto &weak : std::as_const(m_transitionExits)) {
+        const auto layer = weak.lock();
+        if (!layer || layer->visibilitySetByHand())
+            continue;
+        // Keep the layer's last pose. The two sides share a mask and clock,
+        // even when an explicit exit on a different layer lasts longer.
+        auto state = layer->animState();
+        state.maskType = 0;
+        state.particleMode = 0;
+        state.alphaMul = 1.f;
+        transition.apply(progress, true, state);
+        layer->setAnimState(state);
+        layer->setAlpha(leavingAlpha(layer.get(), progress));
+    }
+    if (progress >= 1.f)
+        m_transitionExits.clear();
+}
+
 bool SlidesModel::previousSlideExitDrivesLayer(const BaseLayer *layer) const {
+    if (m_transitionExits.contains(layer))
+        return true;
     const int prev = m_previousTriggeredSlideIdx;
     if (!layer || prev == m_triggeredSlideIdx || prev < 0 || prev >= m_slides.size() || !m_slides.at(prev))
         return false;
@@ -2505,6 +2558,13 @@ bool SlidesModel::fadeOutLeftSlideLayer(BaseLayer *layer, float valF) {
 void SlidesModel::onSlideVisibilityChanged(int slideIdx) {
     if (slideIdx != m_triggeredSlideIdx)
         return;
+    const auto &incoming = m_slides[slideIdx];
+    if (!m_transitionExits.isEmpty()) {
+        const float progress = incoming->timelineRunning()
+            ? incoming->transitionProgress(incoming->timelinePositionMs())
+            : incoming->getLayersVisibility() / 100.f;
+        advanceTransitionExits(progress);
+    }
     if (!slideHasTimelineKeyframes(slideIdx))
         return;
 

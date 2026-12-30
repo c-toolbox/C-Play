@@ -327,6 +327,12 @@ public:
     int autoAdvanceMs() const { return m_autoAdvanceMs; }
     void setAutoAdvanceMs(int ms);
 
+    Q_PROPERTY(QVariantMap slideTransition READ slideTransition WRITE setSlideTransition NOTIFY slideTransitionChanged)
+    QVariantMap slideTransition() const;
+    void setSlideTransition(const QVariantMap &values);
+    const cplay::anim::SlideTransition &transition() const { return m_transition; }
+    bool acceptsTransition(const BaseLayer *layer, cplay::anim::EffectPhase phase) const;
+
     // Scales the volume of the slide's own layers, 0-100, together with the master volume.
     Q_PROPERTY(int slideVolume
         READ slideVolume
@@ -634,17 +640,18 @@ public:
         QStringList effects;
         cplay::anim::LayerAnimState animation;
     };
-    float rehearsalFade(int localMs) const;
+    int transitionDurationMs() const;
+    float transitionProgress(int localMs) const;
     RehearsalSample rehearsalSample(int row, int localMs, int exitMs = -1) const;
     // How the layer shows in this slide, as the presentation timeline draws it:
     // intro / outro: visibility envelopes, lists of {t, a} (t in ms from the start of that
     // part, a in 0..1), mirroring applyTimelineAt() / applyTimelineOutroAt(); the outro is
     // empty unless leavesHere (the layer continues in the next slide otherwise).
-    // inSource / outSource: "slideFade", "keyframes", "effects" or "carried" (already visible).
+    // inSource / outSource: "slideFade", "transition", "keyframes", "effects" or "carried" (already visible).
     // keyframes: {t, a, outro} of a timeline slide; effects: the layer's scheduled effects
     // {phase, startMs, endMs, name, step, move}; row: the layer's row in this slide.
     // Empty when the slide does not contain the layer.
-    QVariantMap timelineViewOfLayer(const BaseLayer *layer, bool leavesHere) const;
+    QVariantMap timelineViewOfLayer(const BaseLayer *layer, bool leavesHere, const LayersModel *next) const;
 
     // ---- Presentation timeline editing ----------------------------------------
 
@@ -698,6 +705,7 @@ Q_SIGNALS:
     void layersEnabledChanged(bool);
     void slideSkippedChanged();
     void autoAdvanceMsChanged();
+    void slideTransitionChanged();
     void slideVolumeChanged();
     void layerHierarchyChanged(int ownIdx);
     void layersNeedsSaveChanged(bool);
@@ -847,6 +855,7 @@ private:
     // Read by the render thread.
     std::atomic_bool m_slideSkipped{false};
     int m_autoAdvanceMs = 0;
+    cplay::anim::SlideTransition m_transition;
     std::atomic_int m_slideVolume{100};
     // The level that was set by hand. Fades and Control layers only change the one above.
     int m_savedSlideVolume = 100;

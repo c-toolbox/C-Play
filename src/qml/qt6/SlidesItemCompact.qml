@@ -117,6 +117,11 @@ ItemDelegate {
             enabled: root.index >= 0 && !root.panel.busyIndicator
             onTriggered: root.panel.offerStartFromSlide(root.index)
         }
+        MenuItem {
+            text: qsTr("Default slide transition…")
+            enabled: root.index >= 0 && !root.panel.busyIndicator
+            onTriggered: root.panel.editSlideTransition(root.index)
+        }
         MenuSeparator {}
         MenuItem {
             text: qsTr("Duplicate slide")

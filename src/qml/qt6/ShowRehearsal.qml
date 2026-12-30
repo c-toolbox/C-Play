@@ -113,7 +113,7 @@ Window {
         if (layer.spin !== undefined)
             parts.push(qsTr("Spin %1°").arg(layer.spin.toFixed(1)));
         if (layer.mask !== undefined)
-            parts.push(qsTr("Reveal %1%").arg(Math.round(layer.mask * 100)));
+            parts.push((layer.maskInverted ? qsTr("Conceal %1%") : qsTr("Reveal %1%")).arg(Math.round(layer.mask * 100)));
         if (layer.particles !== undefined)
             parts.push(qsTr("Assembled %1%").arg(Math.round(layer.particles * 100)));
         if (layer.move)

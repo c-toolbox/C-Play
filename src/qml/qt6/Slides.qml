@@ -280,6 +280,15 @@ Rectangle {
             startDialog.openFor(index, manualHoldSeconds, clickWaitSeconds);
     }
 
+    function editSlideTransition(index) {
+        if (!busyIndicator && index >= 0)
+            transitionDialog.openFor(CPlay.slides.slide(index));
+    }
+
+    SlideTransitionDialog {
+        id: transitionDialog
+    }
+
     StartPresentationDialog {
         id: startDialog
         parent: Overlay.overlay
@@ -382,7 +391,8 @@ Rectangle {
             }
             slideFade.from = visibility;
             slideFade.to = fadeOut ? 0 : 100;
-            slideFade.duration = deck.slideFadeTime;
+            const transition = incoming.slideTransition;
+            slideFade.duration = !fadeOut && transition.preset !== 1 ? transition.durationMs : deck.slideFadeTime;
             slideFade.start();
         }
     }

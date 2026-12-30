@@ -48,8 +48,8 @@ AbstractButton {
         radius: Kirigami.Units.smallSpacing
         color: root.hovered ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.15)
                             : Kirigami.Theme.alternateBackgroundColor
-        border.color: root.hovered ? root.accentColor : Qt.rgba(0.5, 0.5, 0.5, 0.3)
-        border.width: 1
+        border.color: root.hovered || root.checked ? root.accentColor : Qt.rgba(0.5, 0.5, 0.5, 0.3)
+        border.width: root.checked ? 2 : 1
     }
 
     contentItem: ColumnLayout {
