@@ -69,6 +69,7 @@ struct PostEffects {
 
     bool active() const { return enabled != 0; }
     bool has(PostEffectFlag f) const { return (enabled & f) != 0; }
+    bool operator==(const PostEffects &) const = default;
 
     static constexpr int ParamCount = 7;
     // Packs the parameters as the postParams uniform array of CPLAY_POST_GLSL.

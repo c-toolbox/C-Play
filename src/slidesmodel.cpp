@@ -6,6 +6,7 @@
  */
 
 #include "slidesmodel.h"
+#include "animation/effectpaste.h"
 #include "layersmodel.h"
 #include "locationsettings.h"
 #include "presentationsettings.h"
@@ -50,6 +51,7 @@
 #include <QThread>
 
 #include <algorithm>
+#include <bit>
 #include <format>
 #include <functional>
 #include <map>
@@ -1538,9 +1540,10 @@ struct SlidesModel::LayerEditStep {
     bool arrangement = false;
     QByteArray what;
     QElapsedTimer lastEdit;
-    // Reordered layers: the slide and its layers in the order before.
+    // Reordering and effect pastes belong to the slide where the edit was made.
     QPointer<LayersModel> slide;
     QVector<std::weak_ptr<BaseLayer>> order;
+    LayersModel::EffectBatch effects;
     std::weak_ptr<BaseLayer> sourceLayer;
     LayersModel::MediaSource previousSource;
 };
@@ -1628,6 +1631,74 @@ QString SlidesModel::replaceMediaSource(int row, uint identifier, const QUrl &fi
     return {};
 }
 
+// A value snapshot, independent of the regular layer clipboard and its timeout.
+struct SlidesModel::EffectClipboard {
+    QString title;
+    cplay::anim::CopiedEffects effects;
+};
+
+QVariantMap SlidesModel::copiedEffects() const {
+    if (!m_copiedEffects)
+        return {};
+    const auto &effects = m_copiedEffects->effects;
+    return {{QStringLiteral("title"), m_copiedEffects->title},
+            {QStringLiteral("entrance"), effects.phases[0].size()},
+            {QStringLiteral("exit"), effects.phases[1].size()},
+            {QStringLiteral("post"), std::popcount(effects.post.enabled)}};
+}
+
+bool SlidesModel::copyEffects(int row) {
+    LayersModel *slide = selectedSlide();
+    if (!slide || !slide->layerSupportsAnimation(row)
+        || (!slide->layerHasEffects(row) && !slide->layerHasPostEffects(row)))
+        return false;
+    const auto layer = slide->rowLayerShared(row);
+    if (!layer)
+        return false;
+    m_copiedEffects = std::make_shared<EffectClipboard>(slide->layerTitle(row),
+        cplay::anim::CopiedEffects(slide->snapshotTrack(layer.get()).track.effects, layer->postEffects()));
+    Q_EMIT copiedEffectsChanged();
+    return true;
+}
+
+QVariantList SlidesModel::effectPasteTargets(const QList<int> &rows) {
+    QVariantList targets;
+    LayersModel *slide = selectedSlide();
+    if (!slide || !slide->getLayersEnabled())
+        return targets;
+    const QSet<int> marked(rows.cbegin(), rows.cend());
+    for (int row = 0; row < slide->rowCount(); ++row) {
+        if (!marked.contains(row) || !slide->layerSupportsAnimation(row))
+            continue;
+        if (const auto layer = slide->rowLayerShared(row))
+            targets.append(QVariantMap{{QStringLiteral("id"), layer->identifier()},
+                                       {QStringLiteral("title"), slide->layerTitle(row)}});
+    }
+    return targets;
+}
+
+int SlidesModel::pasteEffects(const QList<uint> &ids, bool entrance, bool exit, bool post, bool append) {
+    LayersModel *slide = selectedSlide();
+    if (!slide || !slide->getLayersEnabled() || !m_copiedEffects || ids.isEmpty())
+        return 0;
+    auto source = m_copiedEffects->effects;
+    if (!entrance)
+        source.phases[0].clear();
+    if (!exit)
+        source.phases[1].clear();
+    if (!post)
+        source.post = {};
+
+    auto step = std::make_shared<LayerEditStep>();
+    step->slide = slide;
+    step->effects = slide->pasteEffects(ids, source, append);
+    if (step->effects.changes.isEmpty())
+        return 0;
+    pushLayerEditStep(step);
+    setNeedSync();
+    return step->effects.changes.size();
+}
+
 void SlidesModel::recordLayerOrder() {
     LayersModel *slide = selectedSlide();
     if (!slide || slide->rowCount() < 2)
@@ -1643,6 +1714,23 @@ QString SlidesModel::undoLayerEdit() {
     if (m_layerEditUndo.isEmpty())
         return QString();
     const std::shared_ptr<LayerEditStep> step = m_layerEditUndo.takeLast();
+
+    if (!step->effects.changes.isEmpty()) {
+        if (!step->slide || !step->slide->exchangeEffects(step->effects))
+            return {};
+        // A shared layer may now be on screen in a different slide.
+        if (LayersModel *selected = selectedSlide(); selected && selected != step->slide) {
+            for (const auto &change : std::as_const(step->effects.changes)) {
+                if (change.post) {
+                    const int row = selected->rowOfLayer(change.layer.lock().get());
+                    if (row >= 0)
+                        Q_EMIT selected->postEffectsChanged(row);
+                }
+            }
+        }
+        setNeedSync();
+        return tr("Undid pasting effects in %1").arg(step->slide->getLayersName());
+    }
 
     if (step->slide) {
         if (!step->slide->restoreRowOrder(step->order))
@@ -1702,6 +1790,10 @@ void SlidesModel::followLayerInUndo(const std::weak_ptr<BaseLayer> &from, const 
     for (const auto &step : std::as_const(m_layerEditUndo)) {
         if (sameLayer(step->sourceLayer, from))
             step->sourceLayer = to;
+        for (auto &change : step->effects.changes) {
+            if (sameLayer(change.layer, from))
+                change.layer = to;
+        }
         for (PlacementEdit &edit : step->placements) {
             if (sameLayer(edit.layer, from))
                 edit.layer = to;

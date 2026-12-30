@@ -126,6 +126,12 @@ ItemDelegate {
 
     Menu {
         id: copyLayerMenu
+        property var effectTargets: []
+        onAboutToShow: {
+            const rows = root.panel.isMarked(root.index) ? root.panel.markedIndices : [root.index];
+            effectTargets = CPlay.slides.copiedEffects.title !== undefined
+                ? CPlay.slides.effectPasteTargets(rows) : [];
+        }
         MenuItem {
             text: qsTr("Replace Media Source…")
             visible: root.model.hasFileSource
@@ -136,6 +142,18 @@ ItemDelegate {
             text: qsTr("Arrange Layers…")
             enabled: CPlay.slides.selected.layersEnabled
             onTriggered: root.panel.arrangeRows(root.panel.isMarked(root.index) ? root.panel.markedIndices : [root.index])
+        }
+        MenuItem {
+            text: qsTr("Copy Effects")
+            enabled: CPlay.slides.selected.layersEnabled
+                     && (effectsIndicatorIcon.hasEntranceExit || effectsIndicatorIcon.hasPostEffects)
+                     && CPlay.slides.selected.layerSupportsAnimation(root.index)
+            onTriggered: root.panel.copyEffects(root.index)
+        }
+        MenuItem {
+            text: qsTr("Paste Effects…")
+            enabled: CPlay.slides.selected.layersEnabled && copyLayerMenu.effectTargets.length > 0
+            onTriggered: root.panel.pasteEffects(copyLayerMenu.effectTargets)
         }
         MenuItem { 
             action: root.panel.hostWindow.playerActions.layerCopyAction

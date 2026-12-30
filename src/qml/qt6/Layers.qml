@@ -527,6 +527,23 @@ Rectangle {
         hostWindow: layersRoot.hostWindow
     }
 
+    function copyEffects(row: int) {
+        if (CPlay.slides.copyEffects(row))
+            hostWindow.displayOverlay.message(qsTr("Copied effects from “%1”").arg(CPlay.slides.copiedEffects.title));
+    }
+
+    function pasteEffects(targets) {
+        pasteDialog.openFor(targets);
+    }
+
+    PasteEffectsDialog {
+        id: pasteDialog
+        deck: CPlay.slides
+        onPasted: count => layersRoot.hostWindow.displayOverlay.message(
+            count === 0 ? qsTr("No effects changed")
+                        : count === 1 ? qsTr("Pasted effects on one layer") : qsTr("Pasted effects on %1 layers").arg(count))
+    }
+
     function replaceMediaSource(row: int, owner: Window) {
         const info = CPlay.slides.selected.mediaSourceInfo(row);
         if (!info.id)

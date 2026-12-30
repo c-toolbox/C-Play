@@ -6,6 +6,7 @@
  */
 
 #include "layersmodel.h"
+#include "animation/effectpaste.h"
 #include "utils/separatecopy.h"
 #include "utils/guardedthread.h"
 #include "gridsettings.h"
@@ -5062,6 +5063,94 @@ void LayersModel::moveEffect(int layerIdx, int effectIdx, int newPos) {
 bool LayersModel::layerSupportsAnimation(int layerIdx) const {
     const BaseLayer *layer = rowLayer(layerIdx);
     return layer && layer->hasTexture();
+}
+
+LayersModel::EffectBatch LayersModel::pasteEffects(const QList<uint> &ids,
+                                                  const cplay::anim::CopiedEffects &source, bool append) {
+    EffectBatch batch;
+    const bool animation = !source.phases[0].isEmpty() || !source.phases[1].isEmpty();
+    std::array<int, 2> nextOrder{};
+    if (animation) {
+        for (const auto &[layer, track] : m_layerTimelines) {
+            for (const auto &effect : track.effects)
+                nextOrder[effect.phase] = std::max(nextOrder[effect.phase], effect.order + 1);
+        }
+    }
+
+    // Resolve the original targets in slide order even if rows moved during the dialog.
+    const QSet<uint> targets(ids.cbegin(), ids.cend());
+    for (int row = 0; row < rowCount(); ++row) {
+        const auto *candidate = rowLayer(row);
+        if (!candidate || !targets.contains(candidate->identifier()) || !candidate->hasTexture())
+            continue;
+        const auto layer = rowLayerShared(row);
+        if (layer.get() != candidate)
+            continue;
+        EffectChange change;
+        change.layer = layer;
+        if (animation) {
+            const auto *track = std::as_const(*this).timelineAt(row);
+            const auto before = track ? track->effects : QVector<cplay::anim::LayerEffect>();
+            auto effects = before;
+            source.pasteAnimation(effects, append, nextOrder);
+            if (effects != before)
+                change.animation = std::move(effects);
+        }
+        if (source.post.active()) {
+            const auto before = layer->postEffects();
+            const auto post = source.pastePost(before, append);
+            if (post != before)
+                change.post = post;
+        }
+        if (change.animation || change.post)
+            batch.changes.append(std::move(change));
+    }
+    exchangeEffects(batch);
+    return batch;
+}
+
+bool LayersModel::exchangeEffects(EffectBatch &batch) {
+    bool animationChanged = false;
+    bool postChanged = false;
+    for (auto &change : batch.changes) {
+        const auto layer = change.layer.lock();
+        const int row = layer ? rowOfLayer(layer.get()) : -1;
+        if (row < 0)
+            continue;
+        if (change.animation) {
+            m_layerTimelines[layer.get()].effects.swap(*change.animation);
+            layer->clearAnimState();
+            if (m_layerPlays.removeIf([&](const LayerPlay &p) { return p.layer == layer.get(); }))
+                Q_EMIT layerAnimationFinished(row);
+            animationChanged = true;
+        }
+        if (change.post) {
+            const auto previous = layer->postEffects();
+            layer->setPostEffects(*change.post);
+            change.post = previous;
+            markLayerNeedsSave(row);
+            Q_EMIT postEffectsChanged(row);
+            postChanged = true;
+        }
+    }
+    if (animationChanged) {
+        stopTimerIfIdle();
+        if (m_hasTimeline) {
+            if (batch.duration >= 0) {
+                m_timelineDuration = batch.duration;
+                m_timelineOutroStart = batch.outroStart;
+            }
+            else {
+                batch.duration = m_timelineDuration;
+                batch.outroStart = m_timelineOutroStart;
+            }
+        }
+        rebuildEffectSchedule();
+        fitTimelineToEffects();
+        setLayersNeedsSave(true);
+        Q_EMIT timelineChanged();
+    }
+    return animationChanged || postChanged;
 }
 
 void LayersModel::markLayerNeedsSave(int layerIdx) {

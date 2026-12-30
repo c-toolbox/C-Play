@@ -22,9 +22,11 @@
 #include <atomic>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <unordered_map>
 
 class QTimer;
+namespace cplay::anim { struct CopiedEffects; }
 
 using Layers = QList<QPair<std::shared_ptr<BaseLayer>, int>>;
 
@@ -525,6 +527,20 @@ public:
     Q_INVOKABLE void resetPostEffect(int layerIdx, const QString &effect);
     Q_INVOKABLE void clearPostEffects(int layerIdx);
     Q_INVOKABLE bool layerHasPostEffects(int layerIdx) const;
+
+    // A paste and its undo only exchange effects, leaving keyframes and media alone.
+    struct EffectChange {
+        std::weak_ptr<BaseLayer> layer;
+        std::optional<QVector<cplay::anim::LayerEffect>> animation;
+        std::optional<cplay::anim::PostEffects> post;
+    };
+    struct EffectBatch {
+        QList<EffectChange> changes;
+        int duration = -1;
+        int outroStart = -1;
+    };
+    EffectBatch pasteEffects(const QList<uint> &ids, const cplay::anim::CopiedEffects &source, bool append);
+    bool exchangeEffects(EffectBatch &batch);
 
     // ---- On-click build steps (intro only) --------------------------------
 

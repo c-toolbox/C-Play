@@ -279,6 +279,12 @@ public:
     Q_INVOKABLE void pasteLayer();
     Q_INVOKABLE void pasteLayerAsProperties(int layerIdx);
 
+    Q_PROPERTY(QVariantMap copiedEffects READ copiedEffects NOTIFY copiedEffectsChanged)
+    QVariantMap copiedEffects() const;
+    Q_INVOKABLE bool copyEffects(int row);
+    Q_INVOKABLE QVariantList effectPasteTargets(const QList<int> &rows);
+    Q_INVOKABLE int pasteEffects(const QList<uint> &ids, bool entrance, bool exit, bool post, bool append);
+
     Q_PROPERTY(int slideToPaste
         READ getSlideToPasteIdx
         WRITE setSlideToPasteIdx
@@ -467,6 +473,7 @@ Q_SIGNALS:
     void slidesNameChanged();
     void slideToPasteIdxChanged();
     void copyCleared();
+    void copiedEffectsChanged();
     void previousSlide();
     void nextSlide();
     // The slide steps, without offering the step to web layers again: after
@@ -492,6 +499,8 @@ private:
     SlideVisibilityModel* m_visibilityModel;
     PresentationTimelineModel *m_timelineModel = nullptr;
     std::weak_ptr<BaseLayer> m_layerToCopyFrom;
+    struct EffectClipboard;
+    std::shared_ptr<EffectClipboard> m_copiedEffects;
     cplay::sync::SyncRequest m_syncRequest;
     int m_selectedSlideIdx = -1; // Means master
     int m_previousSelectedSlideIdx = -1;

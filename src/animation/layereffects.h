@@ -53,6 +53,8 @@ struct PlanePose {
     float distance = 0.f;
     float horizontal = 0.f;
     float vertical = 0.f;
+
+    bool operator==(const PlanePose &) const = default;
 };
 
 PlanePose lerpPose(const PlanePose &a, const PlanePose &b, float t);
@@ -78,6 +80,8 @@ struct LayerEffect {
     PlanePose target;
     bool hasStart = false;
     PlanePose start;
+
+    bool operator==(const LayerEffect &) const = default;
 };
 
 // Applies one effect at linear progress p in [0,1] of its own time span.

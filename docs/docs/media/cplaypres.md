@@ -54,6 +54,7 @@ When the presentation has unsaved changes, C-Play asks whether to save them befo
 * The layers of a slide were reordered.
 * Several layers or duplicates were [arranged together](/media/layer-operations#automatic-layer-arrangement). One undo restores all their placements.
 * A layer's [source file](/media/layer-operations#source-file) was replaced.
+* [Effects were pasted](#copy-and-paste-effects) onto one or more layers. One undo restores all affected layers.
 * Something was changed in the presentation timeline.
 
 One drag is one step, and so are changes to the same value within a second of each other. The main video is not a layer, so moving it is not undone. Neither are changes of visibility, volume or other layer settings. The steps are forgotten when another presentation is opened. Change the shortcut in the shortcut editor, as for other actions.
@@ -256,7 +257,7 @@ Open the effects pane in one of these ways:
 * Click **Effects** in the timeline toolbar (the timeline does not have to be enabled).
 * Double-click an effect bar in the timeline.
 
-The pane has three tabs: **Entrance**, **Exit** and **Post Process** (see [Post process effects](/media/layer-operations#post-process-effects)). To add an effect, pick a layer in the *Layer* list, click **Add effect**, and choose a preset from the gallery. Only layers with visual content can be animated, and the master slide has no entrance or exit effects.
+The pane has three tabs, **Entrance**, **Exit** and **Post Process** (see [Post process effects](/media/layer-operations#post-process-effects)). To add an effect, pick a layer in the *Layer* list, click **Add effect**, and choose a preset from the gallery. Only layers with visual content can be animated. On the master slide, showing a layer plays its entrance and hiding it plays its exit.
 
 ![Effects pane](/assets/ui/effects_entrance.png)
 
@@ -299,6 +300,17 @@ Each row shows a timing bar, so you can see when every effect plays within its p
 * **Play intro / Play outro** — Preview the whole phase.
 
 In the timeline, effects are shown as green (entrance) and red (exit) bars below each layer track. Drag a bar to change its delay, or drag its right edge to change its duration.
+
+#### Copy and paste effects
+
+1. Right-click a layer in the Layers panel and choose **Copy Effects**. The copy keeps the settings as they were when you copied them, even if you edit the source or switch slides.
+2. Right-click a destination layer and choose **Paste Effects…**. To paste onto several layers, mark them with **Ctrl** or **Shift** and right-click one of the marked layers. The dialog lists only layers with visual content.
+3. Choose **All effects** or any combination of **Entrance**, **Exit** and **Post process**. Categories with no copied effects are unavailable.
+4. Choose **Replace** or **Append** and click **Paste**. Press **Ctrl + Z** to undo the whole paste.
+
+**Replace** changes only the selected categories. **Append** adds animations at the end of the slide's entrance or exit sequence. It keeps existing post effects and uses the copied settings for matching types. Keyframes, media and placement stay unchanged.
+
+Entrance and exit effects belong to the current slide. Post effects follow the layer across all slides, including when you paste onto a reference.
 
 #### Post process effects
 
