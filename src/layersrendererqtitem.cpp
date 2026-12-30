@@ -52,6 +52,7 @@ uniform int stereoscopicMode;
 uniform vec4 roi;
 uniform bool flipY;
 uniform mat4 quadMatrix;
+out vec4 spatialPosition;
 
 out vec2 tr_uv;
 out vec2 crop_uv;
@@ -59,6 +60,7 @@ out vec2 mask_uv;
 
 void main() {
     gl_Position = quadMatrix * vec4(in_position, 0.0, 1.0);
+    spatialPosition = vec4(gl_Position.xy, 0.0, 0.0);
     mask_uv = in_texCoord;
     tr_uv = flipY ? vec2(in_texCoord.x, 1.0-in_texCoord.y) : in_texCoord;
     tr_uv = (tr_uv * roi.zw) + roi.xy;
@@ -99,6 +101,7 @@ layout (location = 1) in vec3 in_normal;
 layout (location = 2) in vec3 in_position;
 
 uniform mat4 mvp;
+)" CPLAY_SPATIAL_VERTEX_GLSL R"(
 uniform int eye;
 uniform int stereoscopicMode;
 uniform vec4 roi;
@@ -119,7 +122,7 @@ void main() {
     gl_ClipDistance[1] = circularHalfWidth - circularX;
     gl_ClipDistance[2] = circularX - circularSourceBounds.x;
     gl_ClipDistance[3] = circularSourceBounds.y - circularX;
-    gl_Position = mvp * vec4(in_position, 1.0);
+    gl_Position = cplaySpatialVertex(mvp * vec4(in_position, 1.0));
     mask_uv = in_texCoord;
     tr_uv = flipY ? vec2(in_texCoord.x, 1.0-in_texCoord.y) : in_texCoord;
     tr_uv = (tr_uv * roi.zw) + roi.xy;
@@ -191,6 +194,7 @@ layout (location = 1) in vec3 in_normal;
 layout (location = 2) in vec3 in_position;
 
 uniform mat4 mvp;
+)" CPLAY_SPATIAL_VERTEX_GLSL R"(
 
 uniform float scaleToUnitCube;
 uniform bool outside;
@@ -199,7 +203,7 @@ out vec3 tr_position;
 out vec3 tr_normal;
 
 void main() {
-    gl_Position = mvp * vec4(in_position, 1.0);
+    gl_Position = cplaySpatialVertex(mvp * vec4(in_position, 1.0));
     tr_position = in_position * scaleToUnitCube;
 
     if(outside)
@@ -458,6 +462,7 @@ void main() {
 constexpr const char* FisheyeProjection = R"(
 #version 460 core
 
+)" CPLAY_SPATIAL_VERTEX_GLSL R"(
 uniform mat4 model;      // layer transform only (rotation/translation), no camera
 uniform float halfFov;   // half field of view of the dome, in radians
 uniform int lens;                    // 0 = fisheye, 1 = sphere view
@@ -466,7 +471,7 @@ uniform mat4 sphereViewProjection;   // sphere view: camera outside the sphere
 uniform float sphereHorizon;         // sphere view: z of the visible horizon on the sphere
 
 vec4 fisheye_project(vec3 pos, out float radius) {
-    vec3 dir = (model * vec4(pos, 1.0)).xyz;
+    vec3 dir = cplaySpatialVertex(model * vec4(pos, 1.0)).xyz;
     float len = length(dir);
     if (len < 1e-6) {
         radius = 0.0;
@@ -2869,6 +2874,7 @@ struct QtUniformSetter {
     void set1i(int loc, int v) const { prg->setUniformValue(loc, static_cast<GLint>(v)); }
     void set1f(int loc, float v) const { prg->setUniformValue(loc, static_cast<GLfloat>(v)); }
     void set2f(int loc, float a, float b) const { prg->setUniformValue(loc, a, b); }
+    void setMatrix(int loc, const glm::mat4 &m) const { prg->setUniformValue(loc, QMatrix4x4(glm::value_ptr(m)).transposed()); }
     void set4fv(int loc, int count, const float *v) const { prg->setUniformValueArray(loc, v, count, 4); }
 };
 }
@@ -2999,6 +3005,11 @@ void LayersRendererQtOpenGLObject::renderLayer(const BaseLayer* layer, int eyeMo
     const glm::vec3 trans = layer->renderTranslate();
     const auto anim = preview ? cplay::anim::LayerAnimState{} : layer->animState();
     const bool animActive = !preview && layer->animActive();
+    glm::mat4 domeToClip(1.f);
+    if (anim.hasSpatialEffect() && !lensProjection()) {
+        domeToClip = glm::rotate(glm::make_mat4((projectionMatrix * viewMatrix).constData()),
+                                 glm::radians(-angle), glm::vec3(1.f, 0.f, 0.f));
+    }
     const cplay::anim::PostEffects &fx = (fxSource ? fxSource : layer)->postEffects();
     // Layers without post effects use the plain shaders; restore them for the draws that follow.
     struct VariantRestore {
@@ -3033,7 +3044,7 @@ void LayersRendererQtOpenGLObject::renderLayer(const BaseLayer* layer, int eyeMo
             m_sv->fisheyeEACPrg->bind();
 
             m_sv->fisheyeEACPrg->setUniformValue(m_sv->fisheyeEACAlphaLoc, alpha);
-            m_sv->fisheyeEACMaskLocs.apply(QtUniformSetter{m_sv->fisheyeEACPrg.get()}, anim, 2.f, fx);
+            m_sv->fisheyeEACMaskLocs.apply(QtUniformSetter{m_sv->fisheyeEACPrg.get()}, anim, 2.f, fx, domeToClip);
             m_sv->fisheyeEACPrg->setUniformValue(m_sv->fisheyeEACFlipYLoc, layer->renderFlipY());
             m_sv->fisheyeEACPrg->setUniformValue(m_sv->fisheyeEACOutsideLoc, 0);
             m_sv->fisheyeEACPrg->setUniformValue(m_sv->fisheyeEACVideoWidthLoc, layer->width());
@@ -3068,7 +3079,7 @@ void LayersRendererQtOpenGLObject::renderLayer(const BaseLayer* layer, int eyeMo
             m_sv->EACPrg->bind();
 
             m_sv->EACPrg->setUniformValue(m_sv->EACAlphaLoc, alpha);
-            m_sv->EACMaskLocs.apply(QtUniformSetter{m_sv->EACPrg.get()}, anim, 2.f, fx);
+            m_sv->EACMaskLocs.apply(QtUniformSetter{m_sv->EACPrg.get()}, anim, 2.f, fx, domeToClip);
             m_sv->EACPrg->setUniformValue(m_sv->EACFlipYLoc, layer->renderFlipY());
             m_sv->EACPrg->setUniformValue(m_sv->EACOutsideLoc, 0);
             m_sv->EACPrg->setUniformValue(m_sv->EACVideoWidthLoc, layer->width());
@@ -3133,7 +3144,7 @@ void LayersRendererQtOpenGLObject::renderLayer(const BaseLayer* layer, int eyeMo
             m_sv->fisheyePrg->setUniformValue(m_sv->fisheyeRoi, shownRoi.x, shownRoi.y, shownRoi.z, shownRoi.w);
 
             m_sv->fisheyePrg->setUniformValue(m_sv->fisheyeAlphaLoc, alpha);
-            m_sv->fisheyeMaskLocs.apply(QtUniformSetter{m_sv->fisheyePrg.get()}, anim, 2.f, fx);
+            m_sv->fisheyeMaskLocs.apply(QtUniformSetter{m_sv->fisheyePrg.get()}, anim, 2.f, fx, domeToClip);
             m_sv->fisheyePrg->setUniformValue(m_sv->fisheyeFlipYLoc, layer->renderFlipY());
             m_sv->fisheyePrg->setUniformValue(m_sv->fisheyeOutsideLoc, 0);
             m_sv->fisheyePrg->setUniformValue(m_sv->fisheyeHalfFovLoc, static_cast<float>(glm::radians(m_meshFov * 0.5)));
@@ -3179,7 +3190,7 @@ void LayersRendererQtOpenGLObject::renderLayer(const BaseLayer* layer, int eyeMo
             m_sv->meshPrg->setUniformValue(m_sv->meshRoi, shownRoi.x, shownRoi.y, shownRoi.z, shownRoi.w);
 
             m_sv->meshPrg->setUniformValue(m_sv->meshAlphaLoc, alpha);
-            m_sv->meshMaskLocs.apply(QtUniformSetter{m_sv->meshPrg.get()}, anim, 2.f, fx);
+            m_sv->meshMaskLocs.apply(QtUniformSetter{m_sv->meshPrg.get()}, anim, 2.f, fx, domeToClip);
             m_sv->meshPrg->setUniformValue(m_sv->meshFlipYLoc, layer->renderFlipY());
             m_sv->meshPrg->setUniformValue(m_sv->meshMatrixLoc, mvpRot);
 
@@ -3216,7 +3227,7 @@ void LayersRendererQtOpenGLObject::renderLayer(const BaseLayer* layer, int eyeMo
             }
 
             m_sv->fisheyePrg->setUniformValue(m_sv->fisheyeAlphaLoc, alpha);
-            m_sv->fisheyeMaskLocs.apply(QtUniformSetter{m_sv->fisheyePrg.get()}, anim, 2.f, fx);
+            m_sv->fisheyeMaskLocs.apply(QtUniformSetter{m_sv->fisheyePrg.get()}, anim, 2.f, fx, domeToClip);
             m_sv->fisheyePrg->setUniformValue(m_sv->fisheyeFlipYLoc, layer->renderFlipY());
             m_sv->fisheyePrg->setUniformValue(m_sv->fisheyeOutsideLoc, 0);
             m_sv->fisheyePrg->setUniformValue(m_sv->fisheyeHalfFovLoc, static_cast<float>(glm::radians(m_meshFov * 0.5)));
@@ -3266,7 +3277,7 @@ void LayersRendererQtOpenGLObject::renderLayer(const BaseLayer* layer, int eyeMo
             m_sv->meshPrg->setUniformValue(m_sv->meshRoi, shownRoi.x, shownRoi.y, shownRoi.z, shownRoi.w);
 
             m_sv->meshPrg->setUniformValue(m_sv->meshAlphaLoc, alpha);
-            m_sv->meshMaskLocs.apply(QtUniformSetter{m_sv->meshPrg.get()}, anim, 2.f, fx);
+            m_sv->meshMaskLocs.apply(QtUniformSetter{m_sv->meshPrg.get()}, anim, 2.f, fx, domeToClip);
             m_sv->meshPrg->setUniformValue(m_sv->meshFlipYLoc, layer->renderFlipY());
 
             const bool fisheyeCrop = layer->fisheyeCropActive() && m_cropMesh;
@@ -3331,7 +3342,7 @@ void LayersRendererQtOpenGLObject::renderLayer(const BaseLayer* layer, int eyeMo
         prg->setUniformValue(roiLoc, shownRoi.x, shownRoi.y, shownRoi.z, shownRoi.w);
 
         prg->setUniformValue(alphaLoc, alpha);
-        (lensProjection() ? m_sv->fisheyeMaskLocs : m_sv->meshMaskLocs).apply(QtUniformSetter{prg}, anim, aspect, fx);
+        (lensProjection() ? m_sv->fisheyeMaskLocs : m_sv->meshMaskLocs).apply(QtUniformSetter{prg}, anim, aspect, fx, domeToClip);
         prg->setUniformValue(flipYLoc, layer->renderFlipY());
 
         // A paused sublayer can have a new placement without a new video frame.

@@ -31,6 +31,13 @@ enum class EffectPreset : int {
     Dissolve,
     Move,
     Particles,
+    SphericalWipe,
+    DomeRotation,
+    RadialReveal,
+    WaveWipe,
+    SphericalIris,
+    ShaderDissolve,
+    Vortex,
     Count
 };
 
@@ -78,8 +85,9 @@ void applyEffect(const LayerEffect &effect, float progress, LayerAnimState &stat
 const char *effectPresetName(int preset);
 int effectPresetCount();
 // Category for the effect gallery: 0 Basic, 1 Wipe & mask, 2 Motion, 3 Zoom & spin, 4 Move,
-// 5 Particles.
+// 5 Particles, 6 Spatial.
 int effectPresetCategory(int preset);
+bool effectPresetIsSpatial(int preset);
 // Moves keep the layer visible and carry their end pose into following slides.
 bool effectPresetIsMove(int preset);
 bool effectPresetUsesDirection(int preset);

@@ -93,6 +93,33 @@ AbstractButton {
                     ctx.arc(w / 2, h / 2, Math.max(w, h), -Math.PI / 2, -Math.PI / 2 + v * 2 * Math.PI); ctx.closePath(); ctx.clip(); break;
                 case 10:
                     s = 0.6; dx = (root.progress - 0.5) * w * 0.5; dy = -(root.progress - 0.5) * h * 0.35; break;
+                case 12: // Spherical wipe
+                case 15: // Wave wipe
+                    ctx.beginPath();
+                    ctx.moveTo(bx, by);
+                    for (let k = 0; k <= 32; ++k) {
+                        let t = k / 32;
+                        let bend = root.preset === 12 ? Math.sin(Math.PI * t) : Math.sin(4 * Math.PI * t);
+                        ctx.lineTo(bx + bw * (v + bend * v * (1 - v) * 0.55), by + bh * t);
+                    }
+                    ctx.lineTo(bx, by + bh);
+                    ctx.closePath(); ctx.clip(); break;
+                case 13:
+                    rot = (1 - v) * Math.PI / 2; alpha = v; break;
+                case 14:
+                case 16:
+                    ctx.beginPath();
+                    ctx.arc(root.preset === 14 ? w / 2 : bx + bw / 4, h / 2,
+                            v * Math.sqrt(bw * bw + bh * bh) * (root.preset === 14 ? 0.5 : 0.75), 0, 2 * Math.PI);
+                    ctx.clip(); break;
+                case 18:
+                    ctx.beginPath();
+                    for (let k = 0; k <= 72; ++k) {
+                        let a = Math.PI * k / 36;
+                        let r = v + 0.6 * v * (1 - v) * Math.sin(3 * a + 10 * v);
+                        ctx.lineTo(w / 2 + r * bw * 0.72 * Math.cos(a), h / 2 + r * bh * 0.72 * Math.sin(a));
+                    }
+                    ctx.closePath(); ctx.clip(); break;
                 default: break;
                 }
 
@@ -125,8 +152,8 @@ AbstractButton {
                             ctx.restore();
                         }
                     }
-                } else if (root.preset === 9) {
-                    let cols = 8, rows = 6;
+                } else if (root.preset === 9 || root.preset === 17) {
+                    let cols = root.preset === 9 ? 8 : 20, rows = root.preset === 9 ? 6 : 15;
                     for (let i = 0; i < cols; i++) {
                         for (let j = 0; j < rows; j++) {
                             if (hash(i, j) < v) {
@@ -149,6 +176,8 @@ AbstractButton {
         Label {
             Layout.fillWidth: true
             horizontalAlignment: Text.AlignHCenter
+            wrapMode: Text.WordWrap
+            maximumLineCount: 2
             elide: Text.ElideRight
             font.pointSize: 8
             text: root.name

@@ -40,7 +40,8 @@ void setMask(LayerAnimState &state, MaskType type, float progress, float feather
 }
 
 const char *const kPresetNames[] = {
-    "Appear", "Fade", "Fly", "Float", "Zoom", "Spin", "Wipe", "Iris", "Clock", "Dissolve", "Move", "Particles"
+    "Appear", "Fade", "Fly", "Float", "Zoom", "Spin", "Wipe", "Iris", "Clock", "Dissolve", "Move", "Particles",
+    "Spherical wipe", "Dome rotation", "Radial reveal", "Wave wipe", "Spherical iris", "Shader dissolve", "Vortex"
 };
 static_assert(sizeof(kPresetNames) / sizeof(kPresetNames[0]) == static_cast<int>(EffectPreset::Count));
 
@@ -107,6 +108,27 @@ void applyEffect(const LayerEffect &effect, float progress, LayerAnimState &stat
     case EffectPreset::Dissolve:
         setMask(state, MaskType::Dissolve, v, effect.feather, 0.f);
         break;
+    case EffectPreset::SphericalWipe:
+    case EffectPreset::DomeRotation:
+    case EffectPreset::RadialReveal:
+    case EffectPreset::WaveWipe:
+    case EffectPreset::SphericalIris:
+    case EffectPreset::ShaderDissolve:
+    case EffectPreset::Vortex: {
+        if (v >= 1.f)
+            break;
+        if (v <= 0.f) {
+            state.alphaMul = 0.f;
+            break;
+        }
+        // Spatial presets have consecutive, matching wire IDs in MaskType.
+        const int offset = effect.preset - static_cast<int>(EffectPreset::SphericalWipe);
+        const auto type = static_cast<MaskType>(static_cast<int>(MaskType::SphericalWipe) + offset);
+        setMask(state, type, v, effect.feather, std::atan2(dir.y, dir.x));
+        if (type == MaskType::DomeRotation)
+            state.alphaMul *= v;
+        break;
+    }
     case EffectPreset::Particles:
         // A complete image renders as the layer itself.
         if (v >= 1.f)
@@ -134,7 +156,13 @@ int effectPresetCount() {
     return static_cast<int>(EffectPreset::Count);
 }
 
+bool effectPresetIsSpatial(int preset) {
+    return preset >= static_cast<int>(EffectPreset::SphericalWipe) && preset <= static_cast<int>(EffectPreset::Vortex);
+}
+
 int effectPresetCategory(int preset) {
+    if (effectPresetIsSpatial(preset))
+        return 6;
     switch (static_cast<EffectPreset>(preset)) {
     case EffectPreset::Appear:
     case EffectPreset::Fade:
@@ -166,6 +194,11 @@ bool effectPresetUsesDirection(int preset) {
     case EffectPreset::Float:
     case EffectPreset::Wipe:
     case EffectPreset::Spin:
+    case EffectPreset::SphericalWipe:
+    case EffectPreset::DomeRotation:
+    case EffectPreset::WaveWipe:
+    case EffectPreset::SphericalIris:
+    case EffectPreset::Vortex:
         return true;
     default:
         return false;
@@ -173,7 +206,8 @@ bool effectPresetUsesDirection(int preset) {
 }
 
 bool effectPresetUsesFeather(int preset) {
-    return effectPresetCategory(preset) == 1;
+    return effectPresetCategory(preset) == 1
+        || (effectPresetIsSpatial(preset) && preset != static_cast<int>(EffectPreset::DomeRotation));
 }
 
 bool effectPresetIsParticles(int preset) {

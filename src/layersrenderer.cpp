@@ -23,6 +23,7 @@ constexpr std::string_view VideoVert = R"(
   uniform vec4 roi;
   uniform bool flipY;
   uniform mat4 quadMatrix;
+  out vec4 spatialPosition;
 
   out vec2 tr_uv;
   out vec2 crop_uv;
@@ -30,6 +31,7 @@ constexpr std::string_view VideoVert = R"(
 
   void main() {
     gl_Position = quadMatrix * vec4(in_position, 0.0, 1.0);
+    spatialPosition = vec4(gl_Position.xy, 0.0, 0.0);
     mask_uv = in_texCoord;
     tr_uv = flipY ? vec2(in_texCoord.x, 1.0-in_texCoord.y) : in_texCoord;
     tr_uv = (tr_uv * roi.zw) + roi.xy;
@@ -70,6 +72,7 @@ constexpr std::string_view MeshVert = R"(
   layout (location = 2) in vec3 in_position;
 
   uniform mat4 mvp;
+)" CPLAY_SPATIAL_VERTEX_GLSL R"(
   uniform int eye;
   uniform int stereoscopicMode;
   uniform vec4 roi;
@@ -90,7 +93,7 @@ void main() {
     gl_ClipDistance[1] = circularHalfWidth - circularX;
     gl_ClipDistance[2] = circularX - circularSourceBounds.x;
     gl_ClipDistance[3] = circularSourceBounds.y - circularX;
-    gl_Position = mvp * vec4(in_position, 1.0);
+    gl_Position = cplaySpatialVertex(mvp * vec4(in_position, 1.0));
     mask_uv = in_texCoord;
     tr_uv = flipY ? vec2(in_texCoord.x, 1.0-in_texCoord.y) : in_texCoord;
     tr_uv = (tr_uv * roi.zw) + roi.xy;
@@ -162,6 +165,7 @@ constexpr std::string_view EACMeshVert = R"(
   layout (location = 2) in vec3 in_position;
 
   uniform mat4 mvp;
+)" CPLAY_SPATIAL_VERTEX_GLSL R"(
   
   uniform float scaleToUnitCube;
   uniform bool outside;
@@ -170,7 +174,7 @@ constexpr std::string_view EACMeshVert = R"(
   out vec3 tr_normal;
 
   void main() {
-    gl_Position = mvp * vec4(in_position, 1.0);
+    gl_Position = cplaySpatialVertex(mvp * vec4(in_position, 1.0));
     tr_position = in_position * scaleToUnitCube;
 
     if(outside)
@@ -510,6 +514,7 @@ struct GlUniformSetter {
     void set1i(int loc, int v) const { glUniform1i(loc, v); }
     void set1f(int loc, float v) const { glUniform1f(loc, v); }
     void set2f(int loc, float a, float b) const { glUniform2f(loc, a, b); }
+    void setMatrix(int loc, const glm::mat4 &m) const { glUniformMatrix4fv(loc, 1, GL_FALSE, &m[0][0]); }
     void set4fv(int loc, int count, const float *v) const { glUniform4fv(loc, count, v); }
 };
 }
@@ -535,6 +540,11 @@ void LayersRenderer::renderLayer(const sgct::RenderData& data, const BaseLayer* 
     sv = &variants[fx.active() ? 1 : 0];
     const float aspect = layer->renderAspectRatio();
     const GlUniformSetter setter;
+    glm::mat4 domeToClip(1.f);
+    if (anim.hasSpatialEffect()) {
+        domeToClip = glm::rotate(data.modelViewProjectionMatrix,
+                                 glm::radians(-angle), glm::vec3(1.f, 0.f, 0.f));
+    }
     // Particle effects draw the layer from their own texture.
     const unsigned int texture = layer->animActive() && anim.hasParticles()
         ? particles.layerTexture(layer, layer->gridMode(), layer->renderStereoMode(), static_cast<float>(meshFov),
@@ -561,7 +571,7 @@ void LayersRenderer::renderLayer(const sgct::RenderData& data, const BaseLayer* 
         sv->EACPrg->bind();
 
         glUniform1f(sv->EACAlphaLoc, alpha);
-        sv->EACMaskLocs.apply(setter, anim, 2.f, fx);
+        sv->EACMaskLocs.apply(setter, anim, 2.f, fx, domeToClip);
         glUniform1i(sv->EACFlipYLoc, (layer->renderFlipY() ? 1 : 0));
         glUniform1i(sv->EACOutsideLoc, 0);
         glUniform1i(sv->EACVideoWidthLoc, layer->width());
@@ -636,7 +646,7 @@ void LayersRenderer::renderLayer(const sgct::RenderData& data, const BaseLayer* 
         glUniform4fv(sv->meshRoi, 1, glm::value_ptr(layer->renderRoi()));
 
         glUniform1f(sv->meshAlphaLoc, alpha);
-        sv->meshMaskLocs.apply(setter, anim, 2.f, fx);
+        sv->meshMaskLocs.apply(setter, anim, 2.f, fx, domeToClip);
         glUniform1i(sv->meshFlipYLoc, (layer->renderFlipY() ? 1 : 0));
 
         glUniformMatrix4fv(sv->meshMatrixLoc, 1, GL_FALSE, &MVP_transformed_rot[0][0]);
@@ -684,7 +694,7 @@ void LayersRenderer::renderLayer(const sgct::RenderData& data, const BaseLayer* 
         glUniform4fv(sv->meshRoi, 1, glm::value_ptr(layer->renderRoi()));
 
         glUniform1f(sv->meshAlphaLoc, alpha);
-        sv->meshMaskLocs.apply(setter, anim, 2.f, fx);
+        sv->meshMaskLocs.apply(setter, anim, 2.f, fx, domeToClip);
         glUniform1i(sv->meshFlipYLoc, (layer->renderFlipY() ? 1 : 0));
 
         const glm::mat4 mvp = data.modelViewProjectionMatrix;
@@ -734,7 +744,7 @@ void LayersRenderer::renderLayer(const sgct::RenderData& data, const BaseLayer* 
         glUniform4fv(sv->meshRoi, 1, glm::value_ptr(layer->renderRoi()));
 
         glUniform1f(sv->meshAlphaLoc, alpha);
-        sv->meshMaskLocs.apply(setter, anim, aspect, fx);
+        sv->meshMaskLocs.apply(setter, anim, aspect, fx, domeToClip);
         glUniform1i(sv->meshFlipYLoc, (layer->renderFlipY() ? 1 : 0));
 
         // Include the SGCT scene transform (config "scene": offset/orientation/scale), as the

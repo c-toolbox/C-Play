@@ -262,6 +262,9 @@ On a slide without a timeline, layers without effects keep the regular slide fad
 | Zoom & spin | **Zoom**, **Spin** | Scales the layer from, or to, nothing, or spins it around the viewing axis while fading. |
 | Move | **Move** | Moves the layer's plane from one pose to another. See [Move effects](#move-effects). |
 | Particles | **Particles** | Breaks the image into particles that fly in from all around the view and assemble it, or scatter it until it is gone. See [Particle effects](#particle-effects). |
+| Spatial | **Spherical wipe**, **Dome rotation**, **Radial reveal**, **Wave wipe**, **Spherical iris**, **Shader dissolve**, **Vortex** | Reveals or hides content in dome coordinates. The effect lines up across projectors and follows the same timing and triggers as other effects. |
+
+**Radial reveal** spreads from the zenith. **Spherical iris** starts halfway up the dome on the selected side. **Spherical wipe** sweeps from one side to the other, while **Wave wipe** gives its edge a ripple. **Vortex** draws a spiral from the zenith. **Shader dissolve** uses a fixed 3D noise pattern, so scrubbing to the same point gives the same result. **Dome rotation** turns the layer through a quarter turn while fading it. Flat layers use screen coordinates and rotate in the screen plane.
 
 Select an effect in the list to edit its options:
 

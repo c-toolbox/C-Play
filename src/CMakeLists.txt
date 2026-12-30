@@ -8,7 +8,7 @@ set(CPLAY_VERSION_MAJOR 2)
 set(CPLAY_VERSION_MINOR 5)
 set(CPLAY_VERSION_PATCH 0)
 set(CPLAY_VERSION_PR_NAME "Beta")
-set(CPLAY_VERSION_PR_VERS 25)
+set(CPLAY_VERSION_PR_VERS 26)
 
 qt_add_executable(${TARGET_NAME})
 set_compile_options(${TARGET_NAME})
@@ -1096,6 +1096,13 @@ if(BUILD_TESTING)
         WIN32_EXECUTABLE FALSE AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
     target_include_directories(cplay-arrangement-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
     add_test(NAME cplay-arrangement-test COMMAND cplay-arrangement-test)
+
+    add_executable(cplay-spatial-test ../tests/spatialeffects.cpp animation/layereffects.cpp animation/easing.cpp)
+    set_target_properties(cplay-spatial-test PROPERTIES
+        WIN32_EXECUTABLE FALSE AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+    target_include_directories(cplay-spatial-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+    target_link_libraries(cplay-spatial-test PRIVATE glm::glm)
+    add_test(NAME cplay-spatial-test COMMAND cplay-spatial-test)
 
     add_executable(cplay-rehearsal-test ../tests/showrehearsal.cpp utils/showrehearsal.cpp)
     set_target_properties(cplay-rehearsal-test PROPERTIES

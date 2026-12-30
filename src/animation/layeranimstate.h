@@ -18,7 +18,14 @@ enum class MaskType : int32_t {
     LinearWipe,
     Iris,
     Clock,
-    Dissolve
+    Dissolve,
+    SphericalWipe,
+    DomeRotation,
+    RadialReveal,
+    WaveWipe,
+    SphericalIris,
+    ShaderDissolve,
+    Vortex
 };
 
 // Render-time modifiers produced by the layer timeline. They are applied on top of the
@@ -63,6 +70,7 @@ struct LayerAnimState {
     }
     // The mask and particle parameters only apply while these are on.
     bool hasMask() const { return maskType != 0; }
+    bool hasSpatialEffect() const { return maskType >= static_cast<int>(MaskType::SphericalWipe); }
     bool hasParticles() const { return particleMode != 0; }
 
     bool isIdentity() const { return !hasTransform() && !hasMask() && !hasParticles(); }
