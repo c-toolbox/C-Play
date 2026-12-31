@@ -71,6 +71,9 @@
 #include <QQuickWindow>
 #include <QStandardPaths>
 #include <QtGlobal>
+#ifdef CPLAY_PLAYBACK_TESTS
+#include "../tests/clusterplayback.h"
+#endif
 
 static void *get_proc_address_mpv(void *ctx, const char *name) {
     Q_UNUSED(ctx)
@@ -349,8 +352,7 @@ MpvObject::MpvObject(QQuickItem *parent)
     // Performance metrics (Settings > Logging), started after mpv is initialized.
     setPerformanceMetricsEnabled(LoggingSettings::performanceMetricsEnabled());
 
-    connect(this, &MpvObject::fileLoaded,
-            this, &MpvObject::loadTracks);
+    connect(this, &MpvObject::fileLoaded, this, [this]() { loadTracks(true); });
     // A new file: the time to fade to belonged to the previous one.
     connect(this, &MpvObject::fileLoaded,
             this, &MpvObject::cancelFadeToHere);
@@ -370,14 +372,16 @@ MpvObject::MpvObject(QQuickItem *parent)
             this, &MpvObject::updatePlane);
 
     connect(this, &MpvObject::positionChanged, this, [this]() {
-        int pos = getProperty(QStringLiteral("time-pos")).toInt();
-        double duration = getProperty(QStringLiteral("duration")).toDouble();
-        if (duration <= 0.0) {
+        // The event already updated these values. At a loop boundary mpv can be
+        // waiting for this same GUI thread to schedule the first frame's redraw.
+        const int pos = playerValue(QStringLiteral("time-pos")).toInt();
+        const double length = duration();
+        if (length <= 0.0) {
             return;
         }
         if (!m_secondsWatched.contains(pos)) {
             m_secondsWatched << pos;
-            setWatchPercentage(m_secondsWatched.count() * 100 / duration);
+            setWatchPercentage(m_secondsWatched.count() * 100 / length);
         }
     });
 
@@ -390,7 +394,7 @@ MpvObject::MpvObject(QQuickItem *parent)
         QPointer<PlayListItem> item = m_playlistModel->getItem(row);
         if (!item || item->duration() > 0.0 || !item->useMultivideoConfig())
             return;
-        const double d = getProperty(QStringLiteral("duration")).toDouble();
+        const double d = duration();
         if (d <= 0.0)
             return;
         item->setDuration(d);
@@ -594,7 +598,6 @@ void MpvObject::setPosition(double value) {
         v.timeDirty = true;
     });
     MainVideoClock::instance().positionStored();
-    m_lastSetPosition = value;
     if (value == position()) {
         return;
     }
@@ -662,6 +665,11 @@ QStringList MpvObject::nodesLoadFailed() const {
     return failed;
 }
 
+QStringList MpvObject::nodesTimingWarnings() const {
+    return NodeLoaderVerifier::instance().mainVideoLoadState().value(QStringLiteral("timingWarnings"))
+        .toVariant().toStringList();
+}
+
 int MpvObject::nodesLoadCount() const {
     return NodeLoaderVerifier::instance().mainVideoLoadState().value(QStringLiteral("nodes")).toInt();
 }
@@ -686,6 +694,7 @@ void MpvObject::syncMainVideoLoad(const QString& mediaFile, const QString& overl
     SyncHelper::instance().update([&](auto& v) {
         SyncHelper::instance().mix.takeId = 0;
         v.loadedFile = std::move(nodeFile);
+        v.masterDuration = 0.;
         v.nodeMediaMap = std::move(nodeMediaMap);
         v.overlayFile = overlayFile.toStdString();
         v.overlayFileDirty = true;
@@ -2396,6 +2405,8 @@ bool MpvObject::takeVideo(int id, int play) {
         v.timePosition = startPosition;
         v.timeDirty = false;
         v.paused = !startPlaying;
+        v.masterHasAudio = track > 0;
+        v.masterDuration = deck.mediaDuration;
         v.audioId = track;
         v.audioTrackFile = sync.mix.audioTrackFile;
         v.eqDirty = v.speedDirty = true;
@@ -3042,8 +3053,10 @@ void MpvObject::eventHandler() {
         case MPV_EVENT_FILE_LOADED: {
             // Its values are reported after this event, but are used right away.
             readPlayerValues();
+            const double length = duration();
             m_eofHandled = false;
             SyncHelper::instance().update([&](auto& v) {
+                v.masterDuration = length;
                 if (v.subtitleText) {
                     static_cast<TextLayer*>(v.subtitleText)->setText("");
                 }
@@ -3102,13 +3115,22 @@ void MpvObject::eventHandler() {
             if (const QString name = QString::fromLatin1(prop->name); name == QStringLiteral("time-pos")) {
                 QVariant value;
                 if (prop->format == MPV_FORMAT_DOUBLE) {
-                    value = *static_cast<double *>(prop->data);
-                    if (std::exchange(m_checkNextPosition, false)) {
+                    const double reported = *static_cast<double *>(prop->data);
+                    value = reported;
+                    // A queued position can predate the seek. If mpv already reports
+                    // the target, querying it again can block this very thread while
+                    // mpv waits for the first picture to be drawn.
+                    if (std::exchange(m_checkNextPosition, false) && reported != m_lastSetPosition) {
                         if (const QVariant current = getProperty(name); !mpv::qt::is_error(current))
                             value = current;
                     }
                 }
                 setPlayerValue(name, value);
+            } else if (name == QStringLiteral("pause") && prop->format == MPV_FORMAT_FLAG) {
+                // setPause already refreshed the cache. Only a conflicting event
+                // can be an older command or a change initiated by mpv itself.
+                if (pause() != (*static_cast<int *>(prop->data) != 0))
+                    readPlayerValue(name);
             } else if (keptPlayerValues().contains(name)) {
                 readPlayerValue(name);
             }
@@ -3142,6 +3164,7 @@ void MpvObject::eventHandler() {
                 }
             } else if (strcmp(prop->name, "duration") == 0) {
                 if (prop->format == MPV_FORMAT_DOUBLE) {
+                    SyncHelper::instance().update([length = duration()](auto& v) { v.masterDuration = length; });
                     Q_EMIT durationChanged();
                 }
             } else if (strcmp(prop->name, "volume") == 0) {
@@ -3153,8 +3176,9 @@ void MpvObject::eventHandler() {
                 }
             } else if (strcmp(prop->name, "pause") == 0) {
                 if (prop->format == MPV_FORMAT_FLAG) {
-                    const QVariant eofReached = mpv::qt::get_property(mpv, QStringLiteral("eof-reached"));
-                    if (eofReached.toBool()) {
+                    // keep-open pauses at EOF. Resuming must let the first frame
+                    // render without waiting on a synchronous mpv query.
+                    if (pause() && mpv::qt::get_property(mpv, QStringLiteral("eof-reached")).toBool()) {
                         handleEndOfFile();
                     }
                     const bool paused = pause();
@@ -3170,6 +3194,8 @@ void MpvObject::eventHandler() {
                     Q_EMIT chapterChanged();
                 }
             } else if (strcmp(prop->name, "aid") == 0) {
+                const bool active = audioId() > 0;
+                SyncHelper::instance().update([active](auto& v) { v.masterHasAudio = active; });
                 // Also when the track is turned off (format NONE): the nodes then use their default track.
                 syncAudioTrackFile();
                 if (prop->format == MPV_FORMAT_INT64) {
@@ -3410,7 +3436,7 @@ int MpvObject::fboHeight() const {
     return 0;
 }
 
-void MpvObject::loadTracks() {
+void MpvObject::loadTracks(bool fileJustLoaded) {
     m_audioTracks.clear();
     m_subtitleTracks.clear();
 
@@ -3422,8 +3448,12 @@ void MpvObject::loadTracks() {
     const QList<QVariant> tracks = getProperty(QStringLiteral("track-list")).toList();
     int audioIndex = 0;
     int subIndex = 1;
+    std::optional<double> videoFps;
     for (const auto &track : tracks) {
         const auto t = track.toMap();
+        if (fileJustLoaded && t[QStringLiteral("type")] == QStringLiteral("video")
+            && !t[QStringLiteral("albumart")].toBool() && (!videoFps || t[QStringLiteral("selected")].toBool()))
+            videoFps = t[QStringLiteral("demux-fps")].toDouble();
         if (track.toMap()[QStringLiteral("type")] == QStringLiteral("audio")) {
             auto newTrack = Track();
             newTrack.setCodec(t[QStringLiteral("codec")].toString().toStdString());
@@ -3459,6 +3489,8 @@ void MpvObject::loadTracks() {
             subIndex++;
         }
     }
+    if (videoFps)
+        NodeLoaderVerifier::instance().setMasterVideoTiming({ duration(), *videoFps });
     m_audioTracksModel->setTracks(&m_audioTracks);
     m_subtitleTracksModel->setTracks(&m_subtitleTracks);
     setSubtitleFont(SubtitleSettings::subtitleFontFamily());
@@ -3827,7 +3859,10 @@ int MpvObject::setProperty(const QString &name, const QVariant &value, bool debu
     auto result = mpv::qt::set_property(mpv, name, value, debug);
     if (keptPlayerValues().contains(name)) {
         readPlayerValue(name);
-        m_checkNextPosition |= name == QStringLiteral("time-pos");
+        if (name == QStringLiteral("time-pos")) {
+            m_lastSetPosition = value.toDouble();
+            m_checkNextPosition = true;
+        }
     }
     if (debug) {
         DEBUG << mpv::qt::get_error(result);
@@ -4189,6 +4224,10 @@ void MpvRenderer::render() {
     // renderFrameFromMpv is a no-op while the 3D view is the NDI source.
     const bool isPrimaryView = view->obj->mpv_views.empty()
         || view->obj->primaryView() == view;
+#ifdef CPLAY_PLAYBACK_TESTS
+    if (PlaybackTest::active && isPrimaryView && renderTarget->size() == QSize(320, 180))
+        PlaybackTest::sampleMaster(renderTarget->texture());
+#endif
     if (isPrimaryView && NdiSenderModel::instance()) {
         NdiSenderModel::instance()->renderFrameFromMpv();
     }

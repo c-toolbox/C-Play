@@ -1,3 +1,17 @@
+# Checking video copies before a show
+
+Run this on the actual master and node files while preparing the show, with Python 3 and FFmpeg's `ffprobe` on your path.
+
+```sh
+python tools/sync-test/check_video_copies.py Show.mp4 Show_NODES/Left/Show.mp4 Show_NODES/Right/Show.mov
+```
+
+The check decodes the first video stream (excluding cover art) and compares the frame count,
+stream duration in its original time base, and total file duration. The latter can differ
+when a sound track extends the loop. A mismatch, a decode error or unavailable timing gives
+a nonzero exit code. This can take time. C-Play never runs this scan during a show.
+Equal totals alone cannot verify the order or individual timestamps of the pictures.
+
 # Fulldome sync test videos
 
 `make_sync_test.py` generates fisheye (domemaster) test videos for checking that the

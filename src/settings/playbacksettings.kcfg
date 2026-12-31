@@ -83,24 +83,24 @@
       <default>default</default>
     </entry>
     <entry name="UseFrameSyncCorrection" type="bool">
-      <label>Use frame sync correction (progressive speed adjustment + hard seek to stay in sync)</label>
-      <default>false</default>
+      <label>Use frame sync correction (progressive speed adjustment)</label>
+      <default>true</default>
     </entry>
     <entry name="FrameSyncSeekThreshold" type="double">
-      <label>Frame sync: time difference (seconds) before performing a hard seek</label>
-      <default>5.0</default>
+      <label>Frame sync: time difference (seconds) before a hard seek, zero for speed correction only</label>
+      <default>0.0</default>
     </entry>
     <entry name="FrameSyncSpeedAdjustThreshold" type="double">
       <label>Frame sync: time difference (seconds) below which playback is considered in sync</label>
-      <default>0.02</default>
+      <default>0.025</default>
     </entry>
     <entry name="FrameSyncMaxSpeedAdjust" type="double">
-      <label>Frame sync: maximum playback speed adjustment (fraction, e.g. 0.5 = 50% faster/slower)</label>
-      <default>0.5</default>
+      <label>Maximum frame sync speed adjustment (0.03 means 3%)</label>
+      <default>0.03</default>
     </entry>
     <entry name="FrameSyncInitialOffset" type="double">
-      <label>Frame sync: initial offset (seconds) applied to the target position on slaves</label>
-      <default>0.015</default>
+      <label>Initial offset in seconds applied to the target position on nodes</label>
+      <default>0.0</default>
     </entry>
     <entry name="FrameSyncSyncInterval" type="double">
       <label>Frame sync: seconds between position sync updates</label>

@@ -2,11 +2,9 @@
 
 #include "animation/layereffects.h"
 #include "animation/maskglsl.h"
-#include <iostream>
+#include "check.h"
 
 using namespace cplay::anim;
-
-#define CHECK(expr) do { if (!(expr)) { std::cerr << "Failed: " #expr << '\n'; return 1; } } while (false)
 
 int main() {
     static_assert(static_cast<int>(EffectPreset::Particles) == 11);

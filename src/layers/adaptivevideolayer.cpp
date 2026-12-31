@@ -371,7 +371,7 @@ std::optional<double> AdaptiveVideoLayer::leadOverMaster() {
     return sub ? sub->leadOverMaster() : std::nullopt;
 }
 
-void AdaptiveVideoLayer::setNodesLead(double seconds) {
+void AdaptiveVideoLayer::setNodesLead(std::optional<double> seconds) {
     mpvVideoLayer->setNodesLead(seconds);
 }
 
@@ -451,7 +451,7 @@ bool AdaptiveVideoLayer::taggedRightEyeFirst() const {
 }
 
 void AdaptiveVideoLayer::encodeTypeAlways(std::vector<std::byte>& data) {
-    // Same wire format as MpvLayer/MdkLayer (mediaShouldPause, timeToSet/position, timeIsDirty).
+    // Both players share the same pause, position, seek and active audio fields.
     if (BaseLayer* sub = activeSubLayer())
         sub->encodeTypeAlways(data);
 }

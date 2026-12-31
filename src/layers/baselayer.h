@@ -385,7 +385,7 @@ public:
     // seconds. Nothing unless it plays normally. setNodesLead() tells a layer that catches up how
     // far the other nodes are ahead, see cplay::sync::Leads.
     virtual std::optional<double> leadOverMaster() { return std::nullopt; }
-    virtual void setNodesLead(double /*seconds*/) {}
+    virtual void setNodesLead(std::optional<double> /*seconds*/) {}
     virtual bool loopTimeEnabled() const;
     virtual double loopTimeA() const;
     virtual double loopTimeB() const;

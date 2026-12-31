@@ -1,0 +1,35 @@
+name: C-Play tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  portable:
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    timeout-minutes: 15
+    steps:
+      - name: Install build dependencies
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            ca-certificates git build-essential cmake qt6-base-dev libglm-dev nlohmann-json3-dev
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Configure tests
+        run: cmake -S tests -B build/tests -DCMAKE_BUILD_TYPE=Release
+      - name: Build and run tests
+        run: cmake --build build/tests --target check-cplay --parallel 2
+      - name: Save CTest results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: cplay-test-results
+          path: build/tests/cplay-results.xml
+          if-no-files-found: ignore

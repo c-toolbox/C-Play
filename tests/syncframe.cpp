@@ -7,6 +7,7 @@
 #include "utils/syncrequest.h"
 #include "utils/syncversion.h"
 #include <atomic>
+#include <chrono>
 #include <cmath>
 #include <iostream>
 #include <span>
@@ -245,56 +246,114 @@ void testLeads() {
     while (!packet.empty()) {
         packet.pop_back();
         check(!parseLeadPacket(packet, node, read), "accepted a truncated lead packet");
+        check(read == leads, "lost the previous lead snapshot on a truncated packet");
     }
+    check(parseLeadPacket(leadPacket(2, {}), node, read) && read.empty(), "empty snapshot kept stale leads");
     const std::string json = R"({"v":1,"kind":"nodestate"})";
     check(!parseLeadPacket(std::as_bytes(std::span(json)), node, read), "took another message for leads");
 
+    // Between two positions, and one value from a loop.
+    check(std::abs(averageLead({ 0., -0.04, 0., 1.9, -0.04 }) + 0.02) < 1e-9, "wrong average of the leads");
+
     NodeLeads nodes;
+    check(!nodes.hasReports(), "active before a rejoin");
     check(nodes.latest(10.).empty(), "leads without a report");
     nodes.set(1, { { 0, 0.40 }, { 17, 0.1 } }, 10.);
+    check(nodes.hasReports(), "ignored the first report");
     nodes.set(2, { { 0, 0.37 } }, 10.);
     nodes.set(3, { { 0, 1.90 } }, 10.);
     const Leads latest = nodes.latest(10.2);
     check(latest.size() == 2 && latest.at(0) == 0.40 && latest.at(17) == 0.1, "wrong median of the nodes");
     nodes.set(1, { { 0, 0.2 } }, 11.5);
     check(nodes.latest(11.6) == Leads{ { 0, 0.2 } }, "used an old report");
+    nodes.set(2, { { 17, 0. } }, 12.);
+    const auto fresh = nodes.latest(12.6);
+    check(!leadFor(fresh, 0) && leadFor(fresh, 17) == 0., "confused a missing lead with zero");
+    check(!leadFor(nodes.latest(13.1), 17), "retained an expired layer lead");
+    check(!nodes.hasReports(), "still polling after the last report expired");
+    nodes.set(3, { { 0, -0.02 } }, 20.);
+    check(nodes.hasReports() && nodes.latest(20.1).at(0) == -0.02, "missed a later rejoin");
 }
 
-// A player that needs seekTime to show the picture it sought to.
+// A player that needs seekTime to show the picture it sought to. Like mpv, it reports its position
+// in steps of a frame, and goes on with the next picture a frame after it starts.
 struct Player {
-    double position = 0., seekDone = 0., now = 0.;
+    double position = 0., seekDone = 0., now = 0., next = 0.;
     bool paused = false;
     cplay::sync::CatchUp catchUp;
     int seeks = 0;
+    bool loops = false; // Starts again at the end. The master can have more pictures.
 
     void frame(double master, bool masterPaused, double seekTime, double end = 0., double frameTime = 1. / 30.) {
         using Action = cplay::sync::CatchUp::Action;
-        const double step = 1. / 60.;
-        now += step;
-        if (!paused && now >= seekDone)
-            position += step;
+        now += 1. / 60.;
+        if (!paused && now >= next) {
+            position += frameTime;
+            next += frameTime;
+            if (loops && position > end - frameTime / 2.)
+                position = 0.;
+        }
         cplay::sync::CatchUp::State state;
         state.master = master;
         state.masterPaused = masterPaused;
         state.position = position;
         state.seeking = now < seekDone;
         state.end = end;
+        state.pastEnd = loops && master > end - 0.002;
+        state.fileLoop = loops;
         state.frame = frameTime;
+        state.now = now;
         switch (catchUp.step(state)) {
         case Action::Seek:
-            position = catchUp.target();
+            // The first picture from there on.
+            position = std::ceil(catchUp.target() / frameTime - 0.1) * frameTime;
             paused = true;
             seekDone = now + seekTime;
             ++seeks;
             break;
+        case Action::Wait:
+            paused = true;
+            break;
         case Action::Play:
             paused = false;
+            next = now + frameTime + 0.0005;
             break;
         default:
             break;
         }
     }
 };
+
+void testRejoinPicture() {
+    using namespace std::chrono_literals;
+    cplay::sync::RejoinPicture picture;
+    const auto now = std::chrono::steady_clock::time_point{};
+    check(picture.canPublish(now), "held an ordinary load");
+
+    // NVDEC can finish opening at zero after video reconfiguration requested
+    // picture 22, before mpv processes the seek to that picture.
+    picture.load(true);
+    picture.requested(22. / 30.);
+    picture.restart();
+    check(!picture.canPublish(now), "showed picture zero before the rejoin seek");
+    picture.seek();
+    check(!picture.canPublish(now + 16ms), "published an unfinished seek");
+    picture.restart();
+    check(picture.canPublish(now + 33ms), "missed the first picture after the seek");
+    picture.seek();
+    check(picture.canPublish(now + 50ms), "hid the video on a subsequent loop");
+
+    picture.load(true);
+    picture.requested(0.);
+    check(picture.canPublish(now), "held a rejoin at frame zero");
+    picture.load(true);
+    picture.requested(.5);
+    check(!picture.canPublish(now) && picture.canPublish(now + 1s), "unbounded wait for a missing seek");
+    picture.load(true);
+    picture.requested(.5);
+    picture.load(false);
+    check(picture.canPublish(now), "carried a pending seek into another file");
+}
 
 void testCatchUp() {
     const double step = 1. / 60.;
@@ -306,17 +365,43 @@ void testCatchUp() {
         for (int i = 0; i < 60 * 30 && player.catchUp.active(); ++i)
             player.frame(master += step, false, seekTime);
         check(!player.catchUp.active() && !player.paused, "never started to play");
-        // It starts a little more than a frame late, on purpose.
-        check(std::abs(player.position - master + 1.3 / 30.) < 0.03, "plays at another time than the master");
+        check(std::abs(player.position - master) < 0.05, "plays at another time than the master");
         check(player.seeks == (seekTime < 1. ? 1 : seekTime < 2. ? 2 : 3), "unexpected number of seeks");
     }
 
-    // A slow film, whose position moves in large steps, does not need more attempts.
-    Player film;
-    film.catchUp.start();
-    for (int i = 0; i < 60 * 5 && film.catchUp.active(); ++i)
-        film.frame(40. + std::floor(i / 60. * 12.) / 12., false, 0.1, 0., 1. / 12.);
-    check(!film.catchUp.active() && film.seeks == 1, "tried again for a normal frame step");
+    // It shows the same pictures as the other nodes, which are a little behind the master.
+    for (const double fps : { 12., 24., 25., 30000. / 1001., 30., 50., 60. }) {
+        for (const double behind : { 0., 0.005, step, 0.03, 0.05 }) {
+            const auto shown = [fps](double time) { return std::floor(time * fps + 1e-6) / fps; };
+            Player player;
+            player.catchUp.start();
+            std::vector<double> leads;
+            double lead = 0., late = 0.;
+            int drawn = 0;
+            for (int i = 0; i < 60 * 5; ++i) {
+                const double time = 40.003 + i * step;
+                const double other = shown(time - behind);
+                leads.push_back(other - shown(time - step)); // The master's position comes a frame later.
+                if (leads.size() == 12)
+                    lead = cplay::sync::averageLead(std::exchange(leads, {}));
+                player.frame(shown(time - step) + lead, false, 0.1, 0., 1. / fps);
+                if (player.catchUp.active())
+                    continue;
+                late += other - player.position;
+                ++drawn;
+            }
+            check(drawn > 200 && std::abs(late / drawn) < 1.1 * step, "shows other pictures than the nodes");
+        }
+    }
+
+    // A slow film or a time lapse, whose position moves in large steps, does not need more attempts.
+    for (const double fps : { 12., 1.5 }) {
+        Player film;
+        film.catchUp.start();
+        for (int i = 0; i < 60 * 5 && film.catchUp.active(); ++i)
+            film.frame(40. + std::floor(i / 60. * fps) / fps, false, 0.1, 0., 1. / fps);
+        check(!film.catchUp.active() && film.seeks == 1, "tried again for a normal frame step");
+    }
 
     // The master is paused: nothing to catch up with.
     Player paused;
@@ -330,7 +415,8 @@ void testCatchUp() {
     held.frame(40., false, 0.1);
     check(held.catchUp.waiting() && held.position > 40.5, "does not wait ahead of the master");
     held.frame(40.2, true, 0.1);
-    check(!held.catchUp.active() && held.position == 40.2, "left at another frame than the paused master");
+    check(!held.catchUp.active() && std::abs(held.position - 40.2) < 1e-6,
+          "left at another frame than the paused master");
 
     // The master seeks while the player waits.
     Player sought;
@@ -348,6 +434,201 @@ void testCatchUp() {
     check(looping.catchUp.active() && !looping.catchUp.waiting() && looping.seeks == 0, "sought past the end");
     looping.frame(0.1, false, 0.1, 60.);
     check(looping.catchUp.waiting() && looping.seeks == 1, "did not catch up after the loop");
+
+    // A loop or a section can be too short for that. Then it plays on, and follows like the others.
+    for (const double end : { 0.5, 1., 1.5 }) {
+        Player small;
+        small.catchUp.start();
+        small.frame(0.2, false, 0.1, end);
+        check(!small.catchUp.active() && !small.paused && small.seeks == 0, "never ends in a short loop");
+    }
+    cplay::sync::CatchUp section;
+    section.start();
+    section.step({ .master = 60.2, .start = 60., .end = 61. });
+    check(!section.active(), "never ends in a short section");
+    section.start();
+    section.step({ .master = 70., .start = 60., .end = 71. });
+    check(section.active() && !section.waiting(), "does not wait for a long section to loop");
+
+    // At 5 fps the first available picture of this section is 60.200. The latest
+    // position with room for a seek is 60.170, so another turn cannot help.
+    using CatchUp = cplay::sync::CatchUp;
+    section.start();
+    for (int i = 0; i <= 8; ++i) {
+        const auto action = section.step({ .master = 60.2 + (i % 8) * .2, .frame = .2,
+                                           .start = 60.05, .end = 61.67, .now = i * .2 });
+        check(action == CatchUp::Action::None, "sought without a reachable picture");
+    }
+    check(!section.active(), "missed the seek window again after a section restart");
+
+    // Another node's measured lead can push even the first timestamp past the deadline.
+    Player ahead;
+    ahead.catchUp.start();
+    for (int i = 0; i <= 96; ++i)
+        ahead.frame(((i / 2) % 48 + 4) / 30., false, .1, 1.6);
+    check(!ahead.catchUp.active() && !ahead.paused && ahead.seeks == 0, "stuck with a positive node lead");
+
+    // If no wrap is observable, the wait must still expire. A new load can try again.
+    section.start();
+    section.step({ .master = 1.7, .end = 1.8, .now = 10. });
+    check(section.active(), "gave up before the next turn");
+    section.step({ .master = 1.7, .end = 1.8, .now = 12. });
+    check(!section.active(), "repeated timestamps kept catch-up active");
+    // The same past the end of a copy that is shorter than the master's file.
+    section.start();
+    section.step({ .master = 9.5, .end = 9.4, .now = 10. });
+    section.step({ .master = 9.6, .end = 9.4, .now = 10.1 });
+    check(section.active(), "gave up while the master still plays past the end");
+    section.step({ .master = 9.6, .end = 9.4, .now = 11. });
+    check(!section.active(), "a master that stands past the end kept catch-up active");
+    // The other nodes still determine the target when there is room to seek.
+    section.start();
+    check(section.step({.master = 4., .end = 9.4, .nodesLead = .125}) == CatchUp::Action::Seek
+          && section.target() == 5.125, "ignored the other nodes' lead");
+    // Neither a changing lead from other nodes nor repeated timestamps after
+    // a small backward step may renew the stall timeout.
+    for (bool tail : {false, true}) {
+        section.start();
+        for (int i = 0; i <= 60; ++i) {
+            const double jitter = (i / 12) % 2 * .001;
+            section.step({.master = tail ? 9.6 : 9.3 + jitter, .end = 9.4, .now = i / 60.,
+                          .nodesLead = jitter, .pastEnd = tail});
+            if (i == 12)
+                check(section.active() && section.waiting() == tail, "incorrect hold before timeout");
+        }
+        check(!section.active() && !section.waiting(), "jitter renewed a stalled master's timeout");
+    }
+
+    // The local decoder reaches its last picture and wraps a draw later.
+    // Check every draw, including the missing tail and the master's restart.
+    for (int missing : {3, 18, 40, 90}) {
+        section.start();
+        const double end = (300 - missing) / 30.;
+        for (int i = -16; i < 2 * missing; ++i) {
+            const double raw = end + std::floor(i / 2.) / 30.;
+            const double local = i < 1 ? std::min(raw, end - 1. / 30.) : 0.;
+            const auto action = section.step({.master = raw, .position = local, .end = end,
+                                              .now = 10. + i / 60., .pastEnd = i >= 0});
+            check(action == (i < 1 ? CatchUp::Action::None : CatchUp::Action::Wait),
+                  "cut off the last picture or advanced before the restart");
+        }
+        // The other nodes have played on at the restart, as they have all pictures.
+        const auto release = section.step({.master = 0., .end = end, .now = 10. + missing / 30.,
+                                           .nodesLead = -.5 / 30.});
+        check(release == CatchUp::Action::Play && !section.active(), "sought ahead instead of restarting");
+    }
+    // Other nodes with a shorter copy wait for the master's second picture, and are more than a
+    // picture behind it from then on. Go on with them, also when they have not told. With sound,
+    // the master stays on its first picture for a moment, and all nodes wait for it.
+    struct Others {
+        std::optional<double> lead;
+        bool sound;
+    };
+    for (const Others others : { Others{ -1.5 / 30., false }, Others{ {}, false }, Others{ -.5 / 30., true } }) {
+        for (const double ends : { 1. / 30., 20. }) { // The second picture comes, or never does.
+            section.start();
+            section.step({ .master = 9.5, .end = 9.4, .now = 10., .pastEnd = true });
+            double now = 10.;
+            CatchUp::Action action = CatchUp::Action::Wait;
+            for (int i = 1; i <= 120 && action == CatchUp::Action::Wait; ++i) {
+                now = 10. + i / 60.;
+                const double master = i < 15 || ends > 1. ? 0. : ends;
+                action = section.step({ .master = master, .end = 9.4, .now = now, .nodesLead = others.lead,
+                                        .sound = others.sound });
+            }
+            check(action == CatchUp::Action::Play && !section.active(), "never went on after the restart");
+            check(ends > 1. ? now > 10.9 && now < 11.2 : std::abs(now - 10.25) < .001,
+                  "did not go on with the other nodes");
+        }
+    }
+    // At 240 fps the second picture starts less than the seek tolerance after zero.
+    section.start();
+    section.step({.master = 4.5, .frame = 1. / 240., .end = 4.5, .pastEnd = true});
+    check(section.step({.master = 0., .frame = 1. / 240., .end = 4.5, .now = .1, .sound = true})
+              == CatchUp::Action::Wait, "released on frame zero at 240 fps");
+    check(section.step({.master = 1. / 240., .frame = 1. / 240., .end = 4.5, .now = .2, .sound = true})
+              == CatchUp::Action::Play, "missed frame one at 240 fps");
+
+    // A draw can miss the only master picture beyond the local end. NVDEC
+    // can still report seeking when it is wrapping from its last picture.
+    for (bool missed : {false, true}) {
+        for (bool seeking : {false, true}) {
+            for (double local : {0., 4.5 - 1. / 60.}) {
+                section.start();
+                section.step({.master = 4.48, .position = 4.47, .frame = 1. / 60., .end = 4.5, .fileLoop = true});
+                if (!missed)
+                    section.step({.master = 4.5, .position = 4.5 - 1. / 60., .frame = 1. / 60.,
+                                  .end = 4.5, .now = .016, .pastEnd = true, .fileLoop = true});
+                const auto action = section.step({.master = 0., .position = local, .seeking = seeking,
+                                                  .frame = 1. / 60., .end = 4.5, .now = .033, .fileLoop = true});
+                check(action == CatchUp::Action::None && !section.active(), "sought ahead across an aligned wrap");
+            }
+        }
+    }
+
+    // Only a genuinely late node needs to seek. A node a picture from the
+    // boundary must play through it even if both players wrap on the same draw.
+    for (const int missing : { 1, 3, 18 }) {
+        for (const int late : { 0, missing, missing + 1, 8, 25 }) {
+            const double end = (300 - missing) / 30.;
+            Player node;
+            node.loops = true;
+            node.catchUp.start();
+            double time = end - 1.;
+            const auto shown = [](double t) { return std::floor(std::fmod(t, 10.) * 30. + 1e-6) / 30.; };
+            node.position = shown(time) - late / 30.;
+            node.next = 1. / 30.;
+            for (int i = 0; i < 60 * 8; ++i)
+                node.frame(shown(time += step), false, 0.1, end);
+            check(!node.catchUp.active() && !node.paused, "never went on with a shorter copy");
+            if (missing <= 3 && late <= missing + 1)
+                check(node.seeks == 0, "jumped ahead at an aligned restart");
+            else if (late > missing)
+                check(node.seeks == 1, "a late node did not line up");
+            check(std::abs(node.position - shown(time)) < .08, "late after the restart");
+        }
+    }
+    // Without room for that in a short loop, it gives up.
+    section.start();
+    section.step({ .master = 1.5, .position = 1.3, .end = 1.6, .now = 10. });
+    section.step({ .master = 1.6, .position = 1.4, .end = 1.6, .now = 10.1, .pastEnd = true });
+    check(section.active() && !section.waiting(), "cut off the last pictures");
+    check(section.step({ .master = .15, .position = 1.5, .end = 1.6, .now = 10.2 }) == CatchUp::Action::None
+          && !section.active(), "kept trying in a short loop");
+    // At 1.5 fps a healthy master can repeat its timestamp for more than half a second.
+    section.start();
+    for (int i = 0; i < 120; ++i) {
+        const auto action = section.step({.master = 8. + (i / 40) / 1.5, .frame = 1. / 1.5,
+                                          .end = 8., .now = i / 60., .pastEnd = true});
+        check(action == CatchUp::Action::Wait, "gave up between low-rate pictures");
+    }
+    check(section.step({.master = 0., .frame = 1. / 1.5, .end = 8., .now = 2.}) == CatchUp::Action::Wait
+          && section.step({.master = 1. / 1.5, .frame = 1. / 1.5, .end = 8., .now = 2.7}) == CatchUp::Action::Play,
+          "missed a slow film's restart");
+
+    // With no known local wrap it can still seek ahead after the master restarts.
+    for (const double missing : { 0.1, 0.6, 3. }) {
+        Player shorter;
+        shorter.catchUp.start();
+        double time = 9.7 - missing;
+        for (int i = 0; i < 60 * 10 && shorter.catchUp.active(); ++i)
+            shorter.frame(std::fmod(time += step, 10.), false, 0.1, 10. - missing);
+        check(shorter.seeks == 1 && !shorter.catchUp.active() && !shorter.paused
+              && std::abs(shorter.position - std::fmod(time, 10.)) < 0.05, "did not line up with a shorter copy");
+    }
+
+    section.start();
+    section.step({ .master = 61.6, .start = 60.05, .end = 61.67, .now = 15. });
+    const auto seek = section.step({ .master = 60.066, .start = 60.05, .end = 61.67, .now = 15.1 });
+    check(seek == CatchUp::Action::Seek && section.waiting() && std::abs(section.target() - 61.066) < 1e-6,
+          "did not use a reachable first picture after a restart");
+
+    // This one has room at first, but not for the time that the player turns out to need.
+    Player slow;
+    slow.catchUp.start();
+    for (int i = 0; i < 60 * 30 && slow.catchUp.active(); ++i)
+        slow.frame(std::fmod(i * step, 3.), false, 5., 3.);
+    check(!slow.catchUp.active() && !slow.paused && slow.seeks > 0, "stays paused in a short loop");
 
     // A player that never gets there plays anyway.
     Player broken;
@@ -449,6 +730,27 @@ void testVersion() {
     check(!versions.get(3) && versions.set(3, own), "remembers a node that is gone");
 }
 
+void testGroupSpeedWire() {
+    using namespace cplay::sync;
+    Bytes data;
+    writeSpeed(data, {0, 1.25, 1.25});
+    writeSpeed(data, {42, 1., .97});
+    unsigned int pos = 0;
+    const auto normal = readSpeed(data, pos);
+    check(!normal.run && normal.rate == 1.25 && normal.base == 1.25, "normal speed changed");
+    const auto group = readSpeed(data, pos);
+    check(group.run == 42 && group.base == 1. && group.rate == .97 && pos == data.size(),
+          "group rate or playback run changed");
+    auto packet = driftPacket({2, 42, 12.5, -.125});
+    DriftReport sample{};
+    check(parseDriftPacket(packet, sample) && sample.node == 2 && sample.run == 42
+          && sample.master == 12.5 && sample.error == -.125, "wrong timing report");
+    for (size_t size = 0; size < packet.size(); ++size)
+        check(!parseDriftPacket(std::span(packet).first(size), sample), "reads a partial timing report");
+    packet.front() = std::byte{};
+    check(!parseDriftPacket(packet, sample), "another packet mistaken for a timing report");
+}
+
 void testSharedValue() {
     // One thread changes it while another reads: only whole values may be seen.
     SharedValue<std::string> value(std::string(100, 'a'));
@@ -481,10 +783,12 @@ int main() {
         testVideoMix();
         testRejoin();
         testLeads();
+        testRejoinPicture();
         testCatchUp();
         testBatch();
         testBounds();
         testVersion();
+        testGroupSpeedWire();
         testSharedValue();
         sgct::SharedData::destroy();
     } catch (const std::exception& e) {

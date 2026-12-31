@@ -59,7 +59,7 @@ public:
     void updateSubLayers();
 
     // Propagate time/playback state to all sub-players.
-    void applyTime(double pos, bool dirty);
+    void applyTime(double pos, bool dirty, bool masterHasAudio);
     void applyPause(bool paused);
     void applyEofMode(int eofMode);
     void applyLoopTime(double A, double B, bool enabled);

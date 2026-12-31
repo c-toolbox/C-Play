@@ -510,13 +510,17 @@ void VideoLayer::updateFrame() {
             {MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, &block},
             {MPV_RENDER_PARAM_FLIP_Y, &flip_y},
             {MPV_RENDER_PARAM_INVALID, nullptr}};
+        // Check before rendering. A seek completing during this draw cannot
+        // make a texture of the previous picture ready to show.
+        const bool publish = m_renderedLoadCount == m_data.loadCount || m_data.rejoinPicture.canPublish();
         {
             MpvGlDefaultState defaultState(isMaster());
             MpvGlSync::RenderScope fenceScope(m_mpvFences);
             mpv_render_context_render(m_data.renderContext, params);
         }
         m_redrawNeeded = false;
-        m_renderedLoadCount = m_data.loadCount;
+        if (publish)
+            m_renderedLoadCount = m_data.loadCount;
 
         // Swap ping-pong buffers: the just-rendered buffer becomes the display
         // buffer and the previously displayed buffer becomes the next render target.

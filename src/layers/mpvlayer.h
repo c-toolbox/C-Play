@@ -20,7 +20,10 @@
 #include <functional>
 #include "utils/catchup.h"
 #include "utils/framesynccontroller.h"
+#include "utils/loopwait.h"
+#include "utils/pausedpicture.h"
 #include "utils/stereotag.h"
+#include "utils/videotiming.h"
 
 namespace cplay::audio {
 class JackAudioInput;
@@ -42,11 +45,11 @@ public:
         bool loggingOn = false;
         // Accessed only by this layer's MPV event thread.
         bool generalLoggingApplied = false;
-        bool mediaIsPaused = true;
+        std::atomic_bool mediaIsPaused = true;
         std::atomic_bool mediaShouldPause = true;
         std::string logLevel = "info";
         std::string loadedFile = "";
-        bool updateRendering = true;
+        std::atomic_bool updateRendering = true;
         bool allowDirectRendering = false;
         bool isMaster = false;
         bool isStream = false;
@@ -121,10 +124,12 @@ public:
         // Incremented by every loadFile() and unload(), so a frame drawn for an earlier load
         // is not taken for one of the current load (see VideoLayer::nodeFrameReady()).
         int loadCount = 0;
+        cplay::sync::RejoinPicture rejoinPicture;
         int advancedControl = 0;
-        int eofMode = -1;
+        std::atomic_int eofMode = -1;
+        std::mutex loopMutex; // Consistent section bounds for the mpv event thread.
         int eofMode_Dec = -1;
-        bool loopTimeEnabled = false;
+        std::atomic_bool loopTimeEnabled = false;
         bool loopTimeEnabled_Dec = false;
         double loopTimeA = 0.0;
         double loopTimeA_Dec = 0.0;
@@ -134,6 +139,7 @@ public:
         // which must not ask mpv every frame: mpv can be waiting for the render thread to draw
         // (e.g. when the media loops), and both then stand still until mpv gives up after 0.2 s.
         std::atomic<double> mediaDuration = 0.0;
+        std::atomic<double> nominalFps = 0.; // From the video track, no guessed fallback.
         std::atomic<double> playerPosition = 0.;
         std::atomic<std::chrono::steady_clock::time_point> playerPositionAt{};
         std::atomic_bool playerHasPosition = false;
@@ -143,14 +149,14 @@ public:
         // mpv has closed the last file, and its video output with it.
         std::atomic_bool playerIdle = false;
         std::atomic<double> playerSpeed = 1.;
-        std::atomic<double> playerFps = 0.;
+        // Seconds per frame, updated only when mpv reports a frame rate change.
+        std::atomic<double> frameDuration = 1. / 30.;
         std::atomic_bool playerSeeking = true;
         // Where the player is held until the master gets there, or -1. See updateCatchUp().
         std::atomic<double> heldPosition = -1.;
-        double timePos = 0;
+        std::atomic<double> timePos = 0;
         std::mutex seekMutex;
         double timeToSet = 0;
-        int timeThresholdSetSkips = 0;
         bool timeIsDirty = false;
         // Node: the master does not play this layer (receiveOnNodesOnly), so its position is no
         // time reference. Only explicit seeks and pause/play are followed. Written by the render
@@ -170,7 +176,8 @@ public:
         // BaseLayer's load-status members. Guarded by loadStatusMutex, which also guards writes of
         // loadedFile (read by the mpv event thread).
         std::mutex loadStatusMutex;
-        bool fileLoaded = false;                     // MPV_EVENT_FILE_LOADED received for loadedFile
+        // Read alone without taking the mutex during normal playback.
+        std::atomic_bool fileLoaded = false; // MPV_EVENT_FILE_LOADED received for loadedFile
         // The loaded file has a video track. Assumed until the track list says otherwise, so a
         // file is not taken as ready before its first frame renders.
         std::atomic_bool hasVideo = true;
@@ -227,7 +234,8 @@ public:
     // Stop playback and clear all loaded media, so that ready()/loadedFile() report nothing loaded.
     void unload();
     // The outgoing main deck keeps playing against its own clock during a dissolve.
-    void setFreeRunning(bool enabled) { m_data.freeRunning = enabled; }
+    void setFreeRunning(bool enabled);
+    void setMasterHasAudio(bool active) { m_masterHasAudio = active; }
     void setLoadStart(double seconds) { m_loadStart = seconds; }
 
     void start();
@@ -240,6 +248,7 @@ public:
     void setPosition(double pos);
 
     double duration();
+    virtual cplay::sync::VideoTiming videoTiming() const;
     double remaining();
 
     int taggedStereoMode() const override { return m_data.taggedStereoMode; }
@@ -304,7 +313,7 @@ public:
     bool seekSettledAt(double target) override;
     void catchUpAfterLoad() override { m_catchUp.start(); }
     std::optional<double> leadOverMaster() override;
-    void setNodesLead(double seconds) override { m_nodesLead = seconds; }
+    void setNodesLead(std::optional<double> seconds) override { m_nodesLead = seconds; }
     bool loopTimeEnabled() const override;
     double loopTimeA() const override;
     double loopTimeB() const override;
@@ -312,9 +321,6 @@ public:
     void setValue(std::string param, int val);
     void setSpeed(double speed);
     double speed();
-    void updateFrameSyncSettings();
-    void applyFrameSyncCorrection(double masterPos, double slavePos, double baseSpeed);
-    void frameSyncSeek(double target, double baseSpeed);
 
     // --- Telemetry accessors (used by NodeTelemetryManager on nodes) ---
     // True when this layer has a live mpv handle with media loaded.
@@ -365,8 +371,11 @@ protected:
     Resume m_resume;
     // False while the layer has to wait before initializeGL() can be called.
     virtual bool readyForGL() { return true; }
+    // Node: false where the player only plays the sound of an engine that follows the master itself.
+    virtual bool playerFollowsMaster() const { return true; }
     // Played as the main video (or a part of it), not as a layer of a slide.
     bool m_mainVideo = false;
+    bool m_masterHasAudio = false;
 
     mpvData m_data;
     gl_adress_func_v1 m_openglProcAdr;
@@ -377,17 +386,36 @@ protected:
     double m_frameSyncSeekTarget = 0.0;
     std::chrono::steady_clock::time_point m_frameSyncSeekTime{};
     bool m_frameSyncNeedsSettle = true;
+    bool m_frameSyncAdjusting = false; // Playing at another speed than the master.
     std::chrono::steady_clock::time_point m_frameSyncHoldUntil{};
     std::chrono::steady_clock::time_point m_frameSyncLastCheck{};
     // Node started during the show, render thread: see catchUpAfterLoad().
     cplay::sync::CatchUp m_catchUp;
-    double m_nodesLead = 0.;
+    std::optional<double> m_nodesLead;
     // Render thread only: exists while JACK routing is on and audio is enabled.
     std::unique_ptr<cplay::audio::JackAudioInput> m_jackInput;
 
 private:
     void updateCatchUp();
-    // The pause state the master asked for, while m_catchUp can hold the player paused.
+    // Node, with every frame in which the master did not seek: see setTimePosition().
+    void followMaster();
+    void updateLoopWait(cplay::sync::LoopReference master);
+    void applyThresholdCorrection();
+    std::chrono::steady_clock::time_point m_lastThresholdSample{};
+    int m_thresholdSkips = 0;
+    bool m_waitsAfterLoop = false;
+    void matchPausedPicture();
+    bool usesFrameSync() const;
+    void updateFrameSyncSettings();
+    void applyFrameSyncCorrection();
+    void frameSyncSeek(double target, double baseSpeed);
+    // The speed at which the master plays this layer.
+    double masterSpeed() const;
+    void holdPlayer(bool paused);
+    void seekPlayer(double position);
+    cplay::sync::LoopWait m_loopWait;
+    cplay::sync::PausedPicture m_pausedPicture;
+    // The pause state the master asked for, while m_catchUp or m_loopWait can hold the player paused.
     bool m_masterPaused = true;
     void updateAudioRelay(bool reapply = false);
     void releaseJackNumber();

@@ -73,6 +73,22 @@ As with `_NODE` files, **the master decides which files the nodes play**. It loo
 
 The master still plays its own file and drives playback for the whole cluster, as for all file-based media. The playlist, `.cplayfile` files, sections, grid and stereoscopic mode, fades and the node load check work the same way as without node folders.
 
+**Synchronized video copies must have exactly the same frame count, duration and frame timing as the master.** This includes `_NODE` files. A missing frame can become visible at every loop. An audio-only node has no video to compare.
+
+### Verify copies before a show
+
+Run the check from the C-Play source tree with Python 3 and FFmpeg's `ffprobe` on your path. Point it at the actual files, including any copies stored on other machines. Placeholders cannot be verified.
+
+```sh
+python tools/sync-test/check_video_copies.py Media/Show.mp4 Media/Show_NODES/Node1/Show.mp4 Media/Show_NODES/Node2/Show.mp4
+```
+
+The check decodes the first video stream and compares its frame count, video duration and total file duration against the master. A longer audio track can change the total. A mismatch, a decode error or missing timing information gives a nonzero exit code. Equal totals alone cannot confirm the order or individual timestamps of frames.
+
+### Warnings during load
+
+For the main video, the master names nodes with a different duration or nominal frame rate in the load notice, log and [`main_video_load` topic](/remote-control/api#starting-playback-on-all-nodes). Playback can still start. C-Play uses metadata already available to the players and the existing node load reports. It never runs the offline scan at load time or during playback. A missing warning cannot confirm exact frame counts or rule out differences in variable-frame-rate files.
+
 ## Checking the setup
 
 Look in the master's log when you open the file. It lists the folder that was found and what each node folder plays (`video + audio`, `video only` or `audio only`). It also warns about:

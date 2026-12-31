@@ -38,7 +38,9 @@ Configuration files of version 1, which name the master with `masteraddress`, st
 
 ## Communication between master and nodes
 
-Every node in the configuration has two ports, `port` and `datatransferport`, and the master and the nodes need both of them to work together:
+Use the same C-Play build throughout the cluster. [2.5.0 Beta 29](/versions/v_2_5) uses sync format 3. Update all machines together.
+
+Each node uses two ports. When `datatransferport` is omitted, C-Play uses `port` + 1000. Allow both connections between the master and each node.
 
 * **`port`** — The sync connection. The master sends the synchronized state to the node every frame: playback position, layers, visibility and so on. This is what keeps the nodes showing the same content as the master.
 * **`datatransferport`** — The data transfer connection, which goes the other way. The nodes report back to the master on what is going on in each of them, so the pilot at the master sees the state of the complete system, not only of the master:
@@ -48,8 +50,9 @@ Every node in the configuration has two ports, `port` and `datatransferport`, an
     * **Measurement over time** — Below the telemetry table, **Start** and **Stop** record the reports into one summary row per node: average and peak GPU render and decode load, average and lowest FPS while a video plays, total dropped frames, the largest sync offset, and average and peak Input and Disk read rates. With **Start/stop with playback**, play starts a new measurement and pause, stop/rewind or the end of the file stops it, so after playing a video to its end the table shows how hard each node's GPU worked. The **Timeline** tab graphs the render and video decode load of every node over the measurement, with a shared crosshair that reads out all nodes at the time under the pointer. **Export CSV** writes every recorded report to `data/log/node_measurement_<date>_<time>.csv` on the master.
   * **Capture inputs** — The nodes report the capture inputs they have, so a capture layer can be assigned to an input on a specific node.
   * **Shutting down** — When C-Play is closed on the master, it asks the nodes to close over the data transfer connection and waits for each of them to report that it has closed. A notice in the master view shows the progress (*"2 of 3 closed, waiting for: ..."*), and the master closes shortly after the last node. A node that does not answer within 15 seconds does not block the master from closing. A node that closes on its own, or whose connection is lost, is reported in the master view. It can be [started again during the show](#restarting-a-node-during-a-show).
+  * **Shared playback speed** — With the default [8K preset](/settings/playback#continuous-playback-on-8k-nodes), video nodes report their timing error about twice a second. The master sends one main video speed to the group over the sync connection.
 
-Without the data transfer connection, the nodes still show the synchronized content, but the master knows nothing about them: playback is not held while nodes load, and failures and problems on the nodes are not shown to the pilot.
+Without the data transfer connection, the nodes still show the synchronized content. Playback is not held while nodes load, and failures and problems on the nodes are not shown to the pilot. With no timing reports, the 8K preset keeps all nodes at the requested speed.
 
 ### How a node applies a frame
 
@@ -68,7 +71,7 @@ The separate data transfer connection carries timing samples for audio sent to t
 
 When the node connects, the master sends it the complete state of the show: the main video, background, foreground and overlay images, multi-video composition, the layers and slides, subtitles, a prepared playlist item, and all synchronized settings. The node opens the files and shows a picture as soon as the first one is ready. It then holds the video for about a second, a little ahead of the show, and plays on when the other nodes get there. If the files take longer to open, it tries again with more time.
 
-Several nodes can be restarted at once, and a node can join while another one is still missing.
+Several nodes can be restarted at once, and a node can join while another one is still missing. If the pictures still differ once the restarted node has loaded the main video, **pause on the master, wait for the pictures to line up, then press Play**. A stalled process may need to be closed and restarted before this works.
 
 Some things to know:
 
@@ -76,7 +79,8 @@ Some things to know:
 * **Nodes only** — When the master closes, the show ends. It cannot be resumed by restarting the master.
 * **Sync off** — While [syncing is off](/playback/sync#master-to-clients-syncing) on the master, a restarted node stays empty. It gets the show when syncing is turned on again.
 * **A node that hangs** — A node that has stopped responding, but whose process is still running or whose computer lost power, still counts as connected. The master can end up waiting for it, and the show stands still, until the connection is closed. End the process on that node before starting it again.
-* **Exact alignment** — The restarted node lines up with the other nodes, which report their position over the `datatransferport`. Without that connection, or when no other node is playing, it follows the clock of the master instead.
+* **Timing reference** — The restarted node uses recent positions from its peers over `datatransferport` when available. Otherwise it follows the master clock. Check the seams when the node resumes. A shared speed preserves any remaining offset between nodes.
+* **Short loops** — At normal speed, a loop or section shorter than about 1.6 seconds usually leaves too little time to seek ahead. A restarted node then follows the [playback synchronization settings](/settings/playback#time-synchronization). On a longer loop it can try again at the next restart. If even the first available picture is too late, it returns to normal synchronization.
 * **Live streams and captures** — They are opened again and show what is live. There is nothing to line up.
 
 The log of the master says *"1 node(s) joined the running show: sending its state"*, and the log of the node *"Joined a running show"*.

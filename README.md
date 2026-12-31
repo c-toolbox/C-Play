@@ -8,6 +8,8 @@ C-Play is an open source cluster media player, useful for video playback and pre
 
 https://c-toolbox.github.io/C-Play/
 
+For 2.5.0 Beta 29, see the [cluster upgrade and rehearsal guide](docs/docs/versions/v_2_5.md). Frame sync defaults to the 8K preset. Install one build across the cluster and [verify the video copies](tools/sync-test/README.md#checking-video-copies-before-a-show) before the show.
+
 For preparing videos and image sequences, including per-window outputs for an SGCT installation, use [C-Slice](https://c-toolbox.github.io/C-Slice/). See the [C-Play video preparation guide](https://c-toolbox.github.io/C-Play/media/video/#prepare-videos-with-c-slice) for the playback workflow.
 
 # Content features
@@ -114,3 +116,15 @@ Optional libraries in current C-Play builds include:
 - It is also good practice to follow the [Deploy Guide](https://c-toolbox.github.io/C-Play/build/deploy/) to copy the build and its dependencies into a single binary folder.
 
 - Build in Visual Studio (we currently use 2026), or whichever IDE you prefer.
+
+## Regression tests
+
+With `BUILD_TESTING=ON` in an existing player build, run
+`cmake --build <build-dir> --config RelWithDebInfo --target check-cplay`.
+This builds the test executables, runs CTest and writes `cplay-results.xml` in the build directory.
+
+For a [standalone test build](tests/README.md), only CMake, a C++23 compiler, Qt Core, GLM and nlohmann/json are needed.
+
+The optional [local cluster tests](tests/README.md#local-cluster-integration-tests) run one master and two render nodes on the same machine. Use `check-playback` for play, pause, seeks and looping, or `check-cluster` to also test loops with sound, looping sections, videos in slides, frame sync, node restarts, corrupt media, transitions and rapid commands.
+
+On an NVIDIA test machine, run `check-playback-decoders` before release to compare H.264 software decoding with NVDEC. The test verifies the active decoder on each player.

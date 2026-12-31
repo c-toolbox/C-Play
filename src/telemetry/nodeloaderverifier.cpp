@@ -156,8 +156,14 @@ void NodeLoaderVerifier::handleNodeData(const void* data, int length, int /*pack
         if (kind == "mainload") {
             if (!root.contains("load") || !root["load"].is_number_integer())
                 return;
+            // Missing or malformed optional metadata must never discard a ready report.
+            const auto number = [&root](const char* key) {
+                const auto it = root.find(key);
+                return it != root.end() && it->is_number() ? it->get<double>() : 0.;
+            };
             handleMainLoadPacket(nodeId, clientIndex, root["load"].get<int>(),
-                                 root.value("state", std::string()));
+                                 root.value("state", std::string()),
+                                 { number("duration"), number("fps") });
             return;
         }
         if (kind == "seekdone") {
@@ -313,10 +319,11 @@ void NodeLoaderVerifier::sweepAndExpire() {
 // ---------------------------------------------------------------------------
 
 void NodeLoaderVerifier::handleMainLoadPacket(int nodeId, int clientIndex, int loadId,
-                                              const std::string& state) {
+                                              const std::string& state, cplay::sync::VideoTiming timing) {
     MainLoadReport report;
     report.nodeId = nodeId;
     report.loadId = loadId;
+    report.timing = timing;
     report.progress = state == "ready"    ? MpvLayer::LoadProgress::Ready
                       : state == "failed" ? MpvLayer::LoadProgress::Failed
                                           : MpvLayer::LoadProgress::Loading;
@@ -330,6 +337,7 @@ void NodeLoaderVerifier::handleMainLoadPacket(int nodeId, int clientIndex, int l
 
 int NodeLoaderVerifier::beginMainVideoLoad(bool tracked) {
     ++m_mainLoadId;
+    m_masterTiming = {};
     m_mainLoadTracked = tracked && m_isMaster;
     m_mainLoadTimedOut = false;
     m_mainLoadStartMs = nowMs();
@@ -340,6 +348,16 @@ int NodeLoaderVerifier::beginMainVideoLoad(bool tracked) {
     }
     updateMainVideoReady();
     return m_mainLoadId;
+}
+
+void NodeLoaderVerifier::setMasterVideoTiming(cplay::sync::VideoTiming timing) {
+    if (!m_isMaster || !m_mainLoadId)
+        return;
+    m_masterTiming = timing;
+    // A prepared cue promoted to the main video skips the load barrier, but still has a
+    // load id and node reports. Otherwise the next ready report will trigger the check.
+    if (m_mainReady)
+        updateMainVideoReady();
 }
 
 bool NodeLoaderVerifier::mainVideoReady() const {
@@ -353,6 +371,7 @@ QJsonObject NodeLoaderVerifier::mainVideoLoadState() const {
 void NodeLoaderVerifier::updateMainVideoReady() {
     QStringList waiting;
     QStringList failed;
+    QList<MainLoadReport> mismatches;
     qsizetype nodes = 0;
     {
         const std::lock_guard<std::mutex> lock(m_mutex);
@@ -368,6 +387,14 @@ void NodeLoaderVerifier::updateMainVideoReady() {
                 waiting.append(nodeNameForId(it->nodeId));
             } else if (it->progress == MpvLayer::LoadProgress::Failed) {
                 failed.append(nodeNameForId(it->nodeId));
+            }
+        }
+        // Include nodes that rejoined this load, even though playback never waits for them.
+        if (m_masterTiming.known()) {
+            for (const auto& report : std::as_const(m_mainLoad)) {
+                if (report.loadId == m_mainLoadId && report.progress == MpvLayer::LoadProgress::Ready
+                    && m_masterTiming.differsFrom(report.timing))
+                    mismatches.append(report);
             }
         }
     }
@@ -388,11 +415,25 @@ void NodeLoaderVerifier::updateMainVideoReady() {
                                        failed.join(QStringLiteral(", ")).toStdString()));
     }
 
+    QStringList timingWarnings;
+    const auto previous = m_mainLoadState.value(QStringLiteral("timingWarnings")).toArray();
+    for (const auto& report : mismatches) {
+        const QString name = nodeNameForId(report.nodeId);
+        timingWarnings.append(name);
+        if (!previous.contains(name)) {
+            sgct::Log::Warning(std::format("Main video timing mismatch on {} (load {}): master {:.6f} s, {:.6f} fps, "
+                                           "node {:.6f} s, {:.6f} fps. Check frame counts and durations.",
+                                           name.toStdString(), m_mainLoadId, m_masterTiming.seconds, m_masterTiming.fps,
+                                           report.timing.seconds, report.timing.fps));
+        }
+    }
+    timingWarnings.sort();
     const QJsonObject state{{QStringLiteral("id"), m_mainLoadId},
                             {QStringLiteral("ready"), ready},
                             {QStringLiteral("timedOut"), m_mainLoadTimedOut},
                             {QStringLiteral("nodes"), static_cast<int>(nodes)},
                             {QStringLiteral("waiting"), QJsonArray::fromStringList(waiting)},
+                            {QStringLiteral("timingWarnings"), QJsonArray::fromStringList(timingWarnings)},
                             {QStringLiteral("failed"), QJsonArray::fromStringList(failed)}};
     if (state == m_mainLoadState)
         return;
@@ -474,7 +515,8 @@ QVariantList NodeLoaderVerifier::loadFailuresList() const {
 // Node side
 // ---------------------------------------------------------------------------
 
-void NodeLoaderVerifier::collectAndSend(const std::vector<std::shared_ptr<BaseLayer>>& layers) {
+void NodeLoaderVerifier::collectAndSend(const std::vector<std::shared_ptr<BaseLayer>>& primary,
+                                        const std::vector<std::shared_ptr<BaseLayer>>& secondary) {
     if (m_isMaster)
         return;
 
@@ -518,7 +560,8 @@ void NodeLoaderVerifier::collectAndSend(const std::vector<std::shared_ptr<BaseLa
                 current.insert(f.path + QLatin1Char('\0') + f.title, f);
             }
         };
-    walk(layers);
+    walk(primary);
+    walk(secondary);
 
     // Diff against what was last reported: send new/changed failures and clears for recovered
     // paths. Steady state (nothing changed) sends nothing. The snapshot only records entries
@@ -600,7 +643,8 @@ MpvLayer::LoadProgress NodeLoaderVerifier::standbyProgress(int id) {
     return result;
 }
 
-void NodeLoaderVerifier::reportMainVideo(int loadId, MpvLayer::LoadProgress progress, bool standby) {
+void NodeLoaderVerifier::reportMainVideo(int loadId, MpvLayer::LoadProgress progress, bool standby,
+                                         const MpvLayer* video) {
     auto &sentId = standby ? m_sentStandbyId : m_mainSentLoadId;
     auto &sentProgress = standby ? m_sentStandbyProgress : m_mainSentProgress;
     if (m_isMaster || loadId <= 0)
@@ -620,6 +664,14 @@ void NodeLoaderVerifier::reportMainVideo(int loadId, MpvLayer::LoadProgress prog
     root["node"] = sgct::ClusterManager::instance().thisNodeId();
     root["load"] = loadId;
     root["state"] = progressName(progress);
+    // Only on a new ready report. Use the event thread's cached media information.
+    if (video && progress == MpvLayer::LoadProgress::Ready) {
+        const auto timing = video->videoTiming();
+        if (timing.known()) {
+            root["duration"] = timing.seconds;
+            root["fps"] = timing.fps;
+        }
+    }
     const std::string s = root.dump();
     try {
         sgct::NetworkManager::instance().transferData(

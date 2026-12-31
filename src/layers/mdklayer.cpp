@@ -246,6 +246,7 @@ void MdkLayer::encodeTypeAlways(std::vector<std::byte>& data) {
     }
     sgct::serializeObject(data, seek ? target : position());
     sgct::serializeObject(data, seek);
+    sgct::serializeObject(data, hasAudio());
 }
 
 void MdkLayer::decodeTypeAlways(const std::vector<std::byte>& data, unsigned int& pos) {
@@ -253,6 +254,8 @@ void MdkLayer::decodeTypeAlways(const std::vector<std::byte>& data, unsigned int
     sgct::deserializeObject(data, pos, paused);
     m_data.mediaShouldPause = paused;
     cplay::sync::readPosition(data, pos, m_data.timeToSet, m_data.timeIsDirty);
+    bool masterHasAudio = false; // Same packet layout as MpvLayer.
+    sgct::deserializeObject(data, pos, masterHasAudio);
 }
 
 void MdkLayer::loadFile(std::string filePath, bool reload) {

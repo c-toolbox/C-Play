@@ -3,13 +3,61 @@
 #pragma once
 
 #include "mainvideomix.h"
+#include "groupspeed.h"
 #include <sgct/shareddata.h>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
+#include <span>
 #include <utility>
 #include <vector>
 
 namespace cplay::sync {
+
+// Only part of a speed command. The master keeps the operator's base
+// speed while all node players use the same commanded rate.
+inline void writeSpeed(std::vector<std::byte>& data, const GroupSpeed& speed) {
+    sgct::serializeObject(data, speed.rate);
+    sgct::serializeObject(data, speed.run);
+    if (speed.run)
+        sgct::serializeObject(data, speed.base);
+}
+
+inline GroupSpeed readSpeed(const std::vector<std::byte>& data, unsigned int& pos) {
+    GroupSpeed speed;
+    sgct::deserializeObject(data, pos, speed.rate);
+    sgct::deserializeObject(data, pos, speed.run);
+    if (speed.run)
+        sgct::deserializeObject(data, pos, speed.base);
+    else
+        speed.base = speed.rate;
+    return speed;
+}
+
+constexpr char DriftId[8] = { 'C', 'P', 'D', 'R', 'I', 'F', 'T', '1' };
+
+inline std::vector<std::byte> driftPacket(const DriftReport& report) {
+    const auto* id = reinterpret_cast<const std::byte*>(DriftId);
+    std::vector<std::byte> data(id, id + sizeof(DriftId));
+    sgct::serializeObject(data, report.node);
+    sgct::serializeObject(data, report.run);
+    sgct::serializeObject(data, report.master);
+    sgct::serializeObject(data, report.error);
+    return data;
+}
+
+inline bool parseDriftPacket(std::span<const std::byte> packet, DriftReport& report) {
+    if (packet.size() != sizeof(DriftId) + sizeof(int) + sizeof(uint32_t) + 2 * sizeof(double)
+        || std::memcmp(packet.data(), DriftId, sizeof(DriftId)) != 0)
+        return false;
+    const std::vector<std::byte> data(packet.begin(), packet.end());
+    unsigned int pos = sizeof(DriftId);
+    sgct::deserializeObject(data, pos, report.node);
+    sgct::deserializeObject(data, pos, report.run);
+    sgct::deserializeObject(data, pos, report.master);
+    sgct::deserializeObject(data, pos, report.error);
+    return true;
+}
 
 // SGCT drains zero or more packets before each draw. Only the flag on the
 // wire controls how many bytes to read. A pending action survives until used.

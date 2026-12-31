@@ -8,7 +8,7 @@ set(CPLAY_VERSION_MAJOR 2)
 set(CPLAY_VERSION_MINOR 5)
 set(CPLAY_VERSION_PATCH 0)
 set(CPLAY_VERSION_PR_NAME "Beta")
-set(CPLAY_VERSION_PR_VERS 28)
+set(CPLAY_VERSION_PR_VERS 29)
 
 qt_add_executable(${TARGET_NAME})
 set_compile_options(${TARGET_NAME})
@@ -207,6 +207,11 @@ set(SOURCE_FILES
     utils/gpuload.h
     utils/framesynccontroller.cpp
     utils/framesynccontroller.h
+    utils/loopdistance.h
+    utils/groupspeed.h
+    utils/loopwait.h
+    utils/pausedpicture.h
+    utils/videotiming.h
     utils/planegrid.cpp
     utils/circularplane.h
     utils/planegrid.h
@@ -1059,97 +1064,6 @@ if(BUILD_WITH_VCPKG_SUPPORT)
 endif()
 add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/sgct)
 
-if(BUILD_TESTING)
-    add_executable(cplay-sync-test ../tests/syncframe.cpp)
-    set_target_properties(cplay-sync-test PROPERTIES
-        WIN32_EXECUTABLE FALSE AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
-    target_include_directories(cplay-sync-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-    target_link_libraries(cplay-sync-test PRIVATE sgct)
-    add_test(NAME cplay-sync-test COMMAND cplay-sync-test)
-
-    add_executable(cplay-pointer-test ../tests/pointer.cpp utils/domepointer.cpp)
-    set_target_properties(cplay-pointer-test PROPERTIES
-        WIN32_EXECUTABLE FALSE AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
-    target_include_directories(cplay-pointer-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-    target_link_libraries(cplay-pointer-test PRIVATE sgct Qt6::Gui)
-    add_test(NAME cplay-pointer-test COMMAND cplay-pointer-test)
-    set_tests_properties(cplay-pointer-test PROPERTIES ENVIRONMENT_MODIFICATION
-        "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
-
-    add_executable(cplay-package-test ../tests/package.cpp utils/showpackage.cpp utils/pathutils.cpp
-        utils/textencoding.cpp utils/nodemediafiles.cpp)
-    set_target_properties(cplay-package-test PROPERTIES
-        WIN32_EXECUTABLE FALSE AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
-    target_include_directories(cplay-package-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-    target_link_libraries(cplay-package-test PRIVATE Qt6::Core)
-    add_test(NAME cplay-package-test COMMAND cplay-package-test)
-    set_tests_properties(cplay-package-test PROPERTIES ENVIRONMENT_MODIFICATION
-        "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
-
-    add_executable(cplay-isf-test ../tests/isfshader.cpp utils/isfshader.cpp utils/isfshader.h)
-    set_target_properties(cplay-isf-test PROPERTIES
-        WIN32_EXECUTABLE FALSE AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
-    target_include_directories(cplay-isf-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-    target_link_libraries(cplay-isf-test PRIVATE nlohmann_json::nlohmann_json)
-    # Also reads the shaders that are installed with C-Play.
-    add_test(NAME cplay-isf-test COMMAND cplay-isf-test "${PROJECT_SOURCE_DIR}/data/shaders")
-
-    add_executable(cplay-arrangement-test ../tests/layerarrangement.cpp utils/layerarrangement.cpp utils/layerarrangement.h)
-    set_target_properties(cplay-arrangement-test PROPERTIES
-        WIN32_EXECUTABLE FALSE AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
-    target_include_directories(cplay-arrangement-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-    add_test(NAME cplay-arrangement-test COMMAND cplay-arrangement-test)
-
-    add_executable(cplay-spatial-test ../tests/spatialeffects.cpp animation/layereffects.cpp animation/easing.cpp)
-    set_target_properties(cplay-spatial-test PROPERTIES
-        WIN32_EXECUTABLE FALSE AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
-    target_include_directories(cplay-spatial-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-    target_link_libraries(cplay-spatial-test PRIVATE glm::glm)
-    add_test(NAME cplay-spatial-test COMMAND cplay-spatial-test)
-
-    add_executable(cplay-effectpaste-test ../tests/effectpaste.cpp animation/effectpaste.h)
-    set_target_properties(cplay-effectpaste-test PROPERTIES
-        WIN32_EXECUTABLE FALSE AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
-    target_include_directories(cplay-effectpaste-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-    target_link_libraries(cplay-effectpaste-test PRIVATE glm::glm Qt6::Core)
-    add_test(NAME cplay-effectpaste-test COMMAND cplay-effectpaste-test)
-    set_tests_properties(cplay-effectpaste-test PROPERTIES ENVIRONMENT_MODIFICATION
-        "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
-
-    add_executable(cplay-rehearsal-test ../tests/showrehearsal.cpp utils/showrehearsal.cpp)
-    set_target_properties(cplay-rehearsal-test PROPERTIES
-        WIN32_EXECUTABLE FALSE AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
-    target_include_directories(cplay-rehearsal-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-    target_link_libraries(cplay-rehearsal-test PRIVATE Qt6::Core)
-    if(BUILD_CPLAY_WITH_CLUX)
-        set_target_properties(cplay-rehearsal-test PROPERTIES AUTOMOC ON)
-        target_sources(cplay-rehearsal-test PRIVATE clux/cluxpreviewrenderer.cpp clux/cluxpatterns.cpp)
-        target_compile_definitions(cplay-rehearsal-test PRIVATE CLUX_SUPPORT)
-    endif()
-    add_test(NAME cplay-rehearsal-test COMMAND cplay-rehearsal-test)
-    set_tests_properties(cplay-rehearsal-test PROPERTIES ENVIRONMENT_MODIFICATION
-        "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
-
-    add_executable(cplay-sound-test ../tests/soundfeatures.cpp audio/soundfeatures.cpp audio/soundfeatures.h)
-    set_target_properties(cplay-sound-test PROPERTIES
-        WIN32_EXECUTABLE FALSE AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
-    target_include_directories(cplay-sound-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-    add_test(NAME cplay-sound-test COMMAND cplay-sound-test)
-
-    if(WIN32)
-        add_executable(cplay-file-open-test ../tests/windowsfileopen.cpp
-            ../data/images/player.rc ../data/images/images.qrc
-            utils/windowsfileopen.cpp ${CPLAY_ASSOCIATION_SOURCES})
-        set_target_properties(cplay-file-open-test PROPERTIES
-            WIN32_EXECUTABLE FALSE AUTOMOC OFF AUTOUIC OFF AUTORCC ON)
-        target_include_directories(cplay-file-open-test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
-        target_link_libraries(cplay-file-open-test PRIVATE Qt6::Core shell32 user32)
-        add_test(NAME cplay-file-open-test COMMAND cplay-file-open-test)
-        set_tests_properties(cplay-file-open-test PROPERTIES ENVIRONMENT_MODIFICATION
-            "PATH=path_list_prepend:$<TARGET_FILE_DIR:Qt6::Core>")
-    endif()
-endif()
-
 # Used directly by C-Play; SGCT links them privately so they are not propagated.
 find_package(glm CONFIG REQUIRED)
 find_package(nlohmann_json CONFIG REQUIRED)
@@ -1160,6 +1074,16 @@ list(APPEND TARGET_LIBRARIES unofficial::stbimage::stbimage-read-impl)
 # Text layers draw their letters with FreeType (utils/glyphfont.cpp).
 find_package(Freetype REQUIRED)
 list(APPEND TARGET_LIBRARIES Freetype::Freetype)
+
+if(BUILD_TESTING)
+    option(CPLAY_BUILD_PLAYBACK_TESTS "Enable the local SGCT playback integration test" OFF)
+    if(CPLAY_BUILD_PLAYBACK_TESTS)
+        target_sources(${TARGET_NAME} PRIVATE ../tests/clusterplayback.cpp ../tests/clusterplayback.h)
+        source_group(Tests FILES ../tests/clusterplayback.cpp ../tests/clusterplayback.h)
+        set_property(SOURCE main.cpp mpvobject.cpp layers/mpvlayer.cpp APPEND PROPERTY COMPILE_DEFINITIONS CPLAY_PLAYBACK_TESTS)
+    endif()
+    add_subdirectory(../tests "${CMAKE_CURRENT_BINARY_DIR}/tests")
+endif()
 
 target_link_libraries(${TARGET_NAME} PRIVATE ${TARGET_LIBRARIES})
 target_compile_features(${TARGET_NAME} PRIVATE cxx_std_23)

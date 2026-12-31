@@ -69,6 +69,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <QThreadPool>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -87,6 +88,11 @@
 #include <utils/syncversion.h>
 #include <utils/domepointer.h>
 #include <configmodel.h>
+#ifdef CPLAY_PLAYBACK_TESTS
+#include "../tests/clusterplayback.h"
+#else
+namespace PlaybackTest { constexpr bool active = false; }
+#endif
 
 #ifdef MDK_SUPPORT
 #include <mdk/global.h>
@@ -122,6 +128,10 @@ bool mpvConfFolderNeedSync = false;
 // Master: the nodes that connect while the show runs and need its state.
 cplay::sync::RejoinTracker nodeRejoins;
 cplay::sync::NodeLeads nodeLeads;
+cplay::sync::GroupSpeedController groupSpeed; // Master
+cplay::sync::GroupSpeed nodeSpeed;            // Last speed command on a node
+FrameSyncWindow driftWindow;
+std::unique_ptr<QThreadPool> driftSender;
 // Node: this node was started during the show, and its layers, when it gets the first list of
 // them, may already play on the master.
 bool joinedRunningShow = false;
@@ -383,7 +393,8 @@ static void trackNodeConnections() {
         }
         return list;
     }();
-    std::vector<Node> state;
+    static std::vector<Node> state;
+    state.clear();
     state.reserve(nodes.size());
     for (auto& [connection, node] : nodes) {
         node.connected = connection->isConnected();
@@ -543,13 +554,25 @@ static std::vector<std::byte> encode() {
     }
     lastSyncTestMode = syncTestMode;
 
+    auto& video = SyncHelper::instance().variables;
+    const double position = syncOn ? MainVideoClock::instance().positionToSend(video.timePosition) : 0.;
+    const bool continuous = syncOn && video.frameSyncEnabled && video.frameSyncSeekThreshold == 0. && !video.paused;
+    if (continuous || groupSpeed.command().run) {
+        const bool restart = video.loadFile || video.timeDirty || video.frameSyncDirty || video.speedDirty
+            || video.loopTimeDirty;
+        if (groupSpeed.update(continuous, restart, steadySeconds(), position, video.playbackSpeed,
+                              video.frameSyncSpeedAdjustThreshold, video.frameSyncMaxSpeedAdjust)) {
+            video.speedDirty = video.mpvNeedSync = true;
+        }
+    }
+
     const bool windowOnTop = SyncHelper::instance().variables.windowOnTop.load();
     if (syncOn) {
         auto& mix = SyncHelper::instance().mix;
         cplay::sync::writeVideoMix(data, mix);
 
         // Always sync time-related variables
-        serializeObject(data, MainVideoClock::instance().positionToSend(SyncHelper::instance().variables.timePosition));
+        serializeObject(data, position);
         serializeObject(data, SyncHelper::instance().variables.timeDirty);
         SyncHelper::instance().variables.timeDirty = false;
         serializeObject(data, SyncHelper::instance().variables.seekId);
@@ -563,6 +586,8 @@ static std::vector<std::byte> encode() {
         }
 
         serializeObject(data, SyncHelper::instance().variables.paused);
+        serializeObject(data, SyncHelper::instance().variables.masterHasAudio);
+        serializeObject(data, SyncHelper::instance().variables.masterDuration);
 
         // The grid settings below go with the MpvObject variables; a change sends them.
         if (SyncHelper::instance().variables.autoAspectRoi != GridSettings::autoAspectRoi())
@@ -575,6 +600,7 @@ static std::vector<std::byte> encode() {
             serializeObject(data, SyncHelper::instance().variables.timeThresholdSetSkips);
             serializeObject(data, SyncHelper::instance().variables.timeThresholdEnabled);
             serializeObject(data, SyncHelper::instance().variables.timeThresholdOnLoopOnly);
+            serializeObject(data, SyncHelper::instance().variables.timeThresholdOnLoopCheckTime);
 
             // Frame sync - only sync when dirty to save bandwidth
             serializeObject(data, SyncHelper::instance().variables.frameSyncDirty);
@@ -650,9 +676,10 @@ static std::vector<std::byte> encode() {
             }
 
             // Speed
-            serializeObject(data, SyncHelper::instance().variables.speedDirty);
-            if (SyncHelper::instance().variables.speedDirty) {
-                serializeObject(data, SyncHelper::instance().variables.playbackSpeed);
+            serializeObject(data, video.speedDirty);
+            if (video.speedDirty) {
+                const cplay::sync::GroupSpeed normal{ 0, video.playbackSpeed, video.playbackSpeed };
+                cplay::sync::writeSpeed(data, continuous ? groupSpeed.command() : normal);
             }
 
             // Eq
@@ -759,7 +786,10 @@ static std::vector<std::byte> encode() {
         }
         cplay::sync::writeShowFiles(data, nodeRejoins.waiting(), showFiles);
         nodeRejoins.sent();
-        cplay::sync::writeLeads(data, nodeLeads.latest(steadySeconds()));
+        if (nodeLeads.hasReports())
+            cplay::sync::writeLeads(data, nodeLeads.latest(steadySeconds()));
+        else
+            serializeObject(data, 0); // Empty lead snapshot.
 
         // Subtitle sync
         if (SyncHelper::instance().variables.subtitleText) {
@@ -1048,6 +1078,8 @@ static void decodeFrame(const std::vector<std::byte> &data) {
         }
 
         deserializeObject(data, pos, SyncHelper::instance().variables.paused);
+        deserializeObject(data, pos, SyncHelper::instance().variables.masterHasAudio);
+        deserializeObject(data, pos, SyncHelper::instance().variables.masterDuration);
 
         // MpvObject variables - conditionally synced
         bool mpvSync = false;
@@ -1056,6 +1088,7 @@ static void decodeFrame(const std::vector<std::byte> &data) {
             deserializeObject(data, pos, SyncHelper::instance().variables.timeThresholdSetSkips);
             deserializeObject(data, pos, SyncHelper::instance().variables.timeThresholdEnabled);
             deserializeObject(data, pos, SyncHelper::instance().variables.timeThresholdOnLoopOnly);
+            deserializeObject(data, pos, SyncHelper::instance().variables.timeThresholdOnLoopCheckTime);
 
             // Frame sync - only sync when dirty to save bandwidth
             bool cFrameSyncDirty = false;
@@ -1126,7 +1159,11 @@ static void decodeFrame(const std::vector<std::byte> &data) {
 
             // Speed
             if (cplay::sync::readCommand(data, pos, SyncHelper::instance().variables.speedDirty)) {
-                deserializeObject(data, pos, SyncHelper::instance().variables.playbackSpeed);
+                const auto command = cplay::sync::readSpeed(data, pos);
+                if (command.run != nodeSpeed.run)
+                    driftWindow.reset();
+                nodeSpeed = command;
+                SyncHelper::instance().variables.playbackSpeed = command.rate;
             }
 
             // Eq
@@ -1233,17 +1270,19 @@ static void decodeFrame(const std::vector<std::byte> &data) {
             reportLeadsUntil = std::chrono::steady_clock::now() + std::chrono::seconds(15);
         }
 
-        cplay::sync::Leads leads;
+        static cplay::sync::Leads leads;
+        const bool hadLeads = !leads.empty();
         if (!cplay::sync::readLeads(data, pos, leads)) {
             Log::Error("Decode: incomplete node leads");
             return;
         }
-        for (const auto& [id, lead] : leads) {
-            if (id == 0 && mainVideoLayer)
-                mainVideoLayer->setNodesLead(lead);
+        // Clear expired leads once, then leave all layers alone until the next rejoin.
+        if (hadLeads || !leads.empty()) {
+            if (mainVideoLayer)
+                mainVideoLayer->setNodesLead(cplay::sync::leadFor(leads, 0));
             for (const auto& layer : secondaryLayers) {
-                if (id != 0 && layer && layer->identifier() == id)
-                    layer->setNodesLead(lead);
+                if (layer && layer->identifier() != 0)
+                    layer->setNodesLead(cplay::sync::leadFor(leads, layer->identifier()));
             }
         }
 
@@ -1265,6 +1304,13 @@ static void decodeFrame(const std::vector<std::byte> &data) {
             Log::Warning("Decode: invalid layer frame at byte " + std::to_string(pos));
             return;
         }
+    } else if (nodeSpeed.run) {
+        // No more speed commands will arrive while cluster sync is off.
+        auto& video = SyncHelper::instance().variables;
+        video.playbackSpeed = nodeSpeed.base;
+        video.speedDirty = true;
+        nodeSpeed = {};
+        driftWindow.reset();
     }
 
     // Older masters end the frame at pos and update on-top through the original field.
@@ -1738,12 +1784,49 @@ static void applyLayerFrame(const cplay::sync::LayerFrame& frame) {
     }
 }
 
+// The main video reports timing, never a local speed decision. Keep socket
+// writes off the draw thread and discard feedback if the sender is still busy.
+static void reportGroupDrift() {
+    const auto lead = mainVideoLayer->leadOverMaster();
+    if (!lead) {
+        driftWindow.reset();
+        return;
+    }
+    const auto& v = SyncHelper::instance().variables;
+    // A repeating section overrides the file's Pause or Continue end mode,
+    // just as it does when applying the loop to the main video layer.
+    const double start = v.loopTimeEnabled ? v.loopTimeA : 0.;
+    const double end = v.loopTimeEnabled ? v.loopTimeB : v.eofMode == 2 ? v.masterDuration : 0.;
+    const double now = steadySeconds();
+    const double master = v.timePosition;
+    const auto error = driftWindow.sample(master, master + *lead, now, nodeSpeed.base,
+        v.frameSyncSyncInterval, v.frameSyncInitialOffset, start, end);
+    static double lastReport = -1.;
+    if (!error || now - lastReport < .2)
+        return;
+    lastReport = now;
+    if (!driftSender) {
+        driftSender = std::make_unique<QThreadPool>();
+        driftSender->setMaxThreadCount(1);
+    }
+    const cplay::sync::DriftReport report{ ClusterManager::instance().thisNodeId(), nodeSpeed.run, master, *error };
+    driftSender->tryStart([report] {
+        static int packageCounter = 0;
+        try {
+            NetworkManager::instance().transferData(cplay::sync::driftPacket(report), packageCounter++);
+        } catch (...) {
+            // Missing feedback expires on the master. Never fall back to a local adjustment.
+        }
+    });
+}
+
 // Node: tells the master how far the layers are ahead of it, for a node that just joined.
 static void reportLeads() {
     static std::map<uint32_t, std::vector<double>> samples;
     static std::chrono::steady_clock::time_point lastReport{};
     const auto now = std::chrono::steady_clock::now();
     if (now > reportLeadsUntil) {
+        reportLeadsUntil = {};
         samples.clear();
         return;
     }
@@ -1762,7 +1845,7 @@ static void reportLeads() {
     lastReport = now;
     cplay::sync::Leads leads;
     for (auto& [id, values] : samples)
-        leads[id] = cplay::sync::median(std::move(values));
+        leads[id] = cplay::sync::averageLead(std::move(values));
     samples.clear();
     if (leads.empty())
         return;
@@ -2220,8 +2303,10 @@ static void postSyncPreDraw() {
         }
 
         // Set properties of main mpv layer
+        mainVideoLayer->setMasterHasAudio(vars.masterHasAudio);
         mainVideoLayer->setTimePause(SyncHelper::instance().variables.paused);
-        mainVideoLayer->setEOFMode(SyncHelper::instance().variables.eofMode);
+        // The master repeats a looping section whatever happens at the end of the file.
+        mainVideoLayer->setEOFMode(SyncHelper::instance().variables.loopTimeEnabled ? 2 : SyncHelper::instance().variables.eofMode);
         // A node media folder without audio files makes this a video-only node.
         mainVideoLayer->enableAudio(SyncHelper::instance().variables.enableAudioOnNodes &&
             (!nodeMainVideo.fromFolder || !nodeMainVideo.audioFiles.empty()));
@@ -2241,16 +2326,20 @@ static void postSyncPreDraw() {
             }
             mainVideoLayer->setVolumeMute(SyncHelper::instance().variables.volumeMute);
         }
-        mainVideoLayer->setTimePosition(
-            SyncHelper::instance().variables.timePosition,
-            std::exchange(SyncHelper::instance().variables.timeDirty, false));
-        reportLeads();
+        // Position correction must use the section from this same sync frame.
         if (std::exchange(SyncHelper::instance().variables.loopTimeDirty, false)) {
             mainVideoLayer->setLoopTime(
                 SyncHelper::instance().variables.loopTimeA,
                 SyncHelper::instance().variables.loopTimeB,
                 SyncHelper::instance().variables.loopTimeEnabled);
         }
+        mainVideoLayer->setTimePosition(
+            SyncHelper::instance().variables.timePosition,
+            std::exchange(SyncHelper::instance().variables.timeDirty, false));
+        if (nodeSpeed.run && !nodeMainVideo.videoDisabled)
+            reportGroupDrift();
+        if (reportLeadsUntil != std::chrono::steady_clock::time_point{})
+            reportLeads();
         if (std::exchange(SyncHelper::instance().variables.eqDirty, false)) {
             mainVideoLayer->setValue("contrast", SyncHelper::instance().variables.eqContrast);
             mainVideoLayer->setValue("brightness", SyncHelper::instance().variables.eqBrightness);
@@ -2480,6 +2569,12 @@ static void postDraw() {
     if (shuttingDown || Engine::instance().isServer() || !layerRender)
         return;
 
+#ifdef CPLAY_PLAYBACK_TESTS
+    if (PlaybackTest::active && mainVideoLayer)
+        PlaybackTest::sampleNode(*mainVideoLayer, secondVideoLayer.get(), foregroundImageLayer.get(),
+                                 secondaryLayers, layerRender->getLayers());
+#endif
+
     throttleWhileHidden();
     countSyncTestLateFrames();
 
@@ -2510,16 +2605,10 @@ static void postDraw() {
     }
 
     // Node loader verification: always-on, event-driven load-failure reports to the master.
-    // Walks primary + secondary layers explicitly - a failed layer never reaches the render
-    // container (ready() is false), and mainVideoLayer lives outside it entirely.
+    // A failed layer never reaches the render container. Pass both lists by reference so
+    // frames between collections do not allocate or copy every layer's shared pointer.
     if (NodeLoaderVerifier::isReady()) {
-        std::vector<std::shared_ptr<BaseLayer>> verifierLayers;
-        verifierLayers.reserve(primaryLayers.size() + secondaryLayers.size());
-        for (auto &layer : primaryLayers)
-            verifierLayers.push_back(layer);
-        for (auto &layer : secondaryLayers)
-            verifierLayers.push_back(layer);
-        NodeLoaderVerifier::instance().collectAndSend(verifierLayers);
+        NodeLoaderVerifier::instance().collectAndSend(primaryLayers, secondaryLayers);
         // The master's pre-show check asks for the state of the layers in the slides.
         if (PreShowCheck::isReady())
             PreShowCheck::instance().nodeTick(secondaryLayers, {backgroundImageLayer, overlayImageLayer, foregroundImageLayer}, thisNodeMediaId);
@@ -2528,7 +2617,8 @@ static void postDraw() {
     // Main video load progress for the master, which holds playback until every node has the
     // file it loaded last. Sent only when the progress changes.
     if (NodeLoaderVerifier::isReady() && mainVideoLoadId > 0 && mainVideoLayer) {
-        NodeLoaderVerifier::instance().reportMainVideo(mainVideoLoadId, mainVideoLayer->loadProgress());
+        NodeLoaderVerifier::instance().reportMainVideo(mainVideoLoadId, mainVideoLayer->loadProgress(),
+                                                        false, mainVideoLayer.get());
     }
 
     // Fade to here: the master holds playback until every node shows the time it seeked to.
@@ -2563,6 +2653,7 @@ static void postDraw() {
 
 static void cleanup() {
     shuttingDown = true;
+    driftSender.reset(); // Join any outstanding report before SGCT destroys the connection.
 
     if (Engine::instance().isServer()) {
         SyncHelper::instance().variables.terminateNodes = true;
@@ -2637,6 +2728,10 @@ static void dataTransferDecode(std::span<const std::byte> packet, int packageId,
         return;
     }
     int node = 0;
+    if (cplay::sync::DriftReport report; cplay::sync::parseDriftPacket(packet, report)) {
+        groupSpeed.receive(report, steadySeconds());
+        return;
+    }
     if (cplay::sync::Leads leads; cplay::sync::parseLeadPacket(packet, node, leads)) {
         nodeLeads.set(node, std::move(leads), steadySeconds());
         return;
@@ -2685,6 +2780,9 @@ static void dataTransferStatus(bool connected, int clientIndex) {
 }
 
 int main(int argc, char *argv[]) {
+#ifdef CPLAY_PLAYBACK_TESTS
+    PlaybackTest::initialize();
+#endif
     CrashHandler::install();
     CrashHandler::logQtMessages();
     QString startupFile;
@@ -2738,13 +2836,13 @@ int main(int argc, char *argv[]) {
             // Explorer may supply the document's directory as the working directory.
             if (!QDir::setCurrent(QFileInfo(WindowsFileOpen::executablePath()).absolutePath()))
                 return EXIT_FAILURE;
-            // A shell launch has no launcher script. Use SGCT's desktop OpenGL backend
-            // even if Qt cannot identify the adapter and chooses a missing opengl32sw.dll.
-            if (!qEnvironmentVariableIsSet("QT_OPENGL"))
-                QCoreApplication::setAttribute(Qt::AA_UseDesktopOpenGL);
             wideArgc = 1;
         }
     }
+    // Match SGCT's desktop OpenGL on both master and nodes. In a disconnected
+    // Remote Desktop session Qt's probe can fall back to a missing opengl32sw.dll.
+    if (!qEnvironmentVariableIsSet("QT_OPENGL"))
+        QCoreApplication::setAttribute(Qt::AA_UseDesktopOpenGL);
     if (wideArgc == 1)
         receiver.beginMasterStartup();
     arg.reserve(wideArgc - 1);
@@ -2913,9 +3011,10 @@ int main(int argc, char *argv[]) {
         // off and never appear on screen (hiding them after Engine::create left a window
         // flashing up at startup, and sometimes staying visible). NetworkManager already
         // knows whether this process is the master when preWindow runs.
-        if (NetworkManager::instance().isComputerServer()) {
+        if (PlaybackTest::active || NetworkManager::instance().isComputerServer()) {
 #ifdef Q_OS_WIN
-            receiver.beginMasterStartup();
+            if (!PlaybackTest::active)
+                receiver.beginMasterStartup();
 #endif
             for (const std::unique_ptr<Window>& win : ClusterManager::instance().thisNode().windows()) {
                 win->setRenderWhileHidden(true);
@@ -3056,8 +3155,12 @@ int main(int argc, char *argv[]) {
         int qapp_argv_size = static_cast<int>(qapp_argv.size());
         qapp_argv.push_back(nullptr);
         Application::create(qapp_argv_size, qapp_argv.data(), QStringLiteral("C-Play"));
+#ifdef CPLAY_PLAYBACK_TESTS
+        if (PlaybackTest::active)
+            PlaybackTest::startMaster();
+#endif
 #ifdef Q_OS_WIN
-        if (!receiver.listen([](const QString &path) {
+        if (!PlaybackTest::active && !receiver.listen([](const QString &path) {
                 Q_EMIT Application::instance().fileOpenRequested(path);
             }))
             Log::Warning("Could not listen for files opened in Windows Explorer");

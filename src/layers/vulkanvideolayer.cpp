@@ -223,7 +223,7 @@ void VulkanVideoLayer::tick() {
     }
     if (!m_engineOpened) {
         api->open(m_player, m_routedPath.c_str());
-        api->set_eof_mode(m_player, m_data.eofMode < 0 ? CPVK_EOF_LOOP : m_data.eofMode);
+        api->set_eof_mode(m_player, m_data.eofMode < 0 ? CPVK_EOF_LOOP : m_data.eofMode.load());
         api->set_loop_range(m_player, m_data.loopTimeA, m_data.loopTimeB,
                             m_data.loopTimeEnabled && m_data.eofMode == CPVK_EOF_LOOP);
         api->set_paused(m_player, m_data.mediaIsPaused ? 1 : 0);
@@ -557,7 +557,7 @@ void VulkanVideoLayer::updateFrame() {
             if (!isMaster() && !m_data.freeRunning)
                 syncEngineToMaster(m_data.timePos, false, m_data.mediaIsPaused);
             syncCompanionClock();
-            checkEngineStall(isMaster() ? m_status.position : m_data.timePos, false);
+            checkEngineStall(isMaster() ? m_status.position : m_data.timePos.load(), false);
         }
     }
     if (!m_useVulkan) {
@@ -618,6 +618,12 @@ double VulkanVideoLayer::position() {
 std::optional<double> VulkanVideoLayer::leadOverMaster() {
     // The engine follows the master's clock, on every node.
     return m_useVulkan ? std::nullopt : VideoLayer::leadOverMaster();
+}
+
+cplay::sync::VideoTiming VulkanVideoLayer::videoTiming() const {
+    if (m_useVulkan)
+        return { m_status.duration, m_status.fps };
+    return VideoLayer::videoTiming();
 }
 
 double VulkanVideoLayer::duration() {

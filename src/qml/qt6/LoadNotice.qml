@@ -42,7 +42,15 @@ Pane {
     readonly property bool hasNodes: root.hostWindow.video.nodesLoadCount > 0
     readonly property bool nodesWaiting: hasNodes && root.hostWindow.video.nodesLoadWaiting.length > 0 && !root.hostWindow.video.nodesLoadTimedOut
     readonly property bool nodesProblem: hasNodes && (root.hostWindow.video.nodesLoadFailed.length > 0 || root.hostWindow.video.nodesLoadTimedOut)
-    readonly property bool keepOpen: (!failed && visibilityIsZero) || nodesWaiting || nodesProblem
+    readonly property var timingWarnings: root.hostWindow.video.nodesTimingWarnings
+    readonly property bool timingMismatch: timingWarnings.length > 0
+    readonly property bool keepOpen: (!failed && visibilityIsZero) || nodesWaiting || nodesProblem || timingMismatch
+
+    // A node can report after the original notice was dismissed, or after a restart.
+    onTimingMismatchChanged: {
+        if (timingMismatch && !expecting && UserInterfaceSettings.showLoadNotice)
+            show(false);
+    }
 
     // path can be a url (file dialogs, drag and drop) or a string; it is passed on as a
     // string, since a url does not reliably convert to the QString argument.
@@ -77,7 +85,7 @@ Pane {
     background: Rectangle {
         color: Kirigami.Theme.backgroundColor
         border.color: (root.failed || root.nodesProblem) ? Kirigami.Theme.negativeTextColor
-                    : (root.visibilityIsZero || root.nodesWaiting) ? Kirigami.Theme.neutralTextColor
+                    : (root.visibilityIsZero || root.nodesWaiting || root.timingMismatch) ? Kirigami.Theme.neutralTextColor
                     : Kirigami.Theme.positiveTextColor
         border.width: 2
         radius: Kirigami.Units.smallSpacing
@@ -123,7 +131,7 @@ Pane {
             implicitWidth: Kirigami.Units.iconSizes.medium
             implicitHeight: Kirigami.Units.iconSizes.medium
             source: (root.failed || root.nodesProblem) ? "dialog-error"
-                  : (root.visibilityIsZero || root.nodesWaiting) ? "dialog-warning"
+                  : (root.visibilityIsZero || root.nodesWaiting || root.timingMismatch) ? "dialog-warning"
                   : "dialog-ok"
         }
         ColumnLayout {
@@ -150,6 +158,15 @@ Pane {
                 color: Kirigami.Theme.neutralTextColor
                 font.bold: true
                 text: qsTr("Media visibility is 0%, so nothing is shown.")
+            }
+            Label {
+                visible: root.timingMismatch
+                Layout.maximumWidth: root.hostWindow.video.width * 0.6
+                color: Kirigami.Theme.neutralTextColor
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                text: qsTr("Main video timing differs on %1. Check frame counts and durations before the show. See the log for details.")
+                    .arg(root.timingWarnings.join(", "))
             }
             RowLayout {
                 visible: root.hasNodes

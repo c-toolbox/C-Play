@@ -17,6 +17,8 @@ For simplicity, you can choose to sync the fading of volume and visibility, so t
 
 ### Master to client(s) syncing
 
+Leave this switch on for synchronized video playback. For timing adjustments, see the [8K preset and frame sync settings](/settings/playback#continuous-playback-on-8k-nodes).
+
 *In C-Play v2.3 and newer*
 ![States](/assets/ui/header_taskbar/states.png)
 

@@ -88,24 +88,27 @@ public:
     // layers recursively (descending into sub-layers), refreshes each layer's load status via
     // collectLoadStatus(), and sends a packet only for failures that are new/changed or
     // recovered since the last send.
-    void collectAndSend(const std::vector<std::shared_ptr<BaseLayer>> &layers);
+    void collectAndSend(const std::vector<std::shared_ptr<BaseLayer>> &primary,
+                        const std::vector<std::shared_ptr<BaseLayer>> &secondary);
 
     // Master, GUI thread: a main video load starts. Returns its id, to sync to the nodes with
     // the file. A load the nodes do not get (tracked = false, e.g. multi-video or sync off) is
     // ready at once.
     int beginMainVideoLoad(bool tracked = true);
+    void setMasterVideoTiming(cplay::sync::VideoTiming timing);
 
     // Master: true when every node connected over DataTransfer has the current main video
     // loaded (or failed to load it), when no node is connected, or after the wait timed out.
     bool mainVideoReady() const;
 
-    // Master: {id, ready, timedOut, nodes, waiting: [node names], failed: [node names]} for QML
-    // and the control event feed; nodes is the number of nodes the current load waits for.
+    // Master: load state for QML and the control event feed. timingWarnings is advisory,
+    // independent of failed, waiting and the nodes the current load waits for.
     QJsonObject mainVideoLoadState() const;
 
     // Node, render thread (postDraw, every frame): the progress of main video load loadId.
     // Sends a packet only when it changed, or after a DataTransfer reconnect.
-    void reportMainVideo(int loadId, MpvLayer::LoadProgress progress, bool standby = false);
+    void reportMainVideo(int loadId, MpvLayer::LoadProgress progress, bool standby = false,
+                         const MpvLayer *video = nullptr);
     MpvLayer::LoadProgress standbyProgress(int id);
 
     // Master, GUI thread: a seek the master waits for starts. Returns its id, to sync to the
@@ -137,7 +140,8 @@ private:
     // Master-side timer tick: drops the failures of nodes that are gone. A connected node is
     // silent while nothing changes, so its failures stay.
     void sweepAndExpire();
-    void handleMainLoadPacket(int nodeId, int clientIndex, int loadId, const std::string &state);
+    void handleMainLoadPacket(int nodeId, int clientIndex, int loadId, const std::string &state,
+                              cplay::sync::VideoTiming timing);
     void handleSeekPacket(int nodeId, int clientIndex, int seekId);
     void updateMainVideoReady(); // master, GUI thread: re-evaluates mainVideoReady()
 
@@ -157,6 +161,7 @@ private:
         int nodeId = -1;
         int loadId = 0;
         MpvLayer::LoadProgress progress = MpvLayer::LoadProgress::Loading;
+        cplay::sync::VideoTiming timing;
     };
     QHash<int, MainLoadReport> m_standbyLoad;
     int m_sentStandbyId = 0;
@@ -164,6 +169,7 @@ private:
     QHash<int, MainLoadReport> m_mainLoad;           // DataTransfer client index -> last report
     QList<int> m_mainLoadExpected;                   // clients connected when the load began
     int m_mainLoadId = 0;
+    cplay::sync::VideoTiming m_masterTiming;
     bool m_mainLoadTracked = false;
     bool m_mainLoadTimedOut = false;
     qint64 m_mainLoadStartMs = 0;

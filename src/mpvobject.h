@@ -82,6 +82,9 @@ public:
     Q_PROPERTY(QStringList nodesLoadFailed
                    READ nodesLoadFailed
                        NOTIFY nodesLoadReadyChanged)
+    Q_PROPERTY(QStringList nodesTimingWarnings
+                   READ nodesTimingWarnings
+                       NOTIFY nodesLoadReadyChanged)
 
     // The number of nodes the current main video load waits for (0 when no node is connected
     // or the file is not synced to the nodes).
@@ -372,6 +375,7 @@ public:
     bool nodesLoadReady() const;
     QStringList nodesLoadWaiting() const;
     QStringList nodesLoadFailed() const;
+    QStringList nodesTimingWarnings() const;
     int nodesLoadCount() const;
     bool nodesLoadTimedOut() const;
 
@@ -847,7 +851,7 @@ private:
     float m_planeGridPendingHeight = 0.f;
     mutable bool m_planeGridDirty = true;
 
-    void loadTracks();
+    void loadTracks(bool fileJustLoaded = false);
     void updateRecentLoadedMediaFiles(QString path);
     // False for playlists and C-Play files, which carry their own stereo/grid mode.
     static bool isPlainMediaFile(const QString &file);

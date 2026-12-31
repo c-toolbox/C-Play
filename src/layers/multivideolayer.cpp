@@ -204,7 +204,7 @@ void MultiVideoLayer::setTimePosition(double timePos, bool updateTime) {
     MultiVideoBaseLayer::setTimePosition(timePos, updateTime);
     // Also forward to all sub-players on nodes
     if (m_handler && m_handler->isActive()) {
-        m_handler->applyTime(timePos, updateTime);
+        m_handler->applyTime(timePos, updateTime, m_masterHasAudio);
     }
 }
 
@@ -249,7 +249,7 @@ std::optional<double> MultiVideoLayer::leadOverMaster() {
     return std::nullopt;
 }
 
-void MultiVideoLayer::setNodesLead(double seconds) {
+void MultiVideoLayer::setNodesLead(std::optional<double> seconds) {
     MultiVideoBaseLayer::setNodesLead(seconds);
     if (m_handler && m_handler->isActive()) {
         for (const auto &sub : m_handler->subLayers()) {
@@ -322,8 +322,6 @@ void MultiVideoLayer::update(bool updateRendering) {
         if (!isMaster()) {
             // Apply decoded state from MpvLayer::decodeTypeAlways
             setTimePause(m_data.mediaShouldPause, false);
-            setTimePosition(m_data.timeToSet, m_data.timeIsDirty);
-            m_data.timeIsDirty = false;
 
             // Mirror the node-side handling in MpvLayer::update(): apply decoded type
             // properties (eofMode / loopTime) so that changes made on the master after
@@ -335,6 +333,8 @@ void MultiVideoLayer::update(bool updateRendering) {
                 setLoopTime(m_data.loopTimeA_Dec, m_data.loopTimeB_Dec, m_data.loopTimeEnabled_Dec);
                 m_data.typePropertiesDecode = false;
             }
+            setTimePosition(m_data.timeToSet, m_data.timeIsDirty);
+            m_data.timeIsDirty = false;
         }
         if (updateRendering) {
             m_handler->updateSubLayers();

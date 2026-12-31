@@ -31,13 +31,37 @@ These control how far seeking jumps in seconds for each step size:
 
 ### Time synchronization
 
-These settings control how playback time is kept in sync between master and nodes. Tuning depends on your system performance.
+From [2.5.0 Beta 29](/versions/v_2_5), **Use frame sync correction** is on by default with the **8K preset**. This gives all mpv nodes playing the main video one shared speed. Keep [master-to-node syncing](/playback/sync#master-to-clients-syncing) on.
 
-* **Use threshold to sync time position** — Enable threshold-based time sync (default on).
-* **Time position sync threshold** — Maximum allowed time drift in milliseconds before a sync correction is triggered (100–5000, default 100).
-* **Time position skip iterations** — Number of sync check iterations before forcing a skip (1–500, default 10).
-* **Apply threshold sync on loop only** — Only apply threshold sync when looping (default on).
-* **Time to check threshold after loop** — Delay in milliseconds after a loop before checking sync (0–20000, default 500).
+C-Play keeps explicitly saved values and uses the new defaults for missing settings. On an existing installation, choose **Restore 8K preset** on the master before playback to apply all five settings together.
+
+#### Continuous playback on 8K nodes
+
+| Setting | 8K default | Effect |
+| --- | --- | --- |
+| Use frame sync correction | On | Takes precedence over position threshold correction. |
+| Frame sync seek threshold | 0 s | Uses a shared speed. Ordinary drift cannot trigger a seek. |
+| Frame sync in-sync threshold | 25 ms | Starts correcting when the group is about this far from the master. |
+| Frame sync max speed adjustment | 3% | At normal speed, all nodes run between 0.97× and 1.03×. |
+| Frame sync initial offset | 0 ms | A positive value places the target ahead of the master, including across loop boundaries. |
+
+The preset leaves the decoder configuration unchanged. Allow enough decoding capacity for the small increase in speed. Use the same codec, hardware and genlock on the display nodes. A smaller master proxy can use another codec and run without genlock. All [video copies](/media/node-media-folders#requirements) must match in frame count, duration and frame timing.
+
+Nodes report their average timing error over the [data transfer connection](/setup/sgct#communication-between-master-and-nodes) about twice per second. The master uses the median of recent reports and sends one rate in the same cluster update to all nodes. It returns to the requested speed inside half the tolerance, when the middle reports disagree strongly, or after a second without usable feedback. Slide videos keep their own speed in this mode.
+
+**Check agreement at the projector seams first.** A frame or two of difference from the master may be acceptable. A shared speed cannot remove an existing offset between nodes. At 3%, even a 100 ms group offset takes at least 3.3 seconds to correct at normal speed. After a stall or [rejoin](/setup/sgct#restarting-a-node-during-a-show), pause on the master, wait for the pictures to line up, then press **Play**.
+
+#### Other correction modes
+
+* **Individual frame sync** — Set the seek threshold to **1–60 seconds**. Each node adjusts its own playback speed and can seek when the difference exceeds this threshold. Individual corrections can put adjacent projections on different frames.
+* **Position threshold** — Turn off **Use frame sync correction** to make these controls available. With position correction enabled, a node seeks if its drift exceeds **Time position sync threshold** (100–5000 ms, default 100). **Time position skip iterations** (1–500, default 10) spaces out corrections.
+* **Loop-only position checks** — Enabled by default for position threshold correction. The check runs near both ends of a loop, including a repeating section. The window defaults to 500 ms on each side and can be set from 0 to 20000 ms. Zero disables the check.
+
+#### Loop and pause behavior
+
+C-Play measures drift across a restart using the length of the file or the active section. Slide videos use their own section boundaries. When audio on the master delays a restart, a video-only node can briefly hold a picture near the start. With matching silent copies the 8K preset handles small timing differences by speed.
+
+When a slide video is paused, C-Play allows about half a second for it to settle before aligning the paused picture. Explicit seeks, paused-picture alignment, loop restarts and recovery after a disconnect can still move a decoder to a new position.
 
 ### YouTube playback (C-Play v2.4 and newer)
 

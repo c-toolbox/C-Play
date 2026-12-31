@@ -316,8 +316,9 @@ SettingsBasePage {
         CheckBox {
             id: useThresholdToSyncTimePositionCheckbox
 
+            enabled: !useFrameSyncCorrectionCheckbox.checked
             checked: PlaybackSettings.useThresholdToSyncTimePosition
-            text: qsTr("Use functionality to sync time based on position threshold")
+            text: qsTr("Use position threshold when frame sync correction is off")
 
             onCheckedChanged: {
                 PlaybackSettings.useThresholdToSyncTimePosition = checked;
@@ -332,7 +333,7 @@ SettingsBasePage {
             DeferredSpinBox {
                 id: timeThresholdSaving
 
-                enabled: useThresholdToSyncTimePositionCheckbox.checked
+                enabled: useThresholdToSyncTimePositionCheckbox.enabled && useThresholdToSyncTimePositionCheckbox.checked
                 from: 100
                 to: 5000
                 value: PlaybackSettings.thresholdToSyncTimePosition
@@ -358,7 +359,7 @@ SettingsBasePage {
             DeferredSpinBox {
                 id: timeSkipIterations
 
-                enabled: useThresholdToSyncTimePositionCheckbox.checked
+                enabled: useThresholdToSyncTimePositionCheckbox.enabled && useThresholdToSyncTimePositionCheckbox.checked
                 from: 1
                 to: 500
                 value: PlaybackSettings.thresholdToSyncTimeSkipSets
@@ -385,7 +386,7 @@ SettingsBasePage {
 
             Layout.fillWidth: true
             checked: PlaybackSettings.applyThresholdSyncOnLoopOnly
-            enabled: useThresholdToSyncTimePositionCheckbox.checked
+            enabled: useThresholdToSyncTimePositionCheckbox.enabled && useThresholdToSyncTimePositionCheckbox.checked
             text: qsTr("Apply sync threshold when looping(or beginning of video) only")
 
             onCheckedChanged: {
@@ -424,15 +425,30 @@ SettingsBasePage {
             Layout.preferredHeight: 1
             Layout.preferredWidth: 1
         }
-        CheckBox {
-            id: useFrameSyncCorrectionCheckbox
+        RowLayout {
+            CheckBox {
+                id: useFrameSyncCorrectionCheckbox
 
-            checked: PlaybackSettings.useFrameSyncCorrection
-            text: qsTr("Use frame sync correction (progressive speed adjustment + hard seek)")
+                checked: PlaybackSettings.useFrameSyncCorrection
+                text: qsTr("Use frame sync correction")
 
-            onCheckedChanged: {
-                PlaybackSettings.useFrameSyncCorrection = checked;
-                PlaybackSettings.save();
+                onCheckedChanged: {
+                    PlaybackSettings.useFrameSyncCorrection = checked;
+                    PlaybackSettings.save();
+                }
+            }
+            Button {
+                text: qsTr("Restore 8K preset")
+                ToolTip.visible: hovered
+                ToolTip.text: qsTr("One speed for all main video nodes, limited to 3%, with a 25 ms tolerance and zero offset.")
+                onClicked: {
+                    PlaybackSettings.frameSyncMaxSpeedAdjust = PlaybackSettings.defaultFrameSyncMaxSpeedAdjustValue;
+                    PlaybackSettings.frameSyncSpeedAdjustThreshold = PlaybackSettings.defaultFrameSyncSpeedAdjustThresholdValue;
+                    PlaybackSettings.frameSyncInitialOffset = PlaybackSettings.defaultFrameSyncInitialOffsetValue;
+                    PlaybackSettings.frameSyncSeekThreshold = PlaybackSettings.defaultFrameSyncSeekThresholdValue;
+                    PlaybackSettings.useFrameSyncCorrection = PlaybackSettings.defaultUseFrameSyncCorrectionValue;
+                    PlaybackSettings.save();
+                }
             }
         }
         Label {
@@ -444,7 +460,7 @@ SettingsBasePage {
                 id: frameSyncSeekThresholdBox
 
                 enabled: useFrameSyncCorrectionCheckbox.checked
-                from: 1
+                from: 0
                 to: 60
                 value: PlaybackSettings.frameSyncSeekThreshold
 
@@ -456,9 +472,9 @@ SettingsBasePage {
             LabelWithTooltip {
                 Layout.fillWidth: true
                 elide: Text.ElideRight
-                text: {
-                    qsTr("s = Hard seek if time difference is more than %1 seconds").arg(Number((frameSyncSeekThresholdBox.value * 1.0)).toFixed(1));
-                }
+                text: frameSyncSeekThresholdBox.value === 0
+                    ? qsTr("Shared main video speed. No automatic drift seeks.")
+                    : qsTr("s of drift before a hard seek (0 for speed correction only)")
             }
         }
         Label {

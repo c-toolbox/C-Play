@@ -5,7 +5,8 @@ sidebar_position: 10
 
 # C-Play Versions
 
- - [Version 2.4 (Latest)](/versions/v_2_4)
+ - [Version 2.5 beta](/versions/v_2_5)
+ - [Version 2.4 (Latest stable)](/versions/v_2_4)
  - [Version 2.3](/versions/v_2_3)
  - [Version 2.2](/versions/v_2_2)
  - [Version 2.1](/versions/v_2_1)

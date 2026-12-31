@@ -4,11 +4,15 @@
 
 #include <sgct/shareddata.h>
 #include <algorithm>
+#include <atomic>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <numeric>
+#include <optional>
 #include <set>
 #include <span>
 #include <string>
@@ -128,6 +132,13 @@ inline bool readShowFiles(const std::vector<std::byte>& data, unsigned int& pos,
 // the others measure this and the master passes it on.
 using Leads = std::map<uint32_t, double>;
 
+// Each packet is a complete snapshot. A missing layer has no recent report.
+inline std::optional<double> leadFor(const Leads& leads, uint32_t layer) {
+    if (const auto it = leads.find(layer); it != leads.end())
+        return it->second;
+    return std::nullopt;
+}
+
 inline void writeLeads(std::vector<std::byte>& data, const Leads& leads) {
     sgct::serializeObject(data, static_cast<int>(leads.size()));
     for (const auto& [layer, lead] : leads) {
@@ -136,16 +147,17 @@ inline void writeLeads(std::vector<std::byte>& data, const Leads& leads) {
     }
 }
 
-// Returns false for incomplete data.
+// Incomplete data leaves the last snapshot intact. The next valid empty snapshot
+// must still clear the leads on the layers.
 inline bool readLeads(const std::vector<std::byte>& data, unsigned int& pos, Leads& leads) {
     constexpr size_t EntrySize = sizeof(uint32_t) + sizeof(double);
-    leads.clear();
     int count = 0;
     if (pos > data.size() || sizeof(count) > data.size() - pos)
         return false;
     sgct::deserializeObject(data, pos, count);
     if (count < 0 || static_cast<size_t>(count) > (data.size() - pos) / EntrySize)
         return false;
+    leads.clear();
     for (int i = 0; i < count; ++i) {
         uint32_t layer = 0;
         double lead = 0.;
@@ -184,19 +196,35 @@ inline double median(std::vector<double> values) {
     return *middle;
 }
 
+// Positions move in steps of a frame, so the lead of a node changes between two values. This is
+// their average, without those that are far off, e.g. at a loop.
+inline double averageLead(std::vector<double> values) {
+    const double middle = median(values);
+    std::erase_if(values, [middle](double value) { return std::abs(value - middle) > 0.1; });
+    return std::accumulate(values.begin(), values.end(), 0.) / static_cast<double>(values.size());
+}
+
 // Master: the latest leads of every node. Times in seconds of any steady clock.
 class NodeLeads {
 public:
+    // Between rejoins the render thread can send an empty snapshot without a clock read or lock.
+    bool hasReports() const { return m_hasReports.load(); }
+
     // Called from the network threads.
     void set(int node, Leads leads, double now) {
         const std::lock_guard<std::mutex> lock(m_mutex);
         m_nodes[node] = { std::move(leads), now };
+        m_hasReports = true;
     }
 
     // The median of the nodes that reported lately.
     Leads latest(double now) {
         const std::lock_guard<std::mutex> lock(m_mutex);
         std::erase_if(m_nodes, [now](const auto& node) { return now - node.second.second > MaxAge; });
+        if (m_nodes.empty()) {
+            m_hasReports = false;
+            return {};
+        }
         std::map<uint32_t, std::vector<double>> values;
         for (const auto& [node, report] : m_nodes) {
             for (const auto& [layer, lead] : report.first)
@@ -210,6 +238,7 @@ public:
 
 private:
     static constexpr double MaxAge = 1.;
+    std::atomic_bool m_hasReports = false;
     std::mutex m_mutex;
     std::map<int, std::pair<Leads, double>> m_nodes;
 };

@@ -7,6 +7,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTemporaryDir>
+#include <QThread>
 #include <cstdio>
 #include <stdexcept>
 
@@ -15,6 +16,18 @@ using namespace Qt::StringLiterals;
 static void check(bool ok, const char *why) {
     if (!ok)
         throw std::runtime_error(why);
+}
+
+static bool moveFixture(const QString &from, const QString &to) {
+#ifdef Q_OS_WIN
+    // A transient Windows file lock can prevent renaming a freshly populated directory.
+    for (int attempt = 0; attempt < 10; ++attempt) {
+        if (QDir().rename(from, to))
+            return true;
+        QThread::msleep(25);
+    }
+#endif
+    return QDir().rename(from, to);
 }
 
 static void checkPackage() {
@@ -50,8 +63,8 @@ static void checkPackage() {
     check(result.fileCount == 16 && result.warnings.size() == 3, "deduplication, node and live sources");
     check(!ShowPackage::collect(request).error.isEmpty(), "overwrite");
     const QDir moved(tmp.filePath(u"moved"_s));
-    check(QDir().rename(dest, moved.path()), "move package");
-    check(QDir().rename(source, tmp.filePath(u"original"_s)), "move sources");
+    check(moveFixture(dest, moved.path()), "move package");
+    check(moveFixture(source, tmp.filePath(u"original"_s)), "move sources");
     const auto read = [&](const QString &path) {
         QFile f(moved.filePath(path));
         check(f.open(QFile::ReadOnly), qPrintable(path));
@@ -80,6 +93,15 @@ static void checkPackage() {
     put(u"missing.cplayfile"_s, R"({"video":"gone.mov"})");
     request.documents = {source + u"/missing.cplayfile"_s};
     check(ShowPackage::collect(request).error.contains(u"gone.mov"_s) && !QFileInfo::exists(dest), "missing file");
+
+    // A bad later cue must not leave a partial show or silently renumber the playlist.
+    put(u"clip.mp4"_s, "clip");
+    put(u"bad.cplaylist"_s, R"({"playlist":[{"file":"clip.mp4"},{"file":"clip.mp4","list_grid_mode":5}]})");
+    request.documents = {source + u"/bad.cplaylist"_s};
+    check(!ShowPackage::collect(request).error.isEmpty() && !QFileInfo::exists(dest), "invalid second cue");
+    put(u"bad.cplaypres"_s, R"({"master":{"layers":[{"type":"Text"}]},"slides":[{}]})");
+    request.documents = {source + u"/bad.cplaypres"_s};
+    check(!ShowPackage::collect(request).error.isEmpty() && !QFileInfo::exists(dest), "invalid master layer");
 }
 
 int main(int argc, char **argv) {

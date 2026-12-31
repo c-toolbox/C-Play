@@ -76,6 +76,7 @@ public:
 
     double position() override;
     double duration() override;
+    cplay::sync::VideoTiming videoTiming() const override;
     double remaining() override;
     bool hasAudio() const override;
 
@@ -100,6 +101,7 @@ public:
 protected:
     std::vector<std::string> loadFileOptions(const std::string &filePath) const override;
     void closeForRelease() override;
+    bool playerFollowsMaster() const override { return !m_useVulkan; }
 
 private:
     struct Decision {

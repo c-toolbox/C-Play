@@ -186,11 +186,12 @@ void MultiVideoHandler::updateSubLayers() {
     }
 }
 
-void MultiVideoHandler::applyTime(double pos, bool dirty) {
+void MultiVideoHandler::applyTime(double pos, bool dirty, bool masterHasAudio) {
     for (auto& sub : m_subLayers) {
-        if (sub) {
+        if (auto* player = dynamic_cast<MpvLayer*>(sub.get()))
+            player->setMasterHasAudio(masterHasAudio);
+        if (sub)
             sub->setTimePosition(pos, dirty);
-        }
     }
 }
 
@@ -205,7 +206,7 @@ void MultiVideoHandler::applyPause(bool paused) {
 void MultiVideoHandler::applyEofMode(int eofMode) {
     // Forward the master's eofMode to every sub-player so they share the same
     // end-of-file behaviour (pause/continue/loop). This is required for looping:
-    // the loop-boundary time re-sync in MpvLayer's mpv event loop only triggers
+    // the loop-boundary time re-sync in MpvLayer only triggers
     // when the sub-player's eofMode > 1, and ab-loop is only applied when
     // eofMode == 2. Without this, sub-players kept their default eofMode (-1)
     // and drifted out of sync with the master after each loop.

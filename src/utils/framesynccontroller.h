@@ -8,18 +8,15 @@
 #ifndef FRAMESYNCCONTROLLER_H
 #define FRAMESYNCCONTROLLER_H
 
-#include <vector>
-#include <cstddef>
+#include <optional>
 
 // Ports the decision logic from the "mpv-udp-framesync" Lua script (mpv-sync.lua)
 // into C++ as a reusable, dependency-free helper.
 //
-// The Lua script synchronized independent mpv instances over UDP broadcast.
-// In C-Play, position/state is already transported between the cluster master
-// and its slave nodes via the SGCT SyncHelper mechanism. What we adopt here is
-// only the *decision logic*: when a slave receives the master's position, it
-// decides whether to adjust playback speed progressively, reset to normal
-// speed, or perform a hard seek, based on the time difference.
+// With the default zero seek threshold, the master uses continuousSpeed()
+// on the group's timing error and sends a common rate through SGCT.
+// A positive threshold lets each node use decide() independently, including
+// a hard seek for large errors.
 //
 // This class is deliberately free of Qt/sgct dependencies so it can be used
 // from both MpvObject (Qt/QML thread) and MpvLayer (SGCT render thread) and
@@ -65,13 +62,33 @@ public:
     // Compute the correction decision for a slave at `slavePos` whose target is
     // the master position `masterPos` (+ manual initialOffset). `baseSpeed` is the
     // unmodified playback speed set by the master.
-    Decision decide(double masterPos, double slavePos, double baseSpeed);
+    Decision decide(double masterPos, double slavePos, double baseSpeed,
+                    double loopStart = 0., double loopEnd = 0.);
+
+    // Signed error in media seconds, positive when the node is behind.
+    static double continuousSpeed(double error, double baseSpeed, double deadBand, double maxAdjust);
 
 private:
-    double m_seekThreshold = 5.0;          // seconds diff before hard seek
-    double m_speedAdjustThreshold = 0.02;  // below this = "in sync"
-    double m_maxSpeedAdjust = 0.5;         // max speed change (fraction)
-    double m_initialOffset = 0.015;        // manual offset in seconds
+    double m_seekThreshold = 0.0;          // zero disables drift seeks
+    double m_speedAdjustThreshold = 0.025; // below this = "in sync"
+    double m_maxSpeedAdjust = 0.03;        // max speed change (fraction)
+    double m_initialOffset = 0.0;          // manual offset in seconds
+};
+
+// Align sampling windows to the shared media clock. A free-running master
+// can repeat or skip a frame between two renders of a genlocked cluster.
+class FrameSyncWindow {
+public:
+    void reset() { m_count = 0; }
+    // No result means keep the previous rate until the window closes.
+    std::optional<double> sample(double master, double node, double now, double baseSpeed,
+                                 double interval, double offset, double start, double end);
+
+private:
+    int m_count = 0;
+    double m_sum = 0., m_low = 0., m_high = 0.;
+    double m_master = 0., m_node = 0., m_masterAt = 0., m_nodeAt = 0.;
+    double m_boundary = 0., m_speed = 0., m_offset = 0.;
 };
 
 #endif // FRAMESYNCCONTROLLER_H

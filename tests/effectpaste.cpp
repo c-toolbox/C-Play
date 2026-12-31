@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 #include "animation/effectpaste.h"
-#include <iostream>
+#include "check.h"
 
 using namespace cplay::anim;
-
-#define CHECK(expr) do { if (!(expr)) { std::cerr << "Failed: " #expr << '\n'; return 1; } } while (false)
 
 int main() {
     LayerEffect move;

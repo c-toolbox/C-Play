@@ -641,6 +641,8 @@ public:
         bool bgImageFileDirty;
         bool fgImageFileDirty;
         bool paused;
+        bool masterHasAudio; // Active track, independent of the node's audio routing.
+        double masterDuration; // Whole main file in seconds, zero until known.
         bool enableAudioOnNodes;
         int audioId;
         int volume;
@@ -839,6 +841,8 @@ public:
         /*bgImageFileDirty*/ false,
         /*fgImageFileDirty*/ false,
         /*paused*/ false,
+        /*masterHasAudio*/ false,
+        /*masterDuration*/ 0.,
         /*enableAudioOnNodes*/ false,
         /*audioId*/ -1,
         /*volume*/ 0,
@@ -854,11 +858,11 @@ public:
         /*seekId*/ 0,
         /*seekTarget*/ 0.0,
         /*timeThresholdDirty*/ false,
-        /*frameSyncEnabled*/ false,
-        /*frameSyncSeekThreshold*/ 5.0,
-        /*frameSyncSpeedAdjustThreshold*/ 0.02,
-        /*frameSyncMaxSpeedAdjust*/ 0.5,
-        /*frameSyncInitialOffset*/ 0.015,
+        /*frameSyncEnabled*/ true,
+        /*frameSyncSeekThreshold*/ 0.0,
+        /*frameSyncSpeedAdjustThreshold*/ 0.025,
+        /*frameSyncMaxSpeedAdjust*/ 0.03,
+        /*frameSyncInitialOffset*/ 0.0,
         /*frameSyncDirty*/ false,
         /*frameSyncSyncInterval*/ 0.5,
         /*syncOn*/ true,
