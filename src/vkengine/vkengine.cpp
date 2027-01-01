@@ -162,6 +162,71 @@ bool runtimeMatchesHeaders() {
 std::mutex g_deviceMutex;
 std::map<std::string, AVBufferRef *> g_devices;
 
+#ifdef _WIN32
+// On NVIDIA, exportable images with VK_IMAGE_USAGE_HOST_TRANSFER_BIT_EXT can be
+// backed by very slow host-visible memory, even when the CPU never copies them.
+// FFmpeg derives image usage from the extensions at device-context init time.
+// Give the whole engine one view of the same VkDevice without host image copy.
+// The original context owns the handles, feature chain and extension strings.
+struct VulkanDeviceView {
+    AVBufferRef *owner = nullptr;
+    std::vector<const char *> extensions;
+
+    ~VulkanDeviceView() { av_buffer_unref(&owner); }
+};
+
+int avoidHostImageCopy(AVBufferRef *&device) {
+    const auto *hw = reinterpret_cast<const AVHWDeviceContext *>(device->data);
+    const auto *vk = static_cast<const AVVulkanDeviceContext *>(hw->hwctx);
+    if (!vk->get_proc_addr || !vk->nb_enabled_dev_extensions)
+        return 0;
+    auto getProperties = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties>(
+        vk->get_proc_addr(vk->inst, "vkGetPhysicalDeviceProperties"));
+    if (!getProperties)
+        return 0;
+    VkPhysicalDeviceProperties props{};
+    getProperties(vk->phys_dev, &props);
+    if (props.vendorID != 0x10de) // NVIDIA
+        return 0;
+
+    auto state = std::make_unique<VulkanDeviceView>();
+    bool win32Export = false;
+    for (int i = 0; i < vk->nb_enabled_dev_extensions; ++i) {
+        const char *name = vk->enabled_dev_extensions[i];
+        if (std::strcmp(name, "VK_EXT_host_image_copy") == 0)
+            continue;
+        if (std::strcmp(name, "VK_KHR_external_memory_win32") == 0)
+            win32Export = true;
+        state->extensions.push_back(name);
+    }
+    if (!win32Export || state->extensions.size() == static_cast<size_t>(vk->nb_enabled_dev_extensions))
+        return 0;
+
+    state->owner = av_buffer_ref(device);
+    if (!state->owner)
+        return AVERROR(ENOMEM);
+    AVBufferRef *view = av_hwdevice_ctx_alloc(AV_HWDEVICE_TYPE_VULKAN);
+    if (!view)
+        return AVERROR(ENOMEM);
+    auto *viewHw = reinterpret_cast<AVHWDeviceContext *>(view->data);
+    auto *viewVk = static_cast<AVVulkanDeviceContext *>(viewHw->hwctx);
+    *viewVk = *vk;
+    viewVk->enabled_dev_extensions = state->extensions.data();
+    viewVk->nb_enabled_dev_extensions = static_cast<int>(state->extensions.size());
+    viewHw->user_opaque = state.release();
+    viewHw->free = [](AVHWDeviceContext *ctx) { delete static_cast<VulkanDeviceView *>(ctx->user_opaque); };
+    const int ret = av_hwdevice_ctx_init(view);
+    if (ret < 0) {
+        av_buffer_unref(&view);
+        return ret;
+    }
+    av_buffer_unref(&device);
+    device = view;
+    logMessage(CPVK_LOG_INFO, "%s: disabled VK_EXT_host_image_copy for Win32 exportable images", props.deviceName);
+    return 0;
+}
+#endif
+
 AVBufferRef *acquireVulkanDevice(const std::string &device, std::string &error) {
     std::lock_guard<std::mutex> lock(g_deviceMutex);
     auto it = g_devices.find(device);
@@ -175,6 +240,12 @@ AVBufferRef *acquireVulkanDevice(const std::string &device, std::string &error) 
         error = "Could not create Vulkan device '" + device + "': " + avError(ret);
         return nullptr;
     }
+#ifdef _WIN32
+    const int viewRet = avoidHostImageCopy(ctx);
+    if (viewRet < 0)
+        logMessage(CPVK_LOG_WARNING, "Could not disable Vulkan host image copy, using the original device: %s",
+                   avError(viewRet).c_str());
+#endif
     g_devices[device] = ctx;
     return av_buffer_ref(ctx);
 }

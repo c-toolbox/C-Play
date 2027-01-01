@@ -8,7 +8,7 @@ C-Play is an open source cluster media player, useful for video playback and pre
 
 https://c-toolbox.github.io/C-Play/
 
-For 2.5.0 Beta 29, see the [cluster upgrade and rehearsal guide](docs/docs/versions/v_2_5.md). Frame sync defaults to the 8K preset. Install one build across the cluster and [verify the video copies](tools/sync-test/README.md#checking-video-copies-before-a-show) before the show.
+See the [2.5.0 Beta 30 release notes and cluster upgrade guide](docs/docs/versions/v_2_5.md). Frame sync defaults to the 8K preset. Install one build across the cluster and [verify the video copies](tools/sync-test/README.md#checking-video-copies-before-a-show) before the show.
 
 For preparing videos and image sequences, including per-window outputs for an SGCT installation, use [C-Slice](https://c-toolbox.github.io/C-Slice/). See the [C-Play video preparation guide](https://c-toolbox.github.io/C-Play/media/video/#prepare-videos-with-c-slice) for the playback workflow.
 

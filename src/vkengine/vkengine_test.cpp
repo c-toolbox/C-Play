@@ -167,13 +167,13 @@ int runGlInteropTest(const char *path, double seconds, int pixelFormat) {
 
     cpvk_player *p = cpvk_create(&config);
     cpvk_open(p, path);
-    cpvk_status s{};
-    for (int i = 0; i < 4000; ++i) {
-        s = status(p);
-        if (s.width > 0 || s.failed)
-            break;
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    // Dimensions are known before shader compilation and the first decoded frame.
+    // Start the paused playback check only once a frame is available.
+    if (!waitOpened(p, 20.0)) {
+        cpvk_destroy(p);
+        return 1;
     }
+    cpvk_status s = status(p);
     check(s.interop == 1, "engine uses OpenGL interop");
     if (!s.interop) {
         cpvk_destroy(p);
