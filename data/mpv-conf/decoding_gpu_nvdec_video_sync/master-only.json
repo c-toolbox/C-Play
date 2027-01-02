@@ -1,3 +1,4 @@
 {
-	"vd-lavc-threads": "40"
+	"vd-lavc-threads": "40",
+	"video-timing-offset": "0.008"
 }

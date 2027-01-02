@@ -50,20 +50,33 @@ However, should you load a video file that is not supported by the GPU to be dec
 
 ### Time sync vs Display sync
 
-By default, the MPV playback engine times the video frames to the audio, and then everything is synced against the system clock. If no audio is present, as is usually the case for the nodes, the system clock is also the default method for syncing. Normally you would have a domain NTP (Network Time Protocol) setup so the computers in the cluster do not differ in time by many milliseconds, and the default mode should work fine.
+For a preview master and NVIDIA projection nodes, start with [VSync on the projection nodes](/setup/sgct#vsync-for-a-preview-master-and-projection-nodes) and the [8K playback preset](/settings/playback#continuous-playback-on-8k-nodes). Use local copies with matching frame counts, timestamps and durations. A low-resolution preview on the master is fine.
 
-However, as a cluster setup usually requires frame-syncing to avoid tearing, we could ideally use a timer based on the display rate, instead of the system clock for our playback timing.
+Keep the master on mpv's normal playback clock. Apply display timing to the nodes in `nodes-only.json`. This lets the preview and audio run independently of the projection displays. These options apply to mpv playback, including H.265 with NVDEC. They do not control the Vulkan APV decoder.
 
-The MPV configuration named *"decoding_gpu_nvdec_video_sync"* showcases the settings needed to enable this. As seen in the config, there are two interesting options:
+For **59.94 fps H.265 on a 60 Hz projection output**, select `decoding_gpu_nvdec_video_sync` on both computers. In C-Troll, add the same argument to the launch parameters for the master and nodes.
 
-1) *"video-sync": "display-resample"*
+```text
+--mpvconf decoding_gpu_nvdec_video_sync
+```
 
-This line tells MPV to resample the audio to match the display rate, opposite of the default behaviour.
+Check the files in `data/mpv-conf/decoding_gpu_nvdec_video_sync` on **every computer**. Earlier versions of the profile used different timing options. If you have customized the files, merge the settings below with your existing options.
 
-2) *"display-fps-override": "59.94"*
+| File | Settings | Purpose |
+| --- | --- | --- |
+| `all.json` | `"hwdec": "nvdec"` | Use NVIDIA hardware decoding for supported media. |
+| `master-only.json` | `"video-timing-offset": "0.008"` | Let mpv offer preview frames up to 8 ms early. This gives the master time to draw before the deadline. |
+| `nodes-only.json` | `"video-sync": "display-vdrop"` and `"override-display-fps": "60"` | Schedule frames against the node's display cadence. mpv can repeat or skip a frame to keep time. |
 
-Usually the nodes are frame-synced, but the master is not. Because of that, we want to tell all instances to use the refresh rate of the synchronized displays, including the master, so the timing between the master and nodes is the same. You could override only on the master and let the nodes use a detected value if desired, but in the included example we override all.
- 
+Use the refresh rate at which the node actually presents frames. With 59.94 fps video on a 60 Hz display, about five repeated pictures in 80 seconds are normal. For a 59.94 Hz output, use `"59.94"` instead. The [mpv option](https://mpv.io/manual/stable/#options-override-display-fps) is `override-display-fps`. Older example files used the unrecognized name `display-fps-override`.
+
+#### Check the result
+
+1. Restart both players through C-Troll. Confirm that the node log reports `Using hardware decoding (nvdec)` for the main H.265 file and shows the expected high resolution.
+2. In **Settings → Log and Measurements**, record the same busy section at normal speed at least twice. Check the node's **VO drops**, **Dec drops** and **Sync offset** together. Hover over the drop counts to identify the affected layer.
+3. If **VO drops** increases while **Dec drops** stays at zero, check for late draws or speed corrections. At 1.025× speed, 59.94 fps video needs more than 61 frames per second. On a 60 Hz output it can skip a picture to stay in sync. Keep frame dropping enabled during the test.
+4. If the offset spikes, check the projection with a moving frame counter, especially at seams. The telemetry table samples once per second and can miss brief stalls. In a frame trace, compare the received master position with the node's local position. A repeated master timestamp can temporarily make a smoothly advancing node look ahead.
+
 ## H264 vs H265
 
 For preparing and encoding media for C-Play, use [C-Slice](https://c-toolbox.github.io/C-Slice/). Its [encoding guide](https://c-toolbox.github.io/C-Slice/guides/media/encoding.html) covers codec, frame-rate, and quality settings; see [video preparation](/media/video#prepare-videos-with-c-slice) for pre-splitting content to match your SGCT setup.

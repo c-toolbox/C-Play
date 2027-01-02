@@ -36,6 +36,14 @@ In a real installation, set `serveraddress` and the `address` of every node to t
 
 Configuration files of version 1, which name the master with `masteraddress`, still work: SGCT converts them when they are loaded. Nodes wait for the vertical sync of their displays unless the node sets `"vsync": false`.
 
+### VSync for a preview master and projection nodes
+
+When the master only shows a preview, start with **VSync off on the master and on for each projection node**. In the shared SGCT file, set `"vsync": false` on the master's entry in `nodes` and `"vsync": true` on each projection node. Put the setting alongside `address` and `windows`. Keep the same file on every computer.
+
+Start with [loose sync](#how-a-node-applies-a-frame). The master can send the next update while a node draws the current frame. With firm sync, a delay on one machine can hold up the whole cluster. If the configuration specifies firm sync, pass `--loose-sync` on all computers to test the difference.
+
+VSync controls when each window swaps buffers. It does not lock separate projector outputs to each other. Check the seams with a moving test pattern. For H.265 on NVIDIA nodes, also check [mpv display timing](/setup/video#time-sync-vs-display-sync).
+
 ## Communication between master and nodes
 
 Use the same C-Play build throughout the cluster. [2.5.0 Beta 29](/versions/v_2_5) uses sync format 3. Update all machines together.

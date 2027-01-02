@@ -1,4 +1,6 @@
 {
 	"vd-lavc-threads": "240",
-	"opengl-pbo": "yes"
+	"opengl-pbo": "yes",
+	"video-sync": "display-vdrop",
+	"override-display-fps": "60"
 }
