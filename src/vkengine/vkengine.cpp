@@ -19,6 +19,7 @@
 
 #define CPVK_BUILDING_DLL
 #include "cplay_vkengine.h"
+#include "framepacing.h"
 #include "vkinterop.h"
 
 extern "C" {
@@ -1014,6 +1015,7 @@ struct cpvk_player {
     double pausedSeekTarget = -1.0;
     double clockPos = 0.0;
     double clockBase = 0.0;    // secondsNow() at clockPos
+    double lastAcquireClock = -1.0; // includes polls that repeated the current picture
     uint32_t clockGen = 0;
     std::map<uint32_t, Gen> gens;
 
@@ -1073,6 +1075,7 @@ struct cpvk_player {
                 pos = start + std::clamp(over, 0.0, frameDur);
                 gens.erase(gens.begin(), gens.upper_bound(clockGen));
                 ++clockGen;
+                lastAcquireClock = -1.0;
                 if (gens.find(clockGen) == gens.end())
                     gens[clockGen].start = start;
             } else {
@@ -1117,6 +1120,7 @@ struct cpvk_player {
         pausedSeekTarget = -1.0;
         clockPos = position;
         clockBase = secondsNow();
+        lastAcquireClock = -1.0;
         clockGen = 0;
         clockWaiting = true;
         clockEof = false;
@@ -2159,8 +2163,11 @@ CPVK_API int CPVK_CALL cpvk_acquire_frame(cpvk_player *p, cpvk_frame *frame) {
     }
     p->updateClock();
 
-    // Newest due frame; older due frames are dropped.
-    const double due = p->clockPos + 0.001;
+    // Keep the 1 ms early allowance. When a render tick arrives just before
+    // that cutoff, the next tick can have two frames due despite a full queue.
+    const double previousPoll = p->lastAcquireClock;
+    p->lastAcquireClock = p->clockPos;
+    const double due = p->clockPos + cplay::vkengine::earlyAllowance;
     std::vector<Slot *> ready;
     for (Slot &s : p->slots) {
         if (s.state == Slot::Ready)
@@ -2175,6 +2182,9 @@ CPVK_API int CPVK_CALL cpvk_acquire_frame(cpvk_player *p, cpvk_frame *frame) {
             freed = true;
         } else if (s->gen == p->clockGen && s->pts <= due) {
             if (best) {
+                if (!freed && !p->paused && !p->clockEof && p->fps > 0.0 &&
+                    cplay::vkengine::keepEarlierFrame(p->clockPos, previousPoll, p->frameDur, best->pts, s->pts))
+                    continue;
                 p->retireSlot(*best, false);
                 ++p->dropped;
                 freed = true;

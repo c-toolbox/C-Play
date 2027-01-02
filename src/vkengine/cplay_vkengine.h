@@ -215,7 +215,10 @@ CPVK_API void CPVK_CALL cpvk_set_eof_mode(cpvk_player *player, int mode);
 CPVK_API void CPVK_CALL cpvk_set_loop_range(cpvk_player *player, double a, double b, int enabled);
 
 /*
- * The newest frame due at the current clock, when it differs from the frames acquired before.
+ * The next frame for the current clock. During playback, two frames due on the same tick
+ * can be presented in order if the newer one has only just become due. The tolerance is
+ * 1/4 frame (at most 5 ms) and can double for one delayed poll.
+ * A larger backlog skips to the newest due frame.
  * Returns 1 and fills frame, or 0. The frame stays valid until cpvk_release_frame(frame.slot);
  * release it once the GPU finished reading it (the slot memory is reused after that).
  */

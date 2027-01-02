@@ -9,6 +9,7 @@
 #include "utils/pausedpicture.h"
 #include "utils/rowmove.h"
 #include "utils/videotiming.h"
+#include "vkengine/framepacing.h"
 
 #include <QList>
 #include <algorithm>
@@ -403,7 +404,35 @@ static int testContinuousSync() {
     return 0;
 }
 
+static int testVulkanFramePacing() {
+    using cplay::vkengine::keepEarlierFrame;
+    constexpr double frame = 1001. / 60000.;
+    // At 59.94 fps a poll 1.1 ms early repeats the previous picture. The next
+    // poll sees both pictures due. Show the missed one before its successor.
+    constexpr double first = 41 * frame;
+    constexpr double next = 42 * frame;
+    CHECK(keepEarlierFrame(next - .0009, first - .0011, frame, first, next));
+    CHECK(keepEarlierFrame(next + .003, first - .0011, frame, first, next));
+    // A delayed poll can still arrive just before the second picture is due.
+    CHECK(keepEarlierFrame(next - .0009, next - .0298, frame, first, next));
+    // A 22 ms tick followed by an 11 ms tick can show both pictures.
+    CHECK(keepEarlierFrame(next + .0043, next - .0179, frame, first, next));
+    CHECK(!keepEarlierFrame(next + .009, next - .018, frame, first, next));
+
+    // Genuine lateness, a slower render loop and timeline resets still catch up.
+    CHECK(!keepEarlierFrame(next + .005, first + .005, frame, first, next));
+    CHECK(!keepEarlierFrame(next, first - frame, frame, first, next));
+    CHECK(!keepEarlierFrame(next, -1., frame, first, next));
+    CHECK(!keepEarlierFrame(next, next, frame, first, next));
+    CHECK(!keepEarlierFrame(next, first, frame, first - frame, next));
+    CHECK(!keepEarlierFrame(next, first, frame, next, next));
+    CHECK(!keepEarlierFrame(.106, .006, .1, 0., .1)); // 5 ms cap at 10 fps
+    return 0;
+}
+
 int main() {
+    if (testVulkanFramePacing())
+        return 1;
     if (testGroupSpeed())
         return 1;
     if (testContinuousSync())
